@@ -1,0 +1,118 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"brand","type":"string","label":"Brand","default":"hibi"},
+    {"id":"tagline","type":"string","label":"Subtitle","default":"Desktop translator, Manga Vision OCR, and modular plugins in one cozy workspace"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #120d1f;
+        --surface: rgba(28, 20, 48, 0.78);
+        --ink: #faf5ff;
+        --muted: #c8b6e2;
+        --lavender: #c084fc;
+        --sakura: #f472b6;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: "Inter", "Noto Sans JP", sans-serif;
+        color: var(--ink);
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #120d1f;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="hibi-midnight-hero"
+      data-start="0"
+      data-duration="16"
+      data-width="1920"
+      data-height="1080"
+      data-fps="60"
+    >
+      <div
+        id="scene-hero"
+        data-composition-id="scene-hero"
+        data-composition-src="compositions/scene-hero.html"
+        data-start="0"
+        data-duration="4.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+      <div
+        id="scene-popup"
+        data-composition-id="scene-popup"
+        data-composition-src="compositions/scene-popup.html"
+        data-start="4.5"
+        data-duration="4.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+      <div
+        id="scene-manga"
+        data-composition-id="scene-manga"
+        data-composition-src="compositions/scene-manga.html"
+        data-start="9"
+        data-duration="3.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+      <div
+        id="scene-outro"
+        data-composition-id="scene-outro"
+        data-composition-src="compositions/scene-outro.html"
+        data-start="12.5"
+        data-duration="3.5"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <audio
+        id="hibi-bgm"
+        class="clip"
+        src="assets/audio/hibi-bgm.wav"
+        data-start="0"
+        data-duration="16"
+        data-volume="0.55"
+        data-fade-in="0.5"
+        data-fade-out="1.2"
+        data-track-index="1"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["hibi-midnight-hero"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

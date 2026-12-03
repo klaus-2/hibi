@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hibi",
+  "version": "1.0.0",
+  "identifier": "dev.hibi.desktop",
+  "build": {
+    "beforeDevCommand": "bun run dev:tauri",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hibi",
+        "width": 960,
+        "height": 640,
+        "minWidth": 340,
+        "minHeight": 420,
+        "decorations": false,
+        "transparent": false,
+        "resizable": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "../assets/hibi/hibi_icon.ico",
+      "../assets/hibi/hibi_icon_256.png",
+      "../assets/hibi/hibi_icon_128.png",
+      "../assets/hibi/hibi_icon_32.png"
+    ],
+    "resources": {
+      "../assets/hibi": "assets/hibi",
+      "../assets/icons": "assets/icons",
+      "../assets/Locales": "assets/Locales",
+      "../assets/Plugins": "assets/Plugins",
+      "../assets/Resources": "assets/Resources",
+      "../assets/Services": "assets/Services",
+      "../assets/Themes": "assets/Themes",
+      "../assets/keyboard_layouts.json": "assets/keyboard_layouts.json",
+      "../assets/languages.json": "assets/languages.json",
+      "../assets/License.rtf": "assets/License.rtf",
+      "../assets/ocr_languages.json": "assets/ocr_languages.json"
+    }
+  }
+}

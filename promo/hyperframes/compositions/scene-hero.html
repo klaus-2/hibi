@@ -1,0 +1,234 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(65% 55% at 80% 10%, rgba(244, 114, 182, 0.2), transparent 70%),
+        radial-gradient(60% 55% at 15% 15%, rgba(192, 132, 252, 0.2), transparent 70%),
+        #120d1f;
+      font-family: "Inter", "Noto Sans JP", sans-serif;
+      color: #faf5ff;
+    }
+    .scene-bg {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      object-fit: cover;
+      opacity: 0.75;
+      pointer-events: none;
+    }
+    .hero-shell {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      padding: 84px 104px;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      align-items: center;
+      gap: 44px;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 169, 255, 0.34);
+      background: rgba(192, 132, 252, 0.16);
+      font-size: 28px;
+      font-weight: 700;
+      color: #f3e8ff;
+      margin-bottom: 24px;
+    }
+    .hero-badge-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #c084fc, #f472b6);
+    }
+    .hero-title {
+      font-size: 84px;
+      line-height: 1.04;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+    }
+    .hero-title-accent {
+      background: linear-gradient(135deg, #d8b4fe 0%, #f472b6 100%);
+      -webkit-background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      margin-top: 22px;
+      font-size: 30px;
+      line-height: 1.42;
+      color: #d7c7ee;
+      max-width: 820px;
+    }
+    .hero-window-preview {
+      margin-top: 34px;
+      border-radius: 24px;
+      border: 1px solid rgba(244, 169, 255, 0.24);
+      background: rgba(28, 20, 48, 0.84);
+      padding: 24px 28px;
+      box-shadow: 0 28px 70px rgba(6, 3, 18, 0.65);
+    }
+    .hw-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(244, 169, 255, 0.16);
+    }
+    .hw-pills {
+      display: flex;
+      gap: 10px;
+    }
+    .hw-pill {
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(244, 169, 255, 0.18);
+      font-size: 16px;
+      font-weight: 600;
+      color: #e9d5ff;
+    }
+    .hw-cta {
+      padding: 8px 20px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #8b47d6, #be3685);
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .hw-panes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    .hw-pane {
+      border-radius: 16px;
+      border: 1px solid rgba(244, 169, 255, 0.15);
+      background: rgba(18, 13, 31, 0.72);
+      padding: 18px 20px;
+    }
+    .hw-pane-lbl {
+      font-size: 15px;
+      font-weight: 600;
+      color: #c4b3db;
+      margin-bottom: 8px;
+    }
+    .hw-pane-txt {
+      font-size: 29px;
+      font-weight: 600;
+      color: #faf5ff;
+      line-height: 1.38;
+    }
+    .hero-mascot-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 760px;
+    }
+    .mascot-aura {
+      position: absolute;
+      width: 560px;
+      height: 560px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(244, 114, 182, 0.34), rgba(192, 132, 252, 0.2), transparent 72%);
+      filter: blur(22px);
+    }
+    .mascot-img {
+      position: relative;
+      width: 620px;
+      height: 620px;
+      object-fit: contain;
+      filter: drop-shadow(0 28px 42px rgba(8, 3, 20, 0.65));
+    }
+    .petal {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-hero" data-width="1920" data-height="1080">
+    <div id="hero-clip-wrap" class="clip" data-start="0" data-duration="4.5" data-track-index="0">
+      <img src="assets/scenes/midnight-sakura-bg.svg" alt="" class="scene-bg" data-layout-ignore />
+
+      <svg class="petal" id="hp1" data-layout-ignore viewBox="0 0 24 24" style="left: 160px; top: 80px;">
+        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#F9A8D4" opacity="0.7" />
+      </svg>
+      <svg class="petal" id="hp2" data-layout-ignore viewBox="0 0 24 24" style="left: 1640px; top: 120px;">
+        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#F472B6" opacity="0.65" />
+      </svg>
+      <svg class="petal" id="hp3" data-layout-ignore viewBox="0 0 24 24" style="left: 980px; top: 90px;">
+        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#E9D5FF" opacity="0.65" />
+      </svg>
+
+      <div class="hero-shell">
+        <div>
+          <div id="hero-badge" class="hero-badge">
+            <span class="hero-badge-dot"></span>
+            <span>MIDNIGHT SAKURA · 日々</span>
+          </div>
+          <h1 id="hero-heading" class="hero-title">
+            Meet the new<br />
+            <span class="hero-title-accent">Hibi Companion</span>
+          </h1>
+          <p id="hero-sub" class="hero-sub" data-var-text="tagline">
+            Multi-engine desktop translator, instant screen OCR, and modular plugins right at your fingertips.
+          </p>
+
+          <div id="hero-ui" class="hero-window-preview">
+            <div class="hw-bar" data-layout-ignore>
+              <div class="hw-pills">
+                <span class="hw-pill">Japanese</span>
+                <span class="hw-pill">⇄</span>
+                <span class="hw-pill">English</span>
+              </div>
+              <span class="hw-cta">Translate</span>
+            </div>
+            <div class="hw-panes">
+              <div class="hw-pane">
+                <div class="hw-pane-lbl" data-layout-ignore>Source</div>
+                <div class="hw-pane-txt">夜桜がとてもきれい！</div>
+              </div>
+              <div class="hw-pane">
+                <div class="hw-pane-lbl" data-layout-ignore>Google · Translation</div>
+                <div class="hw-pane-txt">Cherry blossoms at night are so beautiful!</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-mascot-stage">
+          <div id="hero-aura" class="mascot-aura" data-layout-ignore></div>
+          <img id="hero-mascot" src="assets/mascot/idle.png" alt="Hibi-chan" class="mascot-img" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#hero-badge", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power4.out" }, 0.15)
+      .fromTo("#hero-heading", { opacity: 0, y: 26, filter: "blur(8px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.55, ease: "power4.out" }, 0.25)
+      .fromTo("#hero-sub", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.45)
+      .fromTo("#hero-ui", { opacity: 0, y: 34, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.65, ease: "expo.out" }, 0.65)
+      .fromTo("#hero-mascot", { opacity: 0, scale: 0.86, y: 36 }, { opacity: 1, scale: 1, y: 0, duration: 0.75, ease: "back.out(1.35)" }, 0.35)
+      .to("#hero-mascot", { y: -14, duration: 1.6, ease: "sine.inOut" }, 1.2)
+      .to("#hero-mascot", { y: 0, duration: 1.4, ease: "sine.inOut" }, 2.8)
+      .fromTo("#hp1", { x: 0, y: 0, rotation: 0 }, { x: 180, y: 540, rotation: 170, duration: 4.4, ease: "none" }, 0)
+      .fromTo("#hp2", { x: 0, y: 0, rotation: 10 }, { x: -160, y: 620, rotation: -160, duration: 4.4, ease: "none" }, 0)
+      .fromTo("#hp3", { x: 0, y: 0, rotation: -15 }, { x: 110, y: 480, rotation: 140, duration: 4.4, ease: "none" }, 0)
+      .to("#hero-clip-wrap", { opacity: 0, duration: 0.32, ease: "power3.in" }, 4.16);
+    window.__timelines["scene-hero"] = tl;
+  </script>
+</template>

@@ -1,0 +1,147 @@
+{
+  "5": {
+    "normal": "ذ1234567890-=\\ضصثقفغعهخحجدشسيبلاتنمكط ئءؤرىةوزظ",
+    "shift": "ّ!@#$%^&*)(_+|ًٌَُإ‘÷×؛<>ٍِ][أـ،/:\" ~ْ}{آ’,.؟",
+    "alt": null
+  },
+  "9": {
+    "normal": "`1234567890-.(,уеишщксдзц;ьяаожгтнвмч\\юйъэфхпрлб",
+    "shift": "~!?+\"%=:/_№ІV)ыУЕИШЩКСДЗЦ§ЬЯАОЖГТНВМЧ|ЮЙЪЭФХПРЛБ",
+    "alt": "`1234567890-.(,УЕИШЩКСДЗЦ;ЬЯАОЖГТНВМЧ\\ЮЙЪЭФХПРЛБ"
+  },
+  "14": {
+    "normal": ";+ěščřžýáíé=━│qwertzuiopú)asdfghjklů§\\yxcvbnm,.-",
+    "shift": "┇1234567890%┈'QWERTZUIOP/(ASDFGHJKL\"!|YXCVBNM?:_",
+    "alt": ";+ĚŠČŘŽÝÁÍÉ=━│QWERTZUIOPÚ)ASDFGHJKLŮ§\\YXCVBNM,.-"
+  },
+  "15": {
+    "normal": "½1234567890+'━qwertyuiopå│asdfghjklæø<zxcvbnm,.-",
+    "shift": "§!\"#¤%&/()=?*┄QWERTYUIOPÅ┃ASDFGHJKLÆØ>ZXCVBNM;:_",
+    "alt": "½1234567890+'━QWERTYUIOPÅ│ASDFGHJKLÆØ>ZXCVBNM,.-"
+  },
+  "16": {
+    "normal": "@1234567890/°<qwertyuiop│*asdfghjkl+━ zxcvbnm,.-",
+    "shift": "§!\"#$%&_()'?┅>QWERTYUIOP┃|ASDFGHJKL±┄ ZXCVBNM;:=",
+    "alt": "@1234567890/°<QWERTYUIOP│*ASDFGHJKL+━ ZXCVBNM,.-"
+  },
+  "17": {
+    "normal": "`1234567890-=\\qwertyuiop[]asdfghjkl;'\\zxcvbnm,./",
+    "shift": "~!@#$%^&*()_+|QWERTYUIOP{}ASDFGHJKL:\"\\ZXCVBNM<>?",
+    "alt": "`1234567890-=\\QWERTYUIOP[]ASDFGHJKL;'\\ZXCVBNM,./"
+  },
+  "18": {
+    "normal": "┈1234567890+'━qwertyuiopüཚsdfghjklöä<zxcvbnm,.-",
+    "shift": "┅!\"#¤%&/()=?*┄QWERTYUIOPÜ൚SDFHJKLÖÄ*>ZXCVBNM;:_",
+    "alt": "┈1234567890+'━QWERTYUIOPÜ൚SDFHJKLÖÄ'<ZXCVBNM,.-"
+  },
+  "42": {
+    "normal": "÷1234567890-=پضصثقفغعهخحجچشسیبلاتنمکگ ظطزرذدئو./",
+    "shift": "×!@#$%^&*)(_+|ًٌٍ،؛,][\\}{َُِّۀآـ«»:\" ةيژؤإأء<>؟",
+    "alt": null
+  },
+  "21": {
+    "normal": "²&é\"'(-è_çà)=*azertyuiop┃$qsdfghjklmù wxcvbn,;:!",
+    "shift": " 1234567890°+µAZERTYUIOP│£QSDFGHJKLM% WXCVBN?./§",
+    "alt": "²1234567890°+µAZERTYUIOP│£QSDFGHJKLM% WXCVBN?./§"
+  },
+  "19": {
+    "normal": "§1234567890+'━qwertyuiopå│asdfghjklöä<zxcvbnm,.-",
+    "shift": "½!\"#¤%&/()=?*┄QWERTYUIOPÅ┃ASDFGHJKLÖÄ>ZXCVBNM;:_",
+    "alt": "§1234567890+'━QWERTYUIOPÅ│ASDFGHJKLÖÄ<ZXCVBNM,.-"
+  },
+  "23": {
+    "normal": "┃1234567890ß━#qwertzuiopü+asdfghjklöä yxcvbnm,.-",
+    "shift": "°!\"§$%&/()=?┄'QWERTZUIOPÜ*ASDFGHJKLÖÄ YXCVBNM;:_",
+    "alt": "│!\"§$%&/()=?━'QWERTZUIOPÜ*ASDFGHJKLÖÄ YXCVBNM;:-"
+  },
+  "24": {
+    "normal": "`1234567890-=\\;ςερτυθιοπ[]ασδφγηξκλ─'<ζχψωβνμ,./",
+    "shift": "~!@#$%^&*()_+|:┆ΕΡΤΥΘΙΟΠ{}ΑΣΔΦΓΗΞΚΛ│\">ΖΧΨΩΒΝΜ<>?",
+    "alt": "`1234567890-=\\;ςΕΡΤΥΘΙΟΠ[]ΑΣΔΦΓΗΞΚΛ━'<ΖΧΨΩΒΝΜ,./"
+  },
+  "26": {
+    "normal": ";1234567890-=\\/'קראטוןםפ][שדגכעיחלךף,\\זסבהנמצתץ.",
+    "shift": "~!@#$%^&*()+_|QWERTYUIOP}{ASDFGHJKL:\"|ZXCVBNM><?",
+    "alt": "ְֱֲֳִֵֶַָֹֻּׁׂ/'קראטוןםפ][שדגכעיחלךף,\\זסבהנמצתץ."
+  },
+  "27": {
+    "normal": " 1234567890-ृॉौैाीूबहगदजड़ोे्िुपरकतचट  ंमनवलस,.य",
+    "shift": " ऍॅ()ःऋऑऔऐआईऊभङघधझढञओएअइउफऱखथछठ  ँण  ळशष।य़",
+    "alt": null
+  },
+  "28": {
+    "normal": "0123456789öüóűqwertzuiopőྪsdfghjkléáíyxcvbnm,.-",
+    "shift": "§'\"+!%/=()ÖÜÓŰQWERTZUIOPŐඪSDFGHJKLÉÁÍYXCVBNM?:_",
+    "alt": "0123456789ÖÜÓŰQWERTZUIOPŐඪSDFGHJKLÉÁÍYXCVBNM,.-"
+  },
+  "31": {
+    "normal": "\\1234567890'ìùqwertyuiopè+asdfghjklòà zxcvbnm,.-",
+    "shift": "|!\"£$%&/()=?^§QWERTYUIOPé*ASDFGHJKLç° ZXCVBNM;:_",
+    "alt": "\\1234567890'ìùQWERTYUIOPè+ASDFGHJKLòà ZXCVBNM,.-"
+  },
+  "36": {
+    "normal": "­1234567890-fķūgjrmvnzēčžhšusildatec━ ņbīkpoā,.ļ",
+    "shift": "?!«»$%/&×()_FĶŪGJRMVNZĒČŽHŠUSILDATEC┇ ŅBĪKPOĀ;:Ļ",
+    "alt": "­1234567890-FĶŪGJRMVNZĒČŽHŠUSILDATEC┇ ŅBĪKPOĀ;:Ļ"
+  },
+  "37": {
+    "normal": "`ąčęėįšųū90-ž\\qwertyuiop[]asdfghjkl;' zxcvbnm,./",
+    "shift": "~ĄČĘĖĮŠŲŪ()_Ž|QWERTYUIOP{}ASDFGHJKL:\" ZXCVBNM<>?",
+    "alt": "`ĄČĘĖĮŠŲŪ(0_Ž\\QWERTYUIOP[]ASDFGHJKL;' ZXCVBNM,./"
+  },
+  "43": {
+    "normal": "┉1234567890+'óqwertzuiopżśasdfghjklłą<yxcvbnm,.-",
+    "shift": "┊!\"#¤%&/()=?*źQWERTZUIOPńćASDFGHJKLŁę>YXCVBNM;:_",
+    "alt": "┉1234567890+'óQWERTZUIOPżśASDFGHJKLŁą<YXCVBNM,.-"
+  },
+  "44": {
+    "normal": "\\1234567890'«┅qwertyuiop+━asdfghjklçº zxcvbnm,.-",
+    "shift": "|!\"#$%&/()=?»┃QWERTYUIOP*┄ASDFGHJKLÇª ZXCVBNM;:_",
+    "alt": "\\1234567890'«│QWERTYUIOP+━ASDFGHJKLÇº ZXCVBNM,.-"
+  },
+  "45": {
+    "normal": "]1234567890+'âqwertzuiopă໪sdfghjklşţ<yxcvbnm,.-",
+    "shift": "[!\"#¤%&/()=?*ÂQWERTZUIOPĂ೪SDFGHJKLŞŢ>YXCVBNM;:_",
+    "alt": "]1234567890+'ÂQWERTZUIOPĂ೪SDFGHJKLŞŢ<YXCVBNM,.-"
+  },
+  "46": {
+    "normal": "ё1234567890-=\\йцукенгшщзхъфывапролджэ ячсмитьбю.",
+    "shift": "Ё!\"№;%:?*()_+/ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭ ЯЧСМИТЬБЮ,",
+    "alt": "Ё1234567890-=\\ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭ ЯЧСМИТЬБЮ."
+  },
+  "48": {
+    "normal": ";+ľščťžýáíé=━ňqwertzuiopú๊sdfghjklô§&yxcvbnm,.-",
+    "shift": "┇1234567890%┈)QWERTZUIOP/(ASDFGHJKL\"!*YXCVBNM?:_",
+    "alt": ";+ľščťžýáíé=━ňQWERTZUIOPú๊SDFGHJKLô§&YXCVBNM,.-"
+  },
+  "49": {
+    "normal": "┍1234567890'+žqwertzuiopšđasdfghjklčć<yxcvbnm,.-",
+    "shift": "│!\"#$%&/()=?*ŽQWERTZUIOPŠĐASDFGHJKLČĆ>YXCVBNM;:_",
+    "alt": "┍1234567890'+ŽQWERTZUIOPŠĐASDFGHJKLČĆ<YXCVBNM,.-"
+  },
+  "50": {
+    "normal": "|1234567890'¿}qwertyuiop━+asdfghjklñ{<zxcvbnm,.-",
+    "shift": "°!\"#$%&/()=?¡]QWERTYUIOP│*ASDFGHJKLÑ[>ZXCVBNM;:_",
+    "alt": "|1234567890'¿}QWERTYUIOP│+ASDFGHJKLÑ{<ZXCVBNM,.-"
+  },
+  "52": {
+    "normal": "§1234567890+'━qwertyuiopå│asdfghjklöä<zxcvbnm,.-",
+    "shift": "½!\"#¤%&/()=?*┄QWERTYUIOPÅ┃ASDFGHJKLÖÄ>ZXCVBNM;:_",
+    "alt": "§1234567890+'━QWERTYUIOPÅ│ASDFGHJKLÖÄ<ZXCVBNM,.-"
+  },
+  "54": {
+    "normal": "\"1234567890*-\\qwertyuıopğ࿊sdfghjklşi<zxcvbnmöç.",
+    "shift": "é!'┃+%&/()=?_;QWERTYUIOPĞ්SDFGHJKLŞİ>ZXCVBNMÖÇ:",
+    "alt": "é1234567890-=\\QWERTYUIOPĞ්SDFGHJKLŞİ<ZXCVBNMÖÇ."
+  },
+  "55": {
+    "normal": "ё1234567890-=ґйцукенгшщзхїфівапролджє ячсмитьбю.",
+    "shift": "Ё!\"№;%:?*()_+ҐЙЦУКЕНГШЩЗХЇФІВАПРОЛДЖЄ ЯЧСМИТЬБЮ,",
+    "alt": null
+  },
+  "56": {
+    "normal": "`1234567890-=\\قچعرتیحےہپھطسشدفگاجکلء„ ںصثوبنمٹ/",
+    "shift": "~!@#$%^&*()_+|اُغڑ،ئخِۃ£ٌظُ؛ذۓ۔آـۂ:” ژضٰؤْ%زّڈ؟",
+    "alt": null
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "duration": 2.4,
+  "assertions": [
+    {
+      "kind": "staysInFrame",
+      "selector": "#hibi-svg"
+    },
+    {
+      "kind": "keepsMoving",
+      "withinSelector": "#mascot-stage"
+    }
+  ]
+}

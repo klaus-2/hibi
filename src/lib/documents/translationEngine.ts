@@ -1,0 +1,530 @@
+import type {
+  DocumentSegment,
+  DocumentTranslationOptions,
+  GlossaryTerm,
+} from "@/types/documents";
+import {
+  ResilientHttpError,
+  computeBackoffDelay,
+  sleepAbortable,
+} from "@/lib/resilience/retryPolicy";
+import { translateNow } from "@/lib/i18n/i18nEngine";
+
+const PURE_URL_RE = /^(?:https?:\/\/|www\.)\S+$/i;
+const PURE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PURE_NUMERIC_SYMBOL_RE = /^[\d\s.,:%$€£¥R+\-*/=()[\]{}#@!?<>~^&_\\|'"`]+$/;
+
+export function detectSkipReason(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) return translateNow("ui_documents.skip_empty", undefined, "Empty");
+  if (PURE_URL_RE.test(trimmed)) return "URL";
+  if (PURE_EMAIL_RE.test(trimmed)) return "E-mail";
+  if (PURE_NUMERIC_SYMBOL_RE.test(trimmed)) {
+    return translateNow("ui_documents.skip_numeric_symbols", undefined, "Numeric / Symbols");
+  }
+  return null;
+}
+
+/* ------------------------------------------- Inline Tag & Glossary Masking */
+
+export interface MaskedToken {
+  placeholder: string;
+  replacement: string;
+}
+
+export interface MaskedTextResult {
+  masked: string;
+  tokens: MaskedToken[];
+}
+
+const INLINE_TAG_RE = /\{\\[^}]*\}|<\/?(?:i|b|u|c|v|ruby|rt|lang|font)(?:\.[^>\s]+|\s[^>]*)?>/gi;
+
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export const GLOSSARY_STORAGE_KEY = "hibi:documents:glossary:v1";
+
+export function loadSavedGlossary(): GlossaryTerm[] {
+  try {
+    const raw = window.localStorage.getItem(GLOSSARY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is GlossaryTerm =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as GlossaryTerm).id === "string" &&
+        typeof (item as GlossaryTerm).source === "string" &&
+        typeof (item as GlossaryTerm).target === "string"
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function maskProtectedSpans(
+  text: string,
+  glossary: GlossaryTerm[],
+  preserveInlineTags: boolean
+): MaskedTextResult {
+  const tokens: MaskedToken[] = [];
+  let working = text;
+
+  // 1. Protect subtitle / inline markup tags first so glossary never mutates tag attributes
+  if (preserveInlineTags) {
+    working = working.replace(INLINE_TAG_RE, (match) => {
+      const idx = tokens.length;
+      const placeholder = `⟦T${idx}⟧`;
+      tokens.push({ placeholder, replacement: match });
+      return placeholder;
+    });
+  }
+
+  // 2. Protect Glossary terms (longest source terms first to avoid partial overlap)
+  const validGlossary = glossary
+    .filter((g) => g.source.trim().length > 0)
+    .sort((a, b) => b.source.trim().length - a.source.trim().length);
+
+  for (const term of validGlossary) {
+    const src = term.source.trim();
+    const target = term.target.trim() || src;
+    const escaped = escapeRegex(src);
+    const wordBounded = /^[A-Za-z0-9À-ÖØ-öø-ÿ_]+$/.test(src);
+    const pattern = wordBounded ? `(?<![A-Za-z0-9À-ÖØ-öø-ÿ_])${escaped}(?![A-Za-z0-9À-ÖØ-öø-ÿ_])` : escaped;
+    const flags = term.caseSensitive ? "g" : "gi";
+    const re = new RegExp(pattern, flags);
+
+    working = working.replace(re, () => {
+      const idx = tokens.length;
+      const placeholder = `⟦G${idx}⟧`;
+      tokens.push({ placeholder, replacement: target });
+      return placeholder;
+    });
+  }
+
+  return { masked: working, tokens };
+}
+
+export function restoreProtectedSpans(translated: string, tokens: MaskedToken[]): string {
+  if (tokens.length === 0) return translated;
+  let output = translated;
+  // Restore in reverse order in case placeholders sit adjacent
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const { placeholder, replacement } = tokens[i];
+    if (output.includes(placeholder)) {
+      output = output.split(placeholder).join(replacement);
+      continue;
+    }
+    // Tolerate translators that add spaces inside brackets: "⟦ G0 ⟧" or "[G0]"
+    const code = placeholder.slice(1, -1); // e.g. G0 or T0
+    const fuzzyRe = new RegExp(`[⟦\\[]\\s*${escapeRegex(code)}\\s*[⟧\\]]`, "gi");
+    output = output.replace(fuzzyRe, replacement);
+  }
+  return output;
+}
+
+/* ------------------------------------------- Context-Aware Batch Packing */
+
+export interface TranslationBatchItem {
+  segmentId: string;
+  maskedText: string;
+  tokens: MaskedToken[];
+  cacheKey: string;
+}
+
+export interface TranslationBatch {
+  items: TranslationBatchItem[];
+  totalChars: number;
+}
+
+export function packTranslationBatches(
+  items: TranslationBatchItem[],
+  options: { maxCharsPerBatch: number; maxItemsPerBatch: number }
+): TranslationBatch[] {
+  const batches: TranslationBatch[] = [];
+  let current: TranslationBatchItem[] = [];
+  let currentChars = 0;
+
+  for (const item of items) {
+    const itemLen = item.maskedText.length + 20;
+    const exceedsChars = current.length > 0 && currentChars + itemLen > options.maxCharsPerBatch;
+    const exceedsCount = current.length >= options.maxItemsPerBatch;
+
+    if (exceedsChars || exceedsCount) {
+      batches.push({ items: current, totalChars: currentChars });
+      current = [];
+      currentChars = 0;
+    }
+    current.push(item);
+    currentChars += itemLen;
+  }
+
+  if (current.length > 0) {
+    batches.push({ items: current, totalChars: currentChars });
+  }
+  return batches;
+}
+
+export function buildBatchPromptText(items: TranslationBatchItem[]): string {
+  if (items.length === 1) return items[0].maskedText;
+  return items
+    .map((item, idx) => `[[[HB${idx}]]]\n${item.maskedText}`)
+    .join("\n\n");
+}
+
+/**
+ * Strictly parses a batched translator response back into exact per-item strings.
+ * Returns `null` if the translator stripped or reordered markers so the caller
+ * can transparently fall back to per-item translation with zero misalignment.
+ */
+export function parseBatchResponse(
+  rawResponse: string,
+  expectedCount: number
+): string[] | null {
+  if (expectedCount === 1) {
+    return [rawResponse.trim()];
+  }
+  const markerRe = /\[\[\[\s*HB\s*(\d+)\s*\]\]\]/gi;
+  const matches: { idx: number; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = markerRe.exec(rawResponse)) !== null) {
+    matches.push({
+      idx: Number.parseInt(m[1], 10),
+      start: m.index,
+      end: m.index + m[0].length,
+    });
+  }
+
+  if (matches.length !== expectedCount) {
+    return null;
+  }
+
+  const results = new Array<string>(expectedCount).fill("");
+  const seen = new Set<number>();
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    if (cur.idx < 0 || cur.idx >= expectedCount || seen.has(cur.idx)) {
+      return null;
+    }
+    seen.add(cur.idx);
+    const contentEnd = i + 1 < matches.length ? matches[i + 1].start : rawResponse.length;
+    results[cur.idx] = rawResponse.slice(cur.end, contentEnd).trim();
+  }
+
+  return seen.size === expectedCount ? results : null;
+}
+
+/* ------------------------------------------- Resilient Orchestrator Runner */
+
+export type TranslateFn = (text: string) => Promise<string>;
+
+export interface RunDocumentTranslationParams {
+  segments: DocumentSegment[];
+  options: DocumentTranslationOptions;
+  isAiEngine: boolean;
+  translate: TranslateFn;
+  signal?: AbortSignal;
+  waitIfPaused?: () => Promise<void>;
+  onSegmentUpdate?: (
+    segmentId: string,
+    patch: Pick<DocumentSegment, "status" | "translatedText" | "error" | "skipReason">
+  ) => void;
+  onStatsUpdate?: (stats: { cacheHits: number; apiCalls: number }) => void;
+  onlySegmentIds?: Set<string>;
+}
+
+export interface RunDocumentTranslationSummary {
+  translated: number;
+  skipped: number;
+  errors: number;
+  cacheHits: number;
+  apiCalls: number;
+  aborted: boolean;
+}
+
+export function extractRetryAfterFromError(err: unknown): number | null {
+  if (err instanceof ResilientHttpError && typeof err.retryAfterMs === "number") {
+    return err.retryAfterMs;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  const secMatch = msg.match(/retry[- ]after[:\s]+(\d+(?:\.\d+)?)\s*s?/i);
+  if (secMatch) {
+    const sec = Number(secMatch[1]);
+    if (Number.isFinite(sec) && sec >= 0) {
+      return Math.min(15_000, Math.round(sec * 1000));
+    }
+  }
+  return null;
+}
+
+async function translateWithRetry(
+  translate: TranslateFn,
+  text: string,
+  signal?: AbortSignal,
+  maxRetries = 2
+): Promise<string> {
+  let attempt = 0;
+  let prevDelayMs = 450;
+  let lastError: unknown = null;
+  while (attempt <= maxRetries) {
+    if (signal?.aborted) {
+      throw new DOMException("Translation cancelled.", "AbortError");
+    }
+    try {
+      const result = await translate(text);
+      return result;
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      // Do not retry deterministic config / auth errors
+      if (/401|403|api key|chave|não encontrado/i.test(msg)) {
+        throw err;
+      }
+      attempt++;
+      if (attempt <= maxRetries) {
+        const retryAfterMs = extractRetryAfterFromError(err);
+        const computed = computeBackoffDelay({
+          attempt,
+          baseDelayMs: 450,
+          maxDelayMs: 8_000,
+          strategy: "equal",
+          prevDelayMs,
+          retryAfterMs,
+          respectRetryAfter: true,
+        });
+        prevDelayMs = computed.delayMs;
+        await sleepAbortable(computed.delayMs, signal).catch(() => {});
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+export async function runDocumentTranslation(
+  params: RunDocumentTranslationParams
+): Promise<RunDocumentTranslationSummary> {
+  const {
+    segments,
+    options,
+    isAiEngine,
+    translate,
+    signal,
+    waitIfPaused,
+    onSegmentUpdate,
+    onStatsUpdate,
+    onlySegmentIds,
+  } = params;
+
+  const tmCache = new Map<string, string>();
+  const pendingItems: TranslationBatchItem[] = [];
+  const duplicatesByKey = new Map<string, TranslationBatchItem[]>();
+
+  let translated = 0;
+  let skipped = 0;
+  let errors = 0;
+  let cacheHits = 0;
+  let apiCalls = 0;
+
+  // Seed TM cache from already completed/edited segments so re-runs stay instant & consistent
+  for (const seg of segments) {
+    if (seg.status === "done" && seg.translatedText.trim() && !onlySegmentIds?.has(seg.id)) {
+      const key = seg.sourceText.trim();
+      if (key && !tmCache.has(key)) {
+        tmCache.set(key, seg.translatedText);
+      }
+    }
+  }
+
+  for (const seg of segments) {
+    if (onlySegmentIds && !onlySegmentIds.has(seg.id)) {
+      continue;
+    }
+    if (!onlySegmentIds && seg.status === "done" && seg.translatedText.trim()) {
+      translated++;
+      continue;
+    }
+
+    if (options.skipCodeAndUrls) {
+      const reason = detectSkipReason(seg.sourceText);
+      if (reason) {
+        skipped++;
+        onSegmentUpdate?.(seg.id, {
+          status: "skipped",
+          translatedText: seg.sourceText,
+          error: null,
+          skipReason: reason,
+        });
+        continue;
+      }
+    }
+
+    const cacheKey = seg.sourceText.trim();
+    const cached = tmCache.get(cacheKey);
+    if (cached !== undefined) {
+      cacheHits++;
+      translated++;
+      onSegmentUpdate?.(seg.id, {
+        status: "done",
+        translatedText: cached,
+        error: null,
+        skipReason: undefined,
+      });
+      onStatsUpdate?.({ cacheHits, apiCalls });
+      continue;
+    }
+
+    const { masked, tokens } = maskProtectedSpans(
+      seg.sourceText,
+      options.glossary,
+      options.preserveInlineTags
+    );
+
+    const item: TranslationBatchItem = {
+      segmentId: seg.id,
+      maskedText: masked,
+      tokens,
+      cacheKey,
+    };
+
+    // Deduplicate identical segments within this run
+    const existingList = duplicatesByKey.get(cacheKey);
+    if (existingList) {
+      existingList.push(item);
+    } else {
+      duplicatesByKey.set(cacheKey, []);
+      pendingItems.push(item);
+    }
+  }
+
+  const maxCharsPerBatch = isAiEngine ? 4200 : 2000;
+  const maxItemsPerBatch = isAiEngine ? 16 : 10;
+  const batches = packTranslationBatches(pendingItems, {
+    maxCharsPerBatch,
+    maxItemsPerBatch,
+  });
+
+  const applyItemSuccess = (item: TranslationBatchItem, rawTranslated: string) => {
+    const finalText = restoreProtectedSpans(rawTranslated.trim(), item.tokens);
+    tmCache.set(item.cacheKey, finalText);
+    translated++;
+    onSegmentUpdate?.(item.segmentId, {
+      status: "done",
+      translatedText: finalText,
+      error: null,
+      skipReason: undefined,
+    });
+
+    const dupes = duplicatesByKey.get(item.cacheKey);
+    if (dupes && dupes.length > 0) {
+      for (const d of dupes) {
+        cacheHits++;
+        translated++;
+        onSegmentUpdate?.(d.segmentId, {
+          status: "done",
+          translatedText: finalText,
+          error: null,
+          skipReason: undefined,
+        });
+      }
+      duplicatesByKey.delete(item.cacheKey);
+    }
+    onStatsUpdate?.({ cacheHits, apiCalls });
+  };
+
+  const applyItemError = (item: TranslationBatchItem, message: string) => {
+    errors++;
+    onSegmentUpdate?.(item.segmentId, {
+      status: "error",
+      translatedText: "",
+      error: message,
+      skipReason: undefined,
+    });
+    const dupes = duplicatesByKey.get(item.cacheKey);
+    if (dupes && dupes.length > 0) {
+      for (const d of dupes) {
+        errors++;
+        onSegmentUpdate?.(d.segmentId, {
+          status: "error",
+          translatedText: "",
+          error: message,
+          skipReason: undefined,
+        });
+      }
+      duplicatesByKey.delete(item.cacheKey);
+    }
+  };
+
+  let nextBatchIdx = 0;
+  const workerCount = Math.max(1, Math.min(4, options.concurrency, batches.length || 1));
+
+  const runWorker = async () => {
+    while (true) {
+      if (signal?.aborted) return;
+      if (waitIfPaused) await waitIfPaused();
+      if (signal?.aborted) return;
+
+      const idx = nextBatchIdx++;
+      if (idx >= batches.length) return;
+      const batch = batches[idx];
+
+      for (const item of batch.items) {
+        onSegmentUpdate?.(item.segmentId, {
+          status: "translating",
+          translatedText: "",
+          error: null,
+          skipReason: undefined,
+        });
+      }
+
+      try {
+        const prompt = buildBatchPromptText(batch.items);
+        apiCalls++;
+        onStatsUpdate?.({ cacheHits, apiCalls });
+        const rawBatchOut = await translateWithRetry(translate, prompt, signal);
+        const parsed = parseBatchResponse(rawBatchOut, batch.items.length);
+
+        if (parsed) {
+          for (let i = 0; i < batch.items.length; i++) {
+            applyItemSuccess(batch.items[i], parsed[i]);
+          }
+          continue;
+        }
+
+        // Resilient fallback: engine stripped batch delimiters -> translate each item individually
+        for (const item of batch.items) {
+          if (signal?.aborted) return;
+          if (waitIfPaused) await waitIfPaused();
+          try {
+            apiCalls++;
+            onStatsUpdate?.({ cacheHits, apiCalls });
+            const singleOut = await translateWithRetry(translate, item.maskedText, signal);
+            applyItemSuccess(item, singleOut);
+          } catch (singleErr) {
+            if (signal?.aborted) return;
+            const msg = singleErr instanceof Error ? singleErr.message : String(singleErr);
+            applyItemError(item, msg);
+          }
+        }
+      } catch (batchErr) {
+        if (signal?.aborted) return;
+        const msg = batchErr instanceof Error ? batchErr.message : String(batchErr);
+        for (const item of batch.items) {
+          applyItemError(item, msg);
+        }
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+  return {
+    translated,
+    skipped,
+    errors,
+    cacheHits,
+    apiCalls,
+    aborted: Boolean(signal?.aborted),
+  };
+}

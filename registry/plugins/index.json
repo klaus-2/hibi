@@ -1,0 +1,382 @@
+{
+  "schemaVersion": "hibi.registry/v1",
+  "registryId": "hibi-official-community-store",
+  "keyId": "hibi-official-ed25519-2026",
+  "publicKeySpkiBase64": "MCowBQYDK2VwAyEAIQ9+tTc8rzhuLi6py3lx6tjXIBpyINO0/BFICj+Gmk8=",
+  "updatedAt": "2026-12-03T22:02:59.576Z",
+  "plugins": [
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.markdown-preserver",
+        "name": "Preservador Markdown & Código",
+        "version": "1.2.0",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Protege blocos de código, trechos inline, URLs e placeholders {variavel} para que tradutores nunca quebrem sintaxe técnica.",
+        "author": {
+          "name": "Hibi Core Team",
+          "github": "hibi-app",
+          "url": "https://github.com/hibi-app"
+        },
+        "license": "MIT",
+        "category": "developer",
+        "tags": [
+          "markdown",
+          "code",
+          "placeholders",
+          "i18n"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "translation.preprocess",
+          "translation.postprocess",
+          "command.register"
+        ],
+        "contributes": {
+          "hooks": [
+            "preprocess",
+            "postprocess",
+            "transform"
+          ],
+          "commands": [
+            {
+              "id": "protect-markdown",
+              "title": "Proteger sintaxe Markdown & Código",
+              "description": "Mascara código e variáveis com tokens seguros."
+            }
+          ],
+          "settings": [
+            {
+              "key": "preserveUrls",
+              "label": "Preservar URLs https://",
+              "type": "boolean",
+              "defaultValue": true
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "homepage": "https://github.com/hibi-app/hibi-plugins/tree/main/plugins/markdown-preserver",
+        "integrity": "sha256-c94f08f3705f13abd2ac29768167de24541f914fc47ca29c5b75e28d59e876ae",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "WfYQTiHmbQiaC4wjIVD5fxcu3MzHhWazkAydeO8tMHzj1+PgTjS4Q8lVbY3BbP6Akrhj6JcfR9VDW/6NIGrWDw=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 12,
+      "featured": true,
+      "sampleInput": "Run `npm run build` and visit https://hibi.app/docs with {{userName}} before deploying ```ts\\nconst ok = true;\\n```.",
+      "code": "function maskTokens(input, preserveUrls) {\n  const tokens = [];\n  const stash = (match) => {\n    const idx = tokens.length;\n    tokens.push(match);\n    return \"[[HIBI_TOK_\" + idx + \"]]\";\n  };\n  let out = String(input || \"\");\n  out = out.replace(/```[\\s\\S]*?```/g, stash);\n  out = out.replace(/`[^`\\n]+`/g, stash);\n  out = out.replace(/\\{\\{[^}]+\\}\\}|\\{[a-zA-Z0-9_.-]+\\}/g, stash);\n  if (preserveUrls !== false) {\n    out = out.replace(/https?:\\/\\/[^\\s)\\]>]+/g, stash);\n  }\n  return { masked: out, tokens };\n}\nmodule.exports.onTransform = function onTransform(ctx, hibi) {\n  const preserveUrls = ctx.settings ? ctx.settings.preserveUrls !== false : true;\n  const res = maskTokens(ctx.text, preserveUrls);\n  hibi.log.info(\"Protegidos \" + res.tokens.length + \" tokens técnicos.\");\n  return {\n    outputText: res.masked,\n    summary: res.tokens.length + \" trechos técnicos protegidos (\" + res.tokens.join(\", \") + \")\",\n    metadata: { protectedCount: res.tokens.length }\n  };\n};\nmodule.exports.onPreProcess = module.exports.onTransform;\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    },
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.smart-glossary",
+        "name": "Glossário Técnico Inteligente",
+        "version": "1.1.4",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Aplica termos fixos de domínio (API, deploy, pull request, prompt) com substituição consistente e memória isolada por projeto.",
+        "author": {
+          "name": "Marina Costa",
+          "github": "marinacosta-dev",
+          "url": "https://github.com/marinacosta-dev"
+        },
+        "license": "MIT",
+        "category": "translation",
+        "tags": [
+          "glossario",
+          "terminologia",
+          "corporativo"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "translation.postprocess",
+          "storage.local",
+          "command.register",
+          "ui.toast"
+        ],
+        "contributes": {
+          "hooks": [
+            "transform",
+            "postprocess"
+          ],
+          "commands": [
+            {
+              "id": "apply-glossary",
+              "title": "Aplicar Glossário Técnico",
+              "description": "Normaliza termos técnicos conforme dicionário de domínio."
+            }
+          ],
+          "settings": [
+            {
+              "key": "customPairs",
+              "label": "Pares termo=substituição (separados por ;)",
+              "type": "string",
+              "defaultValue": "pull request=Pull Request (PR);deployment=deploy;endpoint=endpoint API"
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "integrity": "sha256-e987f29f46630f87e67ba1940a8bbfec09de20034ac7b3e251558afd3a9239fc",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "4/vow92lkbs/UHBk+1ojUcpDlqpbxzXoEjJelo88NXGAagGen1yF6G/1G7C7W5k6OmqWA6ygxthd/5XHUvN0AA=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 18,
+      "featured": true,
+      "sampleInput": "Please review the pull request before the production deployment hits the main endpoint.",
+      "code": "module.exports.onTransform = async function onTransform(ctx, hibi) {\n  const rawPairs = (ctx.settings && typeof ctx.settings.customPairs === \"string\" && ctx.settings.customPairs)\n    || \"pull request=Pull Request (PR);deployment=deploy;endpoint=endpoint API\";\n  const entries = rawPairs.split(\";\").map((s) => s.trim()).filter(Boolean).map((item) => {\n    const idx = item.indexOf(\"=\");\n    return idx > 0 ? [item.slice(0, idx).trim(), item.slice(idx + 1).trim()] : null;\n  }).filter(Boolean);\n  let out = String(ctx.text || \"\");\n  let replacements = 0;\n  for (const [from, to] of entries) {\n    const esc = from.replace(/[.*+?^${}()|[\\]\\\\]/g, \"\\\\$&\");\n    const re = new RegExp(\"\\\\b\" + esc + \"\\\\b\", \"gi\");\n    out = out.replace(re, () => { replacements++; return to; });\n  }\n  await hibi.storage.set(\"lastReplacements\", String(replacements));\n  hibi.log.info(\"Glossário aplicado com \" + replacements + \" substituições.\");\n  return {\n    outputText: out,\n    summary: replacements + \" termo(s) normalizado(s) pelo glossário.\",\n    metadata: { replacements, rules: entries.length }\n  };\n};\nmodule.exports.onPostProcess = module.exports.onTransform;\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    },
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.jp-furigana",
+        "name": "Leitor Kana & Romaji (JP)",
+        "version": "1.3.0",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Converte Hiragana e Katakana para leitura Romaji Hepburn limpa ao lado do texto original para estudo de japonês e mangás.",
+        "author": {
+          "name": "Kenji Takahashi",
+          "github": "kenji-t",
+          "url": "https://github.com/kenji-t"
+        },
+        "license": "Apache-2.0",
+        "category": "language",
+        "tags": [
+          "japones",
+          "romaji",
+          "hiragana",
+          "katakana"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "command.register"
+        ],
+        "contributes": {
+          "hooks": [
+            "transform"
+          ],
+          "commands": [
+            {
+              "id": "kana-to-romaji",
+              "title": "Transcrever Kana para Romaji",
+              "description": "Gera leitura Hepburn abaixo do texto em japonês."
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "integrity": "sha256-f49c26a3b80cabb51286a0b2145d8f85b6be3879af7d3a6624fd5887c7de85ac",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "lz6wBsTB9P0DjQewOb92Ovi2nRnA6NABojH2g4dw7XQcPKxl2wrTDIoY3ojsSrjsYaur4r4qWuN9fDLp0/HEBA=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 24,
+      "featured": true,
+      "sampleInput": "こんにちは ひび — あたらしい ぷらいん を ためします。",
+      "code": "const MAP = {\n  あ:\"a\",い:\"i\",う:\"u\",え:\"e\",お:\"o\",か:\"ka\",き:\"ki\",く:\"ku\",け:\"ke\",こ:\"ko\",\n  さ:\"sa\",し:\"shi\",す:\"su\",せ:\"se\",そ:\"so\",た:\"ta\",ち:\"chi\",つ:\"tsu\",て:\"te\",と:\"to\",\n  な:\"na\",に:\"ni\",ぬ:\"nu\",ね:\"ne\",の:\"no\",は:\"ha\",ひ:\"hi\",ふ:\"fu\",へ:\"he\",ほ:\"ho\",\n  ま:\"ma\",み:\"mi\",む:\"mu\",め:\"me\",も:\"mo\",や:\"ya\",ゆ:\"yu\",よ:\"yo\",\n  ら:\"ra\",り:\"ri\",る:\"ru\",れ:\"re\",ろ:\"ro\",わ:\"wa\",を:\"wo\",ん:\"n\",\n  が:\"ga\",ぎ:\"gi\",ぐ:\"gu\",げ:\"ge\",ご:\"go\",ざ:\"za\",じ:\"ji\",ず:\"zu\",ぜ:\"ze\",ぞ:\"zo\",\n  だ:\"da\",で:\"de\",ど:\"do\",ば:\"ba\",び:\"bi\",ぶ:\"bu\",べ:\"be\",ぼ:\"bo\",\n  ぱ:\"pa\",ぴ:\"pi\",ぷ:\"pu\",ぺ:\"pe\",ぽ:\"po\",。:\".\",、:\",\"\n};\nmodule.exports.onTransform = function onTransform(ctx, hibi) {\n  const src = String(ctx.text || \"\");\n  let romaji = \"\";\n  let converted = 0;\n  for (const ch of src) {\n    const code = ch.charCodeAt(0);\n    const hira = code >= 0x30A1 && code <= 0x30F6 ? String.fromCharCode(code - 0x60) : ch;\n    if (MAP[hira]) { romaji += MAP[hira]; converted++; }\n    else { romaji += ch; }\n  }\n  hibi.log.info(\"Transcritos \" + converted + \" caracteres Kana.\");\n  return {\n    outputText: src + \"\\n\\n[Romaji] \" + romaji,\n    summary: converted + \" caracteres Kana transcritos para Romaji.\",\n    metadata: { kanaCount: converted }\n  };\n};\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    },
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.srt-cleaner",
+        "name": "Normalizador de Legendas SRT/VTT",
+        "version": "1.0.5",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Remove marcadores de áudio [música]/(risos), elimina espaços duplicados e quebra linhas de legenda no limite ideal de 42 caracteres.",
+        "author": {
+          "name": "Lucas Mendes",
+          "github": "lucasmendes-br",
+          "url": "https://github.com/lucasmendes-br"
+        },
+        "license": "MIT",
+        "category": "formatting",
+        "tags": [
+          "srt",
+          "vtt",
+          "legendas",
+          "subtitles"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "translation.postprocess",
+          "command.register"
+        ],
+        "contributes": {
+          "hooks": [
+            "transform",
+            "postprocess"
+          ],
+          "commands": [
+            {
+              "id": "clean-subtitles",
+              "title": "Limpar e quebrar legendas (42 cols)",
+              "description": "Formata blocos de legenda no padrão Netflix/broadcast."
+            }
+          ],
+          "settings": [
+            {
+              "key": "maxCharsPerLine",
+              "label": "Máximo de caracteres por linha",
+              "type": "number",
+              "defaultValue": 42
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "integrity": "sha256-700f2969ae7e7d2a8147f53c8430c1cb370845bde55f47a4f743cffc50b2c8a3",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "Ejkxzr3cq0qQVf8YJQHlJ7MoGc6R2GpcHREJCiRhH23tGIlnCbF/1PYgFm91jTUjMBwf3nGmHU2Q9bQpe0qWDw=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 31,
+      "featured": false,
+      "sampleInput": "[música dramática]  Olá pessoal!  (risos)  Esta legenda muito longa precisa ser quebrada automaticamente em duas linhas confortáveis para leitura.",
+      "code": "function wrapLine(text, maxLen) {\n  const words = text.split(/\\s+/).filter(Boolean);\n  const lines = [];\n  let cur = \"\";\n  for (const w of words) {\n    if (!cur) { cur = w; continue; }\n    if ((cur + \" \" + w).length <= maxLen) { cur += \" \" + w; }\n    else { lines.push(cur); cur = w; }\n  }\n  if (cur) lines.push(cur);\n  return lines.join(\"\\n\");\n}\nmodule.exports.onTransform = function onTransform(ctx, hibi) {\n  const maxLen = Math.max(24, Math.min(80, Number((ctx.settings && ctx.settings.maxCharsPerLine) || 42)));\n  const cleaned = String(ctx.text || \"\")\n    .replace(/\\[[^\\]]+\\]|\\([^)]*\\)/g, \" \")\n    .replace(/[ \\t]{2,}/g, \" \")\n    .trim();\n  const wrapped = wrapLine(cleaned, maxLen);\n  hibi.log.info(\"Legenda formatada com limite de \" + maxLen + \" colunas.\");\n  return {\n    outputText: wrapped,\n    summary: \"Legenda limpa em \" + wrapped.split(\"\\n\").length + \" linha(s) (máx. \" + maxLen + \" cols).\",\n    metadata: { lines: wrapped.split(\"\\n\").length, maxLen }\n  };\n};\nmodule.exports.onPostProcess = module.exports.onTransform;\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    },
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.reading-metrics",
+        "name": "Analisador de Legibilidade & Cadência",
+        "version": "1.1.0",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Calcula palavras, sentenças, tempo estimado de leitura, densidade lexical e tamanho médio de frases para revisar traduções longas.",
+        "author": {
+          "name": "Sofia Almeida",
+          "github": "sofiaalmeida",
+          "url": "https://github.com/sofiaalmeida"
+        },
+        "license": "MIT",
+        "category": "accessibility",
+        "tags": [
+          "metricas",
+          "legibilidade",
+          "revisao"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "command.register",
+          "ui.toast"
+        ],
+        "contributes": {
+          "hooks": [
+            "transform"
+          ],
+          "commands": [
+            {
+              "id": "analyze-readability",
+              "title": "Analisar Legibilidade do Texto",
+              "description": "Gera relatório completo de ritmo e densidade lexical."
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "integrity": "sha256-19b4019c6dcae44fff0ffa03604debe0a125595e0c83d74e43700569919e806a",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "Qqzt4eE/sdxp4svPzvrVfX/BRnxOhlkCtY3/7CZjv9ilY4b5uborWXyWctis4WhwmgPJUOCDauWViLLmwUv1DQ=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 37,
+      "featured": false,
+      "sampleInput": "O Hibi executa plugins em um Worker isolado com permissões granulares. Isso garante que cada extensão entregue valor real sem comprometer o restante do aplicativo.",
+      "code": "module.exports.onTransform = async function onTransform(ctx, hibi) {\n  const text = String(ctx.text || \"\").trim();\n  const words = text ? text.split(/\\s+/).filter(Boolean) : [];\n  const sentences = text ? text.split(/[.!?]+/).map((s) => s.trim()).filter(Boolean) : [];\n  const unique = new Set(words.map((w) => w.toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, \"\")).filter(Boolean));\n  const lexicalDensity = words.length ? Math.round((unique.size / words.length) * 100) : 0;\n  const avgWordsPerSentence = sentences.length ? Math.round((words.length / sentences.length) * 10) / 10 : words.length;\n  const readingSec = Math.max(1, Math.round((words.length / 200) * 60));\n  const report = [\n    \"Palavras: \" + words.length + \" | Sentenças: \" + sentences.length,\n    \"Média por frase: \" + avgWordsPerSentence + \" palavras | Densidade lexical: \" + lexicalDensity + \"%\",\n    \"Tempo estimado de leitura: \" + readingSec + \" s\"\n  ].join(\"\\n\");\n  hibi.log.info(\"Análise concluída: \" + words.length + \" palavras.\");\n  return {\n    outputText: text + \"\\n\\n--- Métricas de Legibilidade ---\\n\" + report,\n    summary: words.length + \" palavras · \" + lexicalDensity + \"% densidade · ~\" + readingSec + \"s leitura\",\n    metadata: { words: words.length, sentences: sentences.length, lexicalDensity, readingSec }\n  };\n};\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    },
+    {
+      "manifest": {
+        "manifestVersion": "hibi.plugin.manifest/v1",
+        "id": "hibi.citation-formatter",
+        "name": "Formatador de Citações ABNT & APA",
+        "version": "1.0.2",
+        "apiVersion": "^1.0.0",
+        "engines": {
+          "hibi": ">=1.0.0 <2.0.0"
+        },
+        "description": "Formata trechos traduzidos como citações acadêmicas prontas (ABNT direta longa/curta ou APA) com cópia opcional para a área de transferência.",
+        "author": {
+          "name": "Prof. Rafael Nogueira",
+          "github": "rnogueira-lab",
+          "url": "https://github.com/rnogueira-lab"
+        },
+        "license": "MIT",
+        "category": "productivity",
+        "tags": [
+          "abnt",
+          "apa",
+          "academico",
+          "citacao"
+        ],
+        "permissions": [
+          "text.read",
+          "text.transform",
+          "clipboard.write",
+          "command.register"
+        ],
+        "contributes": {
+          "hooks": [
+            "transform"
+          ],
+          "commands": [
+            {
+              "id": "format-abnt",
+              "title": "Formatar Citação ABNT",
+              "description": "Envolve o texto traduzido no formato acadêmico ABNT."
+            }
+          ],
+          "settings": [
+            {
+              "key": "style",
+              "label": "Norma (ABNT ou APA)",
+              "type": "string",
+              "defaultValue": "ABNT"
+            },
+            {
+              "key": "authorYear",
+              "label": "Autor e ano padrão",
+              "type": "string",
+              "defaultValue": "AUTOR, 2026"
+            }
+          ]
+        },
+        "repository": "https://github.com/hibi-app/hibi-plugins",
+        "integrity": "sha256-2fff3e45ad1dda9499ffc4456e2fc47f30d564b6d5226649b1a3853676055c56",
+        "signatureKeyId": "hibi-official-ed25519-2026",
+        "signature": "U7bMKC29COw4uTCOL8or3lQk6139Hz7TdDgbL2/Ruju8Bz4zEVeCiSMxX+J9y/I7BKN8igR9Q4MlHc1jkeNgCA=="
+      },
+      "addedInVersion": "1.0.0",
+      "updatedAt": "2026-12-03T22:02:59.576Z",
+      "prNumber": 41,
+      "featured": false,
+      "sampleInput": "A arquitetura baseada em capacidades reduz drasticamente a superfície de ataque em ecossistemas de plugins de desktop.",
+      "code": "module.exports.onTransform = async function onTransform(ctx, hibi) {\n  const style = String((ctx.settings && ctx.settings.style) || \"ABNT\").toUpperCase();\n  const ref = String((ctx.settings && ctx.settings.authorYear) || \"AUTOR, 2026\");\n  const clean = String(ctx.text || \"\").replace(/\\s+/g, \" \").trim();\n  const formatted = style === \"APA\"\n    ? \"\\\"\" + clean + \"\\\" (\" + ref + \", p. 1).\"\n    : \"“\" + clean + \"” (\" + ref.toUpperCase() + \", tradução nossa).\";\n  await hibi.clipboard.writeText(formatted);\n  hibi.log.info(\"Citação \" + style + \" gerada e copiada.\");\n  return {\n    outputText: formatted,\n    summary: \"Citação \" + style + \" formatada e enviada para a área de transferência.\",\n    metadata: { style }\n  };\n};\nmodule.exports.onCommand = module.exports.onTransform;",
+      "registryChannel": "official"
+    }
+  ]
+}

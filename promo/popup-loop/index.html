@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=540" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body,
+      #root {
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background: #120d1f;
+        font-family: "Inter", "Noto Sans JP", sans-serif;
+        color: #faf5ff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="hibi-popup-loop"
+      data-start="0"
+      data-duration="6"
+      data-width="960"
+      data-height="540"
+      data-fps="30"
+    >
+      <div
+        id="popup-scene"
+        data-composition-id="popup-scene"
+        data-composition-src="compositions/popup-scene.html"
+        data-start="0"
+        data-duration="6"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="960"
+        data-height="540"
+      ></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["hibi-popup-loop"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

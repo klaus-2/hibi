@@ -1,0 +1,286 @@
+name: Release Hibi (GitHub Releases + Ed25519 Signing)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-cross-platform-rust:
+    name: Verify Live Keyring & Rust Runtime (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macOS Apple Keychain
+          - os: ubuntu-latest
+            label: Linux Secret Service & Headless Fallback
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Build frontend (required by tauri::generate_context! for cargo test)
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install Linux Tauri & Secret Service test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            dbus-x11 \
+            gnome-keyring \
+            libasound2-dev \
+            pkg-config
+
+      - name: Run macOS live Apple Keychain & Rust runtime tests
+        if: runner.os == 'macOS'
+        working-directory: src-tauri
+        env:
+          HIBI_REQUIRE_LIVE_KEYRING: "1"
+        run: |
+          set -euo pipefail
+          KEYCHAIN_NAME="hibi-release-test.keychain-db"
+          KEYCHAIN_PASS="hibi-release-ephemeral-pass"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_NAME"
+          security default-keychain -s "$KEYCHAIN_NAME"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_NAME"
+          security set-keychain-settings -t 3600 -l "$KEYCHAIN_NAME"
+          trap 'security delete-keychain "$KEYCHAIN_NAME" >/dev/null 2>&1 || true' EXIT
+
+          live_out="$(cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+          printf '%s\n' "$live_out"
+          grep -q "1 passed" <<<"$live_out"
+
+          cargo test --lib secret_store::tests -- --nocapture
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+      - name: Run Linux live Secret Service (D-Bus), headless fallback & Rust runtime tests
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          set -euo pipefail
+          dbus-run-session -- bash -c '
+            set -euo pipefail
+            eval "$(printf "\n" | gnome-keyring-daemon --unlock --components=secrets --daemonize)"
+            export HIBI_REQUIRE_LIVE_KEYRING=1
+            live_out="$(cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+            printf "%s\n" "$live_out"
+            grep -q "1 passed" <<<"$live_out"
+            cargo test --lib secret_store::tests -- --nocapture
+          '
+
+          headless_out="$(env -u DBUS_SESSION_BUS_ADDRESS HIBI_REQUIRE_HEADLESS_FALLBACK=1 \
+            cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+          printf '%s\n' "$headless_out"
+          grep -q "1 passed" <<<"$headless_out"
+
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+  build-windows:
+    name: Build, Sign (Ed25519) & Publish Windows Release
+    needs: [verify-cross-platform-rust]
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_REPO: ${{ github.repository }}
+      HIBI_RELEASE_KEY_ID: ${{ vars.HIBI_RELEASE_KEY_ID || 'hibi-release-ed25519-2026' }}
+      HIBI_RELEASE_PUBLIC_KEY_SPKI_B64: ${{ vars.HIBI_RELEASE_PUBLIC_KEY_SPKI_B64 }}
+      VITE_HIBI_RELEASE_KEY_ID: ${{ vars.HIBI_RELEASE_KEY_ID || 'hibi-release-ed25519-2026' }}
+      VITE_HIBI_RELEASE_PUBLIC_KEY: ${{ vars.HIBI_RELEASE_PUBLIC_KEY_SPKI_B64 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun (pinned via package.json packageManager)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Preflight Ed25519 signing key verification (fail-closed)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs preflight
+
+      - name: Validate official plugin registry Ed25519 signatures & key sync
+        run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies, run tests & build
+        run: |
+          bun install --frozen-lockfile
+          bun run test
+          bun run build
+
+      - name: Run Windows Rust DPAPI, resilience, health & updater unit tests
+        working-directory: src-tauri
+        run: |
+          cargo test --lib secret_store::tests
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+      - name: Build Tauri Windows installers (NSIS & MSI) as draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "Hibi ${{ env.RELEASE_TAG }}"
+          releaseBody: |
+            ## What's New & Improvements
+            View detailed release notes directly in the app under **Settings → Updates → What's New** or in the changelog below.
+
+            ### Installation
+            - **Recommended (NSIS)**: download `Hibi_*_x64-setup.exe` (supports automatic updates and silent restart via Hibi).
+            - **Enterprise MSI**: download `Hibi_*_x64_en-US.msi`.
+
+            ### Cryptographic Verification (Ed25519 + SHA-256)
+            All installers in this release are signed with **Ed25519** (`HIBI-RELEASE-SIGNATURES.json`, `SHA256SUMS.txt.sig`, and `*.sig`) and automatically verified by Hibi's updater before installation.
+          releaseDraft: true
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
+
+      - name: Collect installers & sign with Ed25519
+        shell: pwsh
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stageDir = "release-artifacts"
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+          $files = @()
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          $msiDir = "src-tauri/target/release/bundle/msi"
+          if (Test-Path $nsisDir) { $files += Get-ChildItem -Path $nsisDir -Filter "*.exe" }
+          if (Test-Path $msiDir) { $files += Get-ChildItem -Path $msiDir -Filter "*.msi" }
+
+          if ($files.Count -eq 0) {
+            Write-Error "Nenhum instalador (.exe / .msi) encontrado para assinar."
+            exit 1
+          }
+
+          $filePaths = @()
+          foreach ($f in $files) {
+            $dest = Join-Path $stageDir $f.Name
+            Copy-Item -Path $f.FullName -Destination $dest -Force
+            $filePaths += $dest
+          }
+
+          & node scripts/sign-release.mjs sign `
+            --tag "$env:RELEASE_TAG" `
+            --repo "$env:RELEASE_REPO" `
+            --key-id "$env:HIBI_RELEASE_KEY_ID" `
+            --out-dir "$stageDir" `
+            @filePaths
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Ed25519 signatures against pinned public key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & node scripts/sign-release.mjs verify `
+            --dir "release-artifacts" `
+            --tag "$env:RELEASE_TAG" `
+            --repo "$env:RELEASE_REPO" `
+            --key-id "$env:HIBI_RELEASE_KEY_ID"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload SHA256SUMS & Ed25519 signatures to draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $uploadFiles = @(
+            (Resolve-Path "release-artifacts/SHA256SUMS.txt").Path,
+            (Resolve-Path "release-artifacts/HIBI-RELEASE-SIGNATURES.json").Path
+          )
+          $uploadFiles += (Get-ChildItem -Path "release-artifacts" -Filter "*.sig" | ForEach-Object { $_.FullName })
+          $uniqueUploads = $uploadFiles | Select-Object -Unique
+          & gh release upload "$env:RELEASE_TAG" @uniqueUploads --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Generate SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-artifacts/*.exe
+            release-artifacts/*.msi
+            release-artifacts/SHA256SUMS.txt
+            release-artifacts/HIBI-RELEASE-SIGNATURES.json
+
+      - name: Publish verified draft release atomically
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          & gh release edit "$env:RELEASE_TAG" --draft=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

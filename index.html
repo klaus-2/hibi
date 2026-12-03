@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Hibi — AI Translator, Vision OCR, Web Search &amp; Voice</title>
+    <meta
+      name="description"
+      content="Multimodal AI translation, Vision OCR, grounded Web Search dictionary, Speech-to-Text, and Text-to-Speech companion."
+    />
+    <meta property="og:title" content="Hibi — AI Translator, Vision OCR, Web Search &amp; Voice" />
+    <meta
+      property="og:description"
+      content="Multimodal AI translation, Vision OCR, grounded Web Search dictionary, Speech-to-Text, and Text-to-Speech companion."
+    />
+    <script>
+      (function () {
+        try {
+          var r = document.documentElement;
+          var savedLocale = window.localStorage.getItem("hibi.i18n.activeLocale.v1");
+          var savedPref = window.localStorage.getItem("hibi.i18n.dirPreference.v1");
+          var savedDir = window.localStorage.getItem("hibi.i18n.resolvedDir.v1");
+          if (savedLocale && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(savedLocale)) {
+            r.lang = savedLocale;
+          }
+          var initialDir =
+            savedPref === "rtl" || savedPref === "ltr"
+              ? savedPref
+              : savedDir === "rtl" || savedDir === "ltr"
+                ? savedDir
+                : savedLocale && /^(ar|he|iw|fa|ur|ps|sd|ug|yi|ckb|dv)(-|$)/i.test(savedLocale)
+                  ? "rtl"
+                  : "ltr";
+          r.dir = initialDir;
+          r.dataset.dir = initialDir;
+          r.dataset.dirPreference =
+            savedPref === "rtl" || savedPref === "ltr" ? savedPref : "auto";
+        } catch (_) {}
+        try {
+          var t = window.__HIBI_INITIAL_THEME__;
+          if (!t) {
+            var raw = window.localStorage.getItem("hibi:active-theme:v1");
+            if (raw) t = JSON.parse(raw);
+          }
+          if (!t || typeof t !== "object") return;
+          var s = t.surface === "sakura-day" ? "light" : t.surface;
+          var bg =
+            t.customBgHex && /^#[0-9a-fA-F]{6}$/.test(t.customBgHex)
+              ? t.customBgHex
+              : s === "light"
+                ? "#FAF8FC"
+                : s === "oled"
+                  ? "#000000"
+                  : s === "graphite"
+                    ? "#181A20"
+                    : "#13111B";
+          var isDark = s !== "light";
+          var r = document.documentElement;
+          r.dataset.surface = s || "cozy-dark";
+          r.classList.toggle("dark", isDark);
+          r.style.colorScheme = isDark ? "dark" : "light";
+          r.style.backgroundColor = bg;
+          r.style.setProperty("--hibi-bg", bg);
+          r.style.setProperty("--hibi-bg-canvas", bg);
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

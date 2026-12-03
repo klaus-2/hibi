@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <clipPath id="hibi-media-clip">
+      <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" />
+    </clipPath>
+    <filter id="hibi-media-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4.5" flood-color="#2A2338" flood-opacity="0.22" />
+    </filter>
+  </defs>
+  
+  
+      <ellipse cx="128" cy="216" rx="48" ry="7.5" fill="#2A2338" opacity="0.12" />
+      <g class="hibi-body-grooving">
+        
+      <path d="M 56 128 C 52 44 204 44 200 128" fill="none" stroke="#2A2338" stroke-width="14" stroke-linecap="round" />
+      <path d="M 56 128 C 52 44 204 44 200 128" fill="none" stroke="#FF9F5A" stroke-width="7.5" stroke-linecap="round" />
+    
+        
+    <ellipse cx="101" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+    <ellipse cx="155" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+  
+        
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="#FFFDF7" />
+    <g clip-path="url(#hibi-media-clip)">
+      <path d="M 52 175 Q 128 193 204 175 L 204 214 L 52 214 Z" fill="#EFE7DC" opacity="0.92" />
+      <ellipse cx="98" cy="94" rx="15" ry="7" transform="rotate(-20 98 94)" fill="#FFFFFF" opacity="0.72" />
+    </g>
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="none" stroke="#2A2338" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  
+        
+    <ellipse cx="93" cy="74" rx="6.2" ry="6.8" transform="rotate(-14 93 74)" fill="#F9E2E8" />
+    <ellipse cx="163" cy="74" rx="6.2" ry="6.8" transform="rotate(14 163 74)" fill="#F9E2E8" />
+  
+        
+      <g class="hibi-acc-phones">
+        <rect x="44" y="118" width="24" height="46" rx="12" fill="#FF9F5A" stroke="#2A2338" stroke-width="5.2" />
+        <rect x="49" y="126" width="11" height="30" rx="5.5" fill="#FEF08A" />
+        <rect x="188" y="118" width="24" height="46" rx="12" fill="#FF9F5A" stroke="#2A2338" stroke-width="5.2" />
+        <rect x="196" y="126" width="11" height="30" rx="5.5" fill="#FEF08A" />
+      </g>
+    
+        
+    <ellipse cx="77" cy="159" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.5" />
+    <ellipse cx="179" cy="159" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.5" />
+  
+        
+    <g class="hibi-eyes">
+      <ellipse cx="98" cy="144" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="95.3" cy="140.4" r="3.2" fill="#FFFFFF" />
+      <circle cx="100.8" cy="148.1" r="1.45" fill="#FFFFFF" opacity="0.95" />
+      <ellipse cx="158" cy="144" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="155.3" cy="140.4" r="3.2" fill="#FFFFFF" />
+      <circle cx="160.8" cy="148.1" r="1.45" fill="#FFFFFF" opacity="0.95" />
+    </g>
+  
+        <path d="M 122 152 Q 128 158 134 152" fill="none" stroke="#2A2338" stroke-width="3.3" stroke-linecap="round" />
+        
+      <path d="M 73 166 C 85 162 93 170 88 178 C 83 184 72 181 70 174" fill="#FFFDF7" stroke="#2A2338" stroke-width="4.5" stroke-linecap="round" />
+      <path d="M 183 166 C 171 162 163 170 168 178 C 173 184 184 181 186 174" fill="#FFFDF7" stroke="#2A2338" stroke-width="4.5" stroke-linecap="round" />
+    
+      </g>
+      
+      <g class="hibi-acc-notes">
+        <g fill="#FF9F5A" stroke="#2A2338" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+          <ellipse cx="46" cy="74" rx="5.8" ry="4.4" transform="rotate(-18 46 74)" />
+          <path d="M 51 73 L 51 52 L 62 57" fill="none" stroke-width="3.6" />
+          <ellipse cx="197" cy="72" rx="5.5" ry="4.2" transform="rotate(-18 197 72)" />
+          <ellipse cx="212" cy="68" rx="5.5" ry="4.2" transform="rotate(-18 212 68)" />
+          <path d="M 202 71 L 202 50 L 217 46 L 217 67" fill="none" stroke-width="3.6" />
+        </g>
+      </g>
+    
+    
+</svg>

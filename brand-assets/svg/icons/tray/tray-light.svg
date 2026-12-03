@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <mask id="tray-mask-light">
+      <rect x="0" y="0" width="32" height="32" fill="black" />
+      <!-- Iconic Hibi rounded-ear mochi head silhouette (fills ~82% of frame) -->
+      <path d="M 11.5 7.5 Q 16 6.8 20.5 7.5 C 21.2 2.4 26.4 2.4 26.6 8.6 C 28.8 12.2 29.5 16.4 29.2 19.8 C 28.8 26.4 24.4 29.5 16 29.5 C 7.6 29.5 3.2 26.4 2.8 19.8 C 2.5 16.4 3.2 12.2 5.4 8.6 C 5.6 2.4 10.8 2.4 11.5 7.5 Z" fill="white" />
+      <!-- Wide-set oval cutout eyes (below midline y=19, radius 2.2x2.8 -> >=1px at 16px) -->
+      <ellipse cx="10.8" cy="19.5" rx="2.2" ry="2.8" fill="black" />
+      <ellipse cx="21.2" cy="19.5" rx="2.2" ry="2.8" fill="black" />
+      
+    </mask>
+  </defs>
+  <rect x="0" y="0" width="32" height="32" fill="#FFFFFF" mask="url(#tray-mask-light)" />
+  
+</svg>

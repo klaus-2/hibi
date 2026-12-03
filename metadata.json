@@ -1,0 +1,6 @@
+{
+  "name": "Hibi",
+  "description": "Multimodal AI translation, Vision OCR, grounded Web Search dictionary, Speech-to-Text, and Text-to-Speech desktop & web companion.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

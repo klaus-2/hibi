@@ -14,7 +14,7 @@ import {
   type ActiveTranslatorFn,
 } from "@/lib/i18n/i18nEngine";
 
-export const APP_VERSION = "1.0.4";
+export const APP_VERSION = "1.0.5";
 export const DEFAULT_GITHUB_REPO = "klaus-2/hibi";
 
 const LEGACY_GITHUB_REPO_ALIASES: Readonly<Record<string, string>> = {

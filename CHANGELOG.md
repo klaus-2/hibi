@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-04
+
+### Fixed
+- The automatic update launches the installer through the absolute Windows Installer path with an explicit elevation request, and records every step in a trace log, so an update that cannot run explains itself instead of closing the app silently.
+- A failed update is reported in the app with a localized message and the installer exit code, and the Windows Installer log is kept for inspection.
+- The `packageManager` field is back in `package.json`, pinning the Bun version used by the release pipeline.
+
 ## [1.0.4] - 2026-12-04
 
 ### Changed
@@ -41,7 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS-backed secret storage (Windows DPAPI, macOS Keychain, Linux Secret Service) and owner-only config file permissions.
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
-[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.4...HEAD
+[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/klaus-2/hibi/releases/tag/v1.0.5
 [1.0.4]: https://github.com/klaus-2/hibi/releases/tag/v1.0.4
 [1.0.3]: https://github.com/klaus-2/hibi/releases/tag/v1.0.3
 [1.0.2]: https://github.com/klaus-2/hibi/releases/tag/v1.0.2

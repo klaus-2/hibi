@@ -1,0 +1,38 @@
+name: Validate Official Plugin Registry PR
+
+on:
+  pull_request:
+    paths:
+      - "registry/plugins/**"
+      - "scripts/validate-plugin-registry.mjs"
+      - "scripts/sign-plugin-registry.mjs"
+      - "src/lib/plugins/pluginCrypto.ts"
+  push:
+    branches: ["main"]
+    paths:
+      - "registry/plugins/**"
+      - "scripts/validate-plugin-registry.mjs"
+      - "scripts/sign-plugin-registry.mjs"
+      - "src/lib/plugins/pluginCrypto.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate manifest schema, SSRF rules, SHA-256 integrity, key sync & static security
+        run: node scripts/validate-plugin-registry.mjs --check-key-sync
+
+      - name: Verify signed official entries on main branch
+        if: github.event_name == 'push'
+        run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync

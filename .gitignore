@@ -1,0 +1,26 @@
+target/
+node_modules/
+.sandbox/
+dist/
+*.log
+__pycache__/
+src-tauri/gen/
+
+# Single canonical lockfile: bun.lock (applies to root and all sub-packages like brand-assets/)
+package-lock.json
+npm-shrinkwrap.json
+yarn.lock
+pnpm-lock.yaml
+bun.lockb
+
+# Local tool caches & generated showcase output
+.hyperframes/
+brand-assets/.dist-showcase/
+.release-keys/
+release-keys/
+.plugin-keys/
+plugin-keys/
+.tauri-updater-keys/
+tauri-updater-keys/
+.release-tree/
+.release-downloads/

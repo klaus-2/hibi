@@ -1,0 +1,371 @@
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/plus-jakarta-sans/index.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "tailwindcss";
+
+@theme {
+  --color-hibi-bg: var(--hibi-bg);
+  --color-hibi-surface: var(--hibi-surface);
+  --color-hibi-elevated: var(--hibi-elevated);
+  --color-hibi-text: var(--hibi-text);
+  --color-hibi-muted: var(--hibi-text-muted);
+  --color-hibi-border: var(--hibi-border);
+  --color-hibi-accent: var(--hibi-accent);
+  --color-hibi-accent-fg: var(--hibi-accent-fg);
+  --color-hibi-success: var(--hibi-success);
+  --color-hibi-warning: var(--hibi-warning);
+  --color-hibi-danger: var(--hibi-danger);
+  --font-sans: var(--hibi-font-sans);
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", monospace;
+}
+
+:root {
+  --hibi-bg: #13111b;
+  --hibi-bg-canvas: #13111b;
+  --hibi-sidebar: #181523;
+  --hibi-surface: #1d1a2a;
+  --hibi-surface-solid: #1d1a2a;
+  --hibi-elevated: #272338;
+  --hibi-input-bg: #151220;
+  --hibi-text: #f3effa;
+  --hibi-text-muted: #a9a0bc;
+  --hibi-border: rgba(232, 222, 255, 0.085);
+  --hibi-border-strong: rgba(232, 222, 255, 0.17);
+  --hibi-accent: #7363f8;
+  --hibi-accent-text: #c2b6ff;
+  --hibi-accent-btn-top: #7f70ff;
+  --hibi-accent-btn-bottom: #6656ea;
+  --hibi-accent-glow: transparent;
+  --hibi-accent-pill-bg: #221d38;
+  --hibi-accent-pill-border: #6051a8;
+  --hibi-accent-soft: #221d38;
+  --hibi-accent-border: #6051a8;
+  --hibi-accent-fg: #ffffff;
+  --hibi-accent-hue: 268;
+  --hibi-keycap-bg: #262136;
+  --hibi-keycap-border: rgba(232, 222, 255, 0.16);
+  --hibi-success: #34d399;
+  --hibi-warning: #fbbf24;
+  --hibi-danger: #f87171;
+  --hibi-font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Segoe UI Variable Display", sans-serif;
+  --hibi-font-scale: 1;
+  --hibi-radius-card: 16px;
+  --hibi-radius-ctrl: 10px;
+  --hibi-gap: 10px;
+  --hibi-pad-y: 9px;
+  --hibi-pad-x: 14px;
+  --hibi-blur: 0px;
+  --hibi-backdrop: none;
+  --hibi-backdrop-elevated: none;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--hibi-bg);
+  color: var(--hibi-text);
+  font-family: var(--hibi-font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+html[dir="rtl"],
+html[dir="rtl"] body {
+  font-family: "IBM Plex Sans Arabic", "Noto Sans Arabic", var(--hibi-font-sans), "Segoe UI", Tahoma, sans-serif;
+}
+
+.hibi-bidi-isolate {
+  unicode-bidi: isolate;
+}
+
+html[data-window="screen-capture"],
+html[data-window="screen-capture"] body,
+html[data-window="screen-capture"] #root {
+  background: transparent;
+}
+
+/* Main window & dialogs: solid background, zero double border, zero glass halo */
+.hibi-shell {
+  background: var(--hibi-bg);
+  color: var(--hibi-text);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* Borderless compact tool windows (popup, popup-icons, tray-flyout): crisp 1px outer frame, zero glass */
+.hibi-floating-shell {
+  background: var(--hibi-bg);
+  color: var(--hibi-text);
+  border: 1px solid var(--hibi-border-strong);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* Solid surface cards (zero backdrop-blur, zero glow) */
+.hibi-glass {
+  background: var(--hibi-surface);
+  border: 1px solid var(--hibi-border);
+  border-radius: var(--hibi-radius-ctrl);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  backdrop-filter: none;
+}
+
+[data-surface="light"] .hibi-glass {
+  box-shadow: 0 1px 2px rgba(32, 24, 56, 0.04);
+}
+
+.hibi-glass-elevated {
+  background: var(--hibi-elevated);
+  border: 1px solid var(--hibi-border-strong);
+  border-radius: var(--hibi-radius-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: none;
+}
+
+[data-surface="oled"] .hibi-glass-elevated {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 36px rgba(0, 0, 0, 0.85);
+}
+
+[data-surface="light"] .hibi-glass-elevated {
+  box-shadow: 0 8px 24px rgba(32, 24, 56, 0.12);
+}
+
+/* Tactile calibrated primary CTA button (subtle sheen, zero neon glow) */
+.hibi-btn-primary {
+  background: linear-gradient(180deg, var(--hibi-accent-btn-top), var(--hibi-accent-btn-bottom));
+  color: var(--hibi-accent-fg);
+  border: 1px solid color-mix(in oklch, var(--hibi-accent-btn-top), white 14%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+[data-surface="light"] .hibi-btn-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(32, 24, 56, 0.16);
+}
+
+.hibi-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.hibi-btn-primary:active:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+/* Active navigation pill */
+.hibi-nav-pill-active {
+  position: relative;
+  background: var(--hibi-accent-pill-bg);
+  border: 1px solid var(--hibi-accent-pill-border);
+  color: var(--hibi-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+[data-surface="light"] .hibi-nav-pill-active {
+  box-shadow: none;
+}
+
+.hibi-nav-pill-active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1px;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--hibi-accent-text);
+}
+
+/* Physical keycaps */
+.hibi-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  min-width: 22px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--hibi-text);
+  background: var(--hibi-keycap-bg);
+  border: 1px solid var(--hibi-keycap-border);
+  border-bottom-width: 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+[data-surface="light"] .hibi-keycap {
+  box-shadow: 0 1px 0 rgba(42, 35, 56, 0.08);
+}
+
+/* Horizontal Engine Dock gentle inline-end fade on compact panes */
+.hibi-dock-fade {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+[dir="rtl"] .hibi-dock-fade {
+  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(270deg, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+@container (min-width: 520px) {
+  .hibi-dock-fade,
+  [dir="rtl"] .hibi-dock-fade {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* Micro-peek mascot in desktop left rail: only show when vertical viewport allows comfortably */
+@media (max-height: 559px) {
+  .hibi-sidebar-peek {
+    display: none !important;
+  }
+}
+
+/* Accessible focus rings inside base layer so Tailwind outline-none utilities win cleanly */
+@layer base {
+  :focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--hibi-accent), transparent 20%);
+    outline-offset: 2px;
+  }
+}
+
+/* Contain scroll inside panels and overlays */
+.hibi-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.hibi-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.hibi-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hibi-scroll::-webkit-scrollbar-thumb {
+  background: var(--hibi-border-strong);
+  border-radius: 999px;
+}
+
+.hibi-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--hibi-text-muted);
+}
+
+.hibi-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.hibi-no-scrollbar {
+  scrollbar-width: none;
+}
+
+/* Native select options legibility */
+select option {
+  background-color: var(--hibi-surface-solid);
+  color: var(--hibi-text);
+}
+
+/* Rendered XDXF & Rich dictionary cards */
+.hibi-dict-article {
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+
+.hibi-dict-article a {
+  color: var(--hibi-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.hibi-dict-article .xdxf-k {
+  font-weight: 700;
+  font-size: 1.05rem;
+  margin-bottom: 4px;
+}
+
+.hibi-dict-article .xdxf-tr {
+  color: var(--hibi-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.hibi-dict-article blockquote {
+  margin-block: 6px 8px;
+  margin-inline: 10px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--hibi-accent-border);
+}
+
+/* Live spellcheck red wavy underline (pixel-crisp on 1x & HiDPI, works on transparent mirror text) */
+.hibi-spell-wave {
+  background-color: transparent;
+  color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3' viewBox='0 0 6 3'%3E%3Cpath d='M0 2.2 Q 1.5 0.2, 3 2.2 T 6 2.2' fill='none' stroke='%23f43f5e' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: left bottom;
+  background-size: 6px 3px;
+  padding-bottom: 1px;
+  border-radius: 2px;
+}
+
+.hibi-spell-wave-active {
+  background-color: rgba(244, 63, 94, 0.16);
+}
+
+[data-surface="light"] .hibi-spell-wave {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3' viewBox='0 0 6 3'%3E%3Cpath d='M0 2.2 Q 1.5 0.2, 3 2.2 T 6 2.2' fill='none' stroke='%23dc2626' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+[data-surface="light"] .hibi-spell-wave-active {
+  background-color: rgba(220, 38, 38, 0.12);
+}
+
+/* Settings search jump-to-setting temporary focus highlight */
+@keyframes hibiSettingPulse {
+  0% {
+    box-shadow: 0 0 0 2px var(--hibi-accent), 0 0 0 6px color-mix(in srgb, var(--hibi-accent) 20%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 2px var(--hibi-accent), 0 0 0 2px color-mix(in srgb, var(--hibi-accent) 10%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+[data-setting-highlight="true"] {
+  border-radius: 16px;
+  animation: hibiSettingPulse 2.1s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setting-highlight="true"] {
+    animation: none;
+    outline: 2px solid var(--hibi-accent);
+    outline-offset: 2px;
+  }
+}

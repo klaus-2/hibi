@@ -1,0 +1,423 @@
+name: Release Hibi (GitHub Releases + Ed25519 Signing)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: true
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_REPO: ${{ github.repository }}
+  HIBI_RELEASE_KEY_ID: ${{ vars.HIBI_RELEASE_KEY_ID || 'hibi-release-ed25519-2026' }}
+  HIBI_RELEASE_PUBLIC_KEY_SPKI_B64: ${{ vars.HIBI_RELEASE_PUBLIC_KEY_SPKI_B64 }}
+  VITE_HIBI_RELEASE_KEY_ID: ${{ vars.HIBI_RELEASE_KEY_ID || 'hibi-release-ed25519-2026' }}
+  VITE_HIBI_RELEASE_PUBLIC_KEY: ${{ vars.HIBI_RELEASE_PUBLIC_KEY_SPKI_B64 }}
+
+jobs:
+  build-windows:
+    name: Build Windows Installers (NSIS & MSI)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun (pinned via package.json packageManager)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Preflight Ed25519 signing key verification (fail-closed)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs preflight
+
+      - name: Validate official plugin registry Ed25519 signatures & key sync
+        run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies, run tests & build
+        run: |
+          bun install --frozen-lockfile
+          bun run test
+          bun run build
+
+      - name: Run Windows Rust DPAPI, resilience, health & updater unit tests
+        working-directory: src-tauri
+        run: |
+          cargo test --lib secret_store::tests
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+      - name: Install Tauri CLI (pinned to match the tauri =2.11.5 crate)
+        run: npm install -g @tauri-apps/cli@2.11.5
+
+      - name: Build Tauri Windows installers (NSIS & MSI)
+        # The bundle list is quoted: PowerShell expands a bare `nsis,msi` into
+        # an array and joins it with a space, which the CLI rejects as
+        # `--bundles 'nsis msi'`.
+        run: tauri build --bundles "nsis,msi"
+
+      - name: Stage installers for signing job
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stageDir = "release-artifacts"
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          $msiDir = "src-tauri/target/release/bundle/msi"
+          if (Test-Path $nsisDir) { Get-ChildItem -Path $nsisDir -Filter "*.exe" | Copy-Item -Destination $stageDir -Force }
+          if (Test-Path $msiDir) { Get-ChildItem -Path $msiDir -Filter "*.msi" | Copy-Item -Destination $stageDir -Force }
+          if ((Get-ChildItem -Path $stageDir).Count -eq 0) {
+            Write-Error "Nenhum instalador (.exe / .msi) encontrado."
+            exit 1
+          }
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-windows
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS Installer (DMG)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun (pinned via package.json packageManager)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Preflight Ed25519 signing key verification (fail-closed)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs preflight
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies & build
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Run macOS live Apple Keychain & Rust runtime tests
+        working-directory: src-tauri
+        env:
+          HIBI_REQUIRE_LIVE_KEYRING: "1"
+        run: |
+          set -euo pipefail
+          KEYCHAIN_NAME="hibi-release-test.keychain-db"
+          KEYCHAIN_PASS="hibi-release-ephemeral-pass"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_NAME"
+          security default-keychain -s "$KEYCHAIN_NAME"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_NAME"
+          security set-keychain-settings -t 3600 -l "$KEYCHAIN_NAME"
+          trap 'security delete-keychain "$KEYCHAIN_NAME" >/dev/null 2>&1 || true' EXIT
+
+          live_out="$(cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+          printf '%s\n' "$live_out"
+          grep -q "1 passed" <<<"$live_out"
+
+          cargo test --lib secret_store::tests -- --nocapture
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+      - name: Install Tauri CLI (pinned to match the tauri =2.11.5 crate)
+        run: npm install -g @tauri-apps/cli@2.11.5
+
+      - name: Build Tauri macOS installer (DMG)
+        env:
+          # The DMG window styling uses AppleScript, which needs a GUI session
+          # that GitHub-hosted macOS runners do not provide.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        run: tauri build --bundles "dmg"
+
+      - name: Stage installer for signing job
+        shell: bash
+        run: |
+          set -euo pipefail
+          stageDir="release-artifacts"
+          mkdir -p "$stageDir"
+          dmgDir="src-tauri/target/release/bundle/dmg"
+          if [ -d "$dmgDir" ]; then
+            find "$dmgDir" -maxdepth 1 -name "*.dmg" -exec cp {} "$stageDir/" \;
+          fi
+          if [ -z "$(ls -A "$stageDir" 2>/dev/null)" ]; then
+            echo "Nenhum instalador (.dmg) encontrado." >&2
+            exit 1
+          fi
+
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-macos
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Installers (AppImage & deb)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun (pinned via package.json packageManager)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Preflight Ed25519 signing key verification (fail-closed)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs preflight
+
+      - name: Install Linux Tauri build & Secret Service test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            dbus-x11 \
+            gnome-keyring \
+            libasound2-dev \
+            pkg-config
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies & build
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Run Linux live Secret Service (D-Bus), headless fallback & Rust runtime tests
+        working-directory: src-tauri
+        run: |
+          set -euo pipefail
+          dbus-run-session -- bash -c '
+            set -euo pipefail
+            eval "$(printf "\n" | gnome-keyring-daemon --unlock --components=secrets --daemonize)"
+            export HIBI_REQUIRE_LIVE_KEYRING=1
+            live_out="$(cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+            printf "%s\n" "$live_out"
+            grep -q "1 passed" <<<"$live_out"
+            cargo test --lib secret_store::tests -- --nocapture
+          '
+
+          headless_out="$(env -u DBUS_SESSION_BUS_ADDRESS HIBI_REQUIRE_HEADLESS_FALLBACK=1 \
+            cargo test --lib secret_store::tests::native_os_keyring_live_runtime_roundtrip_and_readback -- --exact --nocapture)"
+          printf "%s\n" "$headless_out"
+          grep -q "1 passed" <<<"$headless_out"
+
+          cargo test --lib system_health::tests
+          cargo test --lib resilience::tests
+          cargo test --lib updater::tests
+
+      - name: Install Tauri CLI (pinned to match the tauri =2.11.5 crate)
+        run: npm install -g @tauri-apps/cli@2.11.5
+
+      - name: Build Tauri Linux installers (AppImage & deb)
+        run: tauri build --bundles "appimage,deb"
+
+      - name: Stage installers for signing job
+        shell: bash
+        run: |
+          set -euo pipefail
+          stageDir="release-artifacts"
+          mkdir -p "$stageDir"
+          appimageDir="src-tauri/target/release/bundle/appimage"
+          debDir="src-tauri/target/release/bundle/deb"
+          if [ -d "$appimageDir" ]; then
+            find "$appimageDir" -maxdepth 1 -name "*.AppImage" -exec cp {} "$stageDir/" \;
+          fi
+          if [ -d "$debDir" ]; then
+            find "$debDir" -maxdepth 1 -name "*.deb" -exec cp {} "$stageDir/" \;
+          fi
+          if [ -z "$(ls -A "$stageDir" 2>/dev/null)" ]; then
+            echo "Nenhum instalador (.AppImage / .deb) encontrado." >&2
+            exit 1
+          fi
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-linux
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  sign-and-publish:
+    name: Sign (Ed25519) & Publish Unified Release
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Preflight Ed25519 signing key verification (fail-closed)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs preflight
+
+      - name: Validate official plugin registry Ed25519 signatures & key sync
+        run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync
+
+      - name: Download all platform installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: all-installers
+          merge-multiple: true
+
+      - name: List collected installers
+        run: ls -la all-installers/
+
+      - name: Sign all installers with Ed25519 (single unified manifest)
+        env:
+          HIBI_RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_RELEASE_SIGNING_PRIVATE_KEY }}
+          HIBI_RELEASE_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_RELEASE_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          files=(all-installers/*.exe all-installers/*.msi all-installers/*.dmg all-installers/*.AppImage all-installers/*.deb)
+          present=()
+          for f in "${files[@]}"; do
+            [ -e "$f" ] && present+=("$f")
+          done
+          if [ "${#present[@]}" -eq 0 ]; then
+            echo "Nenhum instalador encontrado para assinar." >&2
+            exit 1
+          fi
+          node scripts/sign-release.mjs sign \
+            --tag "$RELEASE_TAG" \
+            --repo "$RELEASE_REPO" \
+            --key-id "$HIBI_RELEASE_KEY_ID" \
+            --out-dir all-installers \
+            "${present[@]}"
+
+      - name: Verify Ed25519 signatures against pinned public key
+        run: |
+          node scripts/sign-release.mjs verify \
+            --dir all-installers \
+            --tag "$RELEASE_TAG" \
+            --repo "$RELEASE_REPO" \
+            --key-id "$HIBI_RELEASE_KEY_ID"
+
+      - name: Create draft release
+        run: |
+          set -euo pipefail
+          # The notes are read through a quoted heredoc so that bash performs
+          # no expansion at all: a double-quoted string would let the `**`
+          # markdown emphasis and the apostrophe in "What's New" reach the
+          # shell, where `New**` is treated as a glob pattern.
+          notes="$(cat <<'RELEASE_NOTES'
+          ## What's New & Improvements
+          View detailed release notes directly in the app under **Settings → Updates → What's New** or in the changelog below.
+
+          ### Installation
+          - **Windows (Recommended, NSIS)**: download `Hibi_*_x64-setup.exe` (supports automatic updates and silent restart via Hibi).
+          - **Windows (Enterprise MSI)**: download `Hibi_*_x64_en-US.msi`.
+          - **macOS**: download `Hibi_*.dmg`.
+          - **Linux**: download `Hibi_*.AppImage` or `Hibi_*.deb`.
+
+          ### Cryptographic Verification (Ed25519 + SHA-256)
+          All installers in this release are signed with **Ed25519** (`HIBI-RELEASE-SIGNATURES.json`, `SHA256SUMS.txt.sig`, and `*.sig`) and automatically verified by Hibi's updater before installation.
+          RELEASE_NOTES
+          )"
+          prerelease=false
+          if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=true; fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$RELEASE_REPO" \
+            --title "Hibi $RELEASE_TAG" \
+            --draft \
+            --prerelease="$prerelease" \
+            --notes "$notes"
+
+      - name: Upload all installers, checksums & signatures to draft release
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            --repo "$RELEASE_REPO" \
+            --clobber \
+            all-installers/*.exe all-installers/*.msi all-installers/*.dmg all-installers/*.AppImage all-installers/*.deb \
+            all-installers/SHA256SUMS.txt all-installers/SHA256SUMS.txt.sig all-installers/HIBI-RELEASE-SIGNATURES.json all-installers/*.sig \
+            2>&1 | grep -v "no files matched" || true
+
+      - name: Publish verified draft release atomically
+        run: gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPO" --draft=false

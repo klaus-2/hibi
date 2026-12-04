@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" fill="none">
+  <defs>
+    <linearGradient id="gh-bg" x1="0" y1="0" x2="1280" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19162B" />
+      <stop offset="52%" stop-color="#12111A" />
+      <stop offset="100%" stop-color="#1E182F" />
+    </linearGradient>
+    <radialGradient id="gh-glow-a" cx="25%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#8B7CFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#8B7CFF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="gh-glow-b" cx="78%" cy="76%" r="52%">
+      <stop offset="0%" stop-color="#FF5C8A" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#FF5C8A" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="420" rx="32" fill="url(#gh-bg)" />
+  <rect width="1280" height="420" rx="32" fill="url(#gh-glow-a)" />
+  <rect width="1280" height="420" rx="32" fill="url(#gh-glow-b)" />
+
+  <!-- Subtle Japanese Grid Lines -->
+  <g stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1">
+    <line x1="0" y1="84" x2="1280" y2="84" />
+    <line x1="0" y1="168" x2="1280" y2="168" />
+    <line x1="0" y1="252" x2="1280" y2="252" />
+    <line x1="0" y1="336" x2="1280" y2="336" />
+    <line x1="320" y1="0" x2="320" y2="420" />
+    <line x1="640" y1="0" x2="640" y2="420" />
+    <line x1="960" y1="0" x2="960" y2="420" />
+  </g>
+
+  <!-- Left 2 Module Cards -->
+  <g transform="translate(52 72)">
+    <rect width="276" height="118" rx="24" fill="#1F1C33" stroke="#8B7CFF" stroke-opacity="0.55" stroke-width="2.5" />
+    <circle cx="48" cy="59" r="24" fill="#DDD6FE" />
+    <text x="48" y="66" text-anchor="middle" font-family="'Yu Gothic', sans-serif" font-size="22" font-weight="800" fill="#8B7CFF">あ</text>
+    <text x="88" y="54" font-family="'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#FFFDF7">Hibi Translate</text>
+    <text x="88" y="78" font-family="'Segoe UI', sans-serif" font-size="13" fill="#CBD5E1">Manga Vision + Instant OCR</text>
+  </g>
+
+  <g transform="translate(52 224)">
+    <rect width="276" height="118" rx="24" fill="#1F1C33" stroke="#FF9F5A" stroke-opacity="0.55" stroke-width="2.5" />
+    <circle cx="48" cy="59" r="24" fill="#FEF08A" />
+    <text x="48" y="66" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="22" font-weight="800" fill="#FF9F5A">♪</text>
+    <text x="88" y="54" font-family="'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#FFFDF7">Hibi Media</text>
+    <text x="88" y="78" font-family="'Segoe UI', sans-serif" font-size="13" fill="#CBD5E1">Mini-HUD Flutuante</text>
+  </g>
+
+  <!-- Right 2 Module Cards -->
+  <g transform="translate(952 72)">
+    <rect width="276" height="118" rx="24" fill="#1F1C33" stroke="#FF5C8A" stroke-opacity="0.55" stroke-width="2.5" />
+    <circle cx="48" cy="59" r="24" fill="#FECDD3" />
+    <text x="48" y="66" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="22" font-weight="800" fill="#FF5C8A">★</text>
+    <text x="88" y="54" font-family="'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#FFFDF7">Hibi Live</text>
+    <text x="88" y="78" font-family="'Segoe UI', sans-serif" font-size="13" fill="#CBD5E1">Alertas de Streams ao Vivo</text>
+  </g>
+
+  <g transform="translate(952 224)">
+    <rect width="276" height="118" rx="24" fill="#1F1C33" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="2.5" />
+    <circle cx="48" cy="59" r="24" fill="#BAE6FD" />
+    <circle cx="48" cy="59" r="10" fill="#38BDF8" />
+    <text x="88" y="54" font-family="'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#FFFDF7">Hibi Water</text>
+    <text x="88" y="78" font-family="'Segoe UI', sans-serif" font-size="13" fill="#CBD5E1">Metas Diárias de Hidratação</text>
+  </g>
+
+  <!-- Center Hero Showcase -->
+  <circle cx="640" cy="184" r="142" fill="#8B7CFF" fill-opacity="0.14" stroke="#8B7CFF" stroke-opacity="0.3" stroke-width="2" />
+  <g transform="translate(514 34) scale(0.98)">
+  <defs>
+    <clipPath id="gh-hibi-clip">
+      <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" />
+    </clipPath>
+    <filter id="gh-hibi-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4.5" flood-color="#2A2338" flood-opacity="0.22" />
+    </filter>
+  </defs>
+  <g fill="#FFFFFF" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" filter="url(#gh-hibi-shadow)">
+      <ellipse cx="101" cy="204" rx="12" ry="7.2" />
+      <ellipse cx="155" cy="204" rx="12" ry="7.2" />
+      
+      <path d="M 67 148 C 44 134 39 112 52 106 C 63 101 73 116 74 135" />
+    
+      <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" />
+    </g>
+  
+      
+      <g class="hibi-body-breathe">
+        
+    <ellipse cx="101" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+    <ellipse cx="155" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+  
+        
+      <g class="hibi-arm-wave">
+        <path d="M 67 148 C 44 134 39 112 52 106 C 63 101 73 116 74 135" fill="#FFFDF7" stroke="#2A2338" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+        <ellipse cx="53" cy="113" rx="4.5" ry="4" fill="#F9E2E8" opacity="0.7" />
+      </g>
+      <path d="M 183 166 C 171 162 163 170 168 178 C 173 184 184 181 186 174" fill="#FFFDF7" stroke="#2A2338" stroke-width="4.5" stroke-linecap="round" />
+    
+        
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="#FFFDF7" />
+    <g clip-path="url(#gh-hibi-clip)">
+      <path d="M 52 175 Q 128 193 204 175 L 204 214 L 52 214 Z" fill="#EFE7DC" opacity="0.92" />
+      <ellipse cx="98" cy="94" rx="15" ry="7" transform="rotate(-20 98 94)" fill="#FFFFFF" opacity="0.72" />
+    </g>
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="none" stroke="#2A2338" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  
+        
+    <ellipse cx="93" cy="74" rx="6.2" ry="6.8" transform="rotate(-14 93 74)" fill="#F9E2E8" />
+    <ellipse cx="163" cy="74" rx="6.2" ry="6.8" transform="rotate(14 163 74)" fill="#F9E2E8" />
+  
+        
+    <ellipse cx="77" cy="158" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.52" />
+    <ellipse cx="179" cy="158" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.52" />
+  
+        
+    <g class="hibi-eyes">
+      <ellipse cx="96.5" cy="143.5" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="93.8" cy="139.9" r="3.2" fill="#FFFFFF" />
+      <circle cx="99.3" cy="147.6" r="1.45" fill="#FFFFFF" opacity="0.95" />
+      <ellipse cx="156.5" cy="143.5" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="153.8" cy="139.9" r="3.2" fill="#FFFFFF" />
+      <circle cx="159.3" cy="147.6" r="1.45" fill="#FFFFFF" opacity="0.95" />
+    </g>
+  
+        
+      <path d="M 122 151.5 Q 128 160.5 134 151.5 Z" fill="#FF5C8A" stroke="#2A2338" stroke-width="2.8" stroke-linejoin="round" />
+    
+      </g>
+      <g class="hibi-acc-float">
+        <polygon points="51.0,68.0 53.6,74.4 60.5,74.9 55.3,79.4 56.9,86.1 51.0,82.5 45.1,86.1 46.7,79.4 41.5,74.9 48.4,74.4" fill="#FEF08A" stroke="#2A2338" stroke-width="2.4" stroke-linejoin="round" />
+        <path d="M 194 83.5 Q 196.89 89.11 202.5 92 Q 196.89 94.89 194 100.5 Q 191.11 94.89 185.5 92 Q 191.11 89.11 194 83.5 Z" fill="#FECDD3" stroke="#2A2338" stroke-width="2.6" stroke-linejoin="round" />
+        <path d="M 38 96 Q 43 87 52 84" fill="none" stroke="#2A2338" stroke-width="3" stroke-linecap="round" />
+      </g>
+    
+</g>
+
+  <!-- Bottom Center Wordmark Pill -->
+  <rect x="444" y="318" width="392" height="68" rx="34" fill="#1B1926" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2" />
+  <text x="582" y="362" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="36" font-weight="900" letter-spacing="1" fill="#FFFDF7">hibi</text>
+  <rect x="642" y="334" width="44" height="34" rx="9" fill="#FF5C8A" />
+  <text x="664" y="357" text-anchor="middle" font-family="'Yu Gothic', 'Meiryo', sans-serif" font-size="16" font-weight="800" fill="#FFFFFF">日々</text>
+  <text x="760" y="357" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="#DDD6FE">DESKTOP COMPANION</text>
+</svg>

@@ -1,0 +1,169 @@
+name: Sign Official Plugin Registry (Ed25519)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "registry/plugins/index.json"
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Target branch or ref to sign (default: main)"
+        required: false
+        default: "main"
+        type: string
+      only_plugins:
+        description: "Comma-separated plugin IDs to sign selectively (empty = all pending)"
+        required: false
+        default: ""
+        type: string
+      sign_all:
+        description: "Re-sign all catalog plugins (useful during key rotation)"
+        required: false
+        default: false
+        type: boolean
+      open_pr:
+        description: "Open a Pull Request instead of pushing directly to the target branch"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Simulate signing and validation without modifying the branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sign-plugin-registry
+  cancel-in-progress: false
+
+jobs:
+  sign-registry:
+    name: Audit, Sign (Ed25519) & Verify Plugin Registry
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !contains(github.event.head_commit.message, '[skip-registry-sign]')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.ref }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Detect unsigned or modified plugin entries
+        id: detect
+        shell: bash
+        env:
+          ONLY_PLUGINS: ${{ inputs.only_plugins || '' }}
+          SIGN_ALL: ${{ inputs.sign_all || false }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGN_ALL" = "true" ]; then
+            echo "needs_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Forced re-sign requested via sign_all=true."
+            exit 0
+          fi
+
+          args=(scripts/sign-plugin-registry.mjs sign --check)
+          if [ -n "$ONLY_PLUGINS" ]; then
+            args+=(--only "$ONLY_PLUGINS")
+          fi
+
+          set +e
+          node "${args[@]}"
+          rc=$?
+          set -e
+
+          if [ "$rc" -eq 0 ]; then
+            echo "needs_signing=false" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -eq 2 ]; then
+            echo "needs_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Validation/audit failed while inspecting the registry (exit $rc)." >&2
+            exit "$rc"
+          fi
+
+      - name: Preflight Ed25519 registry signing key (fail-closed)
+        if: steps.detect.outputs.needs_signing == 'true'
+        env:
+          HIBI_PLUGIN_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_PLUGIN_SIGNING_PRIVATE_KEY }}
+          HIBI_PLUGIN_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_PLUGIN_SIGNING_KEY_PASSWORD }}
+          HIBI_PLUGIN_KEY_ID: ${{ vars.HIBI_PLUGIN_KEY_ID || 'hibi-official-ed25519-2026' }}
+        run: node scripts/sign-plugin-registry.mjs preflight
+
+      - name: Sign pending plugin entries with Ed25519
+        if: steps.detect.outputs.needs_signing == 'true'
+        shell: bash
+        env:
+          HIBI_PLUGIN_SIGNING_PRIVATE_KEY: ${{ secrets.HIBI_PLUGIN_SIGNING_PRIVATE_KEY }}
+          HIBI_PLUGIN_SIGNING_KEY_PASSWORD: ${{ secrets.HIBI_PLUGIN_SIGNING_KEY_PASSWORD }}
+          HIBI_PLUGIN_KEY_ID: ${{ vars.HIBI_PLUGIN_KEY_ID || 'hibi-official-ed25519-2026' }}
+          ONLY_PLUGINS: ${{ inputs.only_plugins || '' }}
+          SIGN_ALL: ${{ inputs.sign_all || false }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          args=(scripts/sign-plugin-registry.mjs sign)
+          if [ -n "$ONLY_PLUGINS" ]; then
+            args+=(--only "$ONLY_PLUGINS")
+          fi
+          if [ "$SIGN_ALL" = "true" ]; then
+            args+=(--all)
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          node "${args[@]}"
+
+      - name: Verify signed registry (Ed25519 + SHA-256 + pinned key sync)
+        if: steps.detect.outputs.needs_signing == 'true' && inputs.dry_run != true
+        run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync
+
+      - name: Commit and publish signed registry
+        if: steps.detect.outputs.needs_signing == 'true' && inputs.dry_run != true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REF: ${{ inputs.target_ref || 'main' }}
+          OPEN_PR: ${{ inputs.open_pr || false }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- registry/plugins/index.json; then
+            echo "No changes detected in registry/plugins/index.json after signing."
+            exit 0
+          fi
+
+          git config user.name "hibi-registry-signer[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add registry/plugins/index.json
+          git commit -m "chore(plugins): sign official plugin registry (Ed25519) [skip-registry-sign]"
+
+          if [ "$OPEN_PR" != "true" ]; then
+            if git push origin "HEAD:${TARGET_REF}"; then
+              echo "Ed25519 signatures published directly to ${TARGET_REF}."
+              exit 0
+            fi
+            echo "Direct push blocked by branch protection; opening a signed Pull Request..."
+          fi
+
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          BRANCH="bot/sign-plugin-registry-${SHORT_SHA}"
+          git checkout -b "$BRANCH"
+          git push origin "$BRANCH"
+          gh pr create \
+            --base "$TARGET_REF" \
+            --head "$BRANCH" \
+            --title "chore(plugins): sign official plugin registry (Ed25519)" \
+            --body "Automated **Ed25519** signature + **SHA-256** integrity applied via \`.github/workflows/sign-plugin-registry.yml\` and verified with \`scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync\`."

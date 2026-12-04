@@ -1,6 +1,6 @@
 [package]
 name = "hibi"
-version = "1.0.3"
+version = "1.0.4"
 description = "Hibi — Luminous Desktop Companion & Translation Studio"
 authors = ["Hibi"]
 edition = "2021"

@@ -51,7 +51,6 @@ export type HotkeyConflictSeverity = "error" | "warning";
 export interface HotkeyConflictIssue {
   kind: HotkeyConflictKind;
   severity: HotkeyConflictSeverity;
-  /** True when the conflict strictly blocks recording and saving until resolved. */
   blocking: boolean;
   field: HotKeyField;
   code: number;
@@ -145,7 +144,6 @@ interface ReservedShortcutEntry {
 }
 
 const RESERVED_SHORTCUTS: readonly ReservedShortcutEntry[] = [
-  // Critical OS / clipboard / window management shortcuts (hard-blocked)
   { code: encodeHotkeyCode({ vk: 0x43, ctrl: true }), scope: "os", owner: "Copiar do sistema (Ctrl + C)" },
   { code: encodeHotkeyCode({ vk: 0x56, ctrl: true }), scope: "os", owner: "Colar do sistema (Ctrl + V)" },
   { code: encodeHotkeyCode({ vk: 0x58, ctrl: true }), scope: "os", owner: "Recortar do sistema (Ctrl + X)" },
@@ -163,7 +161,6 @@ const RESERVED_SHORTCUTS: readonly ReservedShortcutEntry[] = [
   { code: encodeHotkeyCode({ vk: 0x09, win: true }), scope: "os", owner: "Visão de Tarefas (Win + Tab)" },
   { code: encodeHotkeyCode({ vk: 0x1b, ctrl: true, shift: true }), scope: "os", owner: "Gerenciador de Tarefas (Ctrl + Shift + Esc)" },
   { code: encodeHotkeyCode({ vk: 0x2e, ctrl: true, alt: true }), scope: "os", owner: "Segurança do sistema (Ctrl + Alt + Delete)" },
-  // Hibi internal window shortcuts (soft warning: blocked until explicitly acknowledged)
   { code: encodeHotkeyCode({ vk: 0x4b, ctrl: true }), scope: "app", owner: "Paleta de comandos do Hibi (Ctrl + K)" },
   { code: encodeHotkeyCode({ vk: 0x4f, ctrl: true }), scope: "app", owner: "Abrir Configurações no Hibi (Ctrl + O)" },
 ];
@@ -173,9 +170,10 @@ const RESERVED_MAP = new Map<number, ReservedShortcutEntry>(
 );
 
 function isBareTypingKey(vk: number): boolean {
-  if (vk >= 0x30 && vk <= 0x5a) return true; // 0-9, A-Z
-  if (vk === 0x20 || vk === 0x0d || vk === 0x09 || vk === 0x08) return true; // Space, Enter, Tab, Backspace
-  if (vk >= 0xba && vk <= 0xdf) return true; // OEM punctuation keys
+  if (vk >= 0x30 && vk <= 0x5a) return true;
+  if (vk === 0x20 || vk === 0x0d || vk === 0x09 || vk === 0x08) return true;
+  if (vk >= 0xba && vk <= 0xdf) return true;
+  if (vk === 0xe2) return true;
   return false;
 }
 
@@ -188,10 +186,6 @@ function getFieldLabel(
   return HOTKEY_ROW_DEFINITIONS.find((r) => r.field === field)?.fallbackLabel ?? field;
 }
 
-/**
- * Analyzes a single candidate hotkey for `targetField` against all other assigned hotkeys,
- * OS-reserved shortcuts, Hibi internal shortcuts, double-tap overlaps, and bare typing hazards.
- */
 export function analyzeHotkeyCandidate(
   hotkeys: HotKeysOptions,
   targetField: HotKeyField,
@@ -205,7 +199,6 @@ export function analyzeHotkeyCandidate(
   const display = formatHkLocal(code) || `0x${code.toString(16).toUpperCase()}`;
   const decoded = decodeHotkeyCode(code);
 
-  // 1. Exact duplicate and double-tap base overlap against any other Hibi hotkey
   const dupFields: HotKeyField[] = [];
   const overlapFields: HotKeyField[] = [];
   const baseCode = (code & ~DOUBLE_FLAG) >>> 0;
@@ -255,7 +248,6 @@ export function analyzeHotkeyCandidate(
     });
   }
 
-  // 2. OS-reserved (hard-blocked) vs Hibi internal shortcut (soft warning)
   const reserved = RESERVED_MAP.get(code);
   if (reserved) {
     const isOs = reserved.scope === "os";
@@ -275,8 +267,7 @@ export function analyzeHotkeyCandidate(
     });
   }
 
-  // 3. Bare printable/typing key without any modifier (would hijack normal typing globally)
-  if (decoded.mods === 0 && isBareTypingKey(decoded.vk)) {
+  if ((decoded.mods === 0 || decoded.mods === MOD_SHIFT) && isBareTypingKey(decoded.vk)) {
     issues.push({
       kind: "single-key-risk",
       severity: "error",
@@ -284,7 +275,7 @@ export function analyzeHotkeyCandidate(
       field: targetField,
       code,
       display,
-      message: `Bloqueado: tecla "${display}" sem modificador (Ctrl, Alt ou Shift) interceptaria sua digitação normal.`,
+      message: `Bloqueado: tecla "${display}" sem modificador de comando (Ctrl, Alt ou Win) interceptaria sua digitação normal.`,
       conflictingFields: [],
       conflictingLabels: [],
     });
@@ -293,13 +284,6 @@ export function analyzeHotkeyCandidate(
   return issues;
 }
 
-/**
- * Evaluates whether a candidate hotkey can be committed in the recorder modal.
- * - Hard-blocking conflicts (`duplicate`, `double-tap-overlap`, `reserved-os`, `single-key-risk`)
- *   always block recording until resolved or replaced with a safe combination.
- * - Soft warnings (`reserved-app`) block accidental commit by default and require explicit
- *   user acknowledgment (`warningAcknowledged: true`).
- */
 export function evaluateHotkeyRecordingGate(
   issues: readonly HotkeyConflictIssue[],
   options?: { warningAcknowledged?: boolean }
@@ -345,9 +329,6 @@ export function evaluateHotkeyRecordingGate(
   };
 }
 
-/**
- * Audits all 17 global Hibi hotkeys and produces a complete per-field conflict map & summary.
- */
 export function detectAllHotkeyConflicts(
   hotkeys: HotKeysOptions,
   labelLookup?: Partial<Record<HotKeyField, string>>
@@ -392,9 +373,6 @@ export function detectAllHotkeyConflicts(
   };
 }
 
-/**
- * Validates a full HotKeysOptions map before persisting to storage or updating native hooks.
- */
 export function validateHotkeysForSave(
   hotkeys: HotKeysOptions,
   labelLookup?: Partial<Record<HotKeyField, string>>
@@ -434,10 +412,6 @@ export function validateHotkeysForSave(
   };
 }
 
-/**
- * Resolves a duplicate or double-tap-overlap hotkey conflict by assigning `candidateCode`
- * to `targetField` and clearing any other Hibi action(s) that own the exact code or conflicting base key.
- */
 export function resolveHotkeyByReplace(
   hotkeys: HotKeysOptions,
   targetField: HotKeyField,
@@ -463,10 +437,6 @@ export function resolveHotkeyByReplace(
   return { next, clearedFields };
 }
 
-/**
- * Resolves a 1:1 duplicate or double-tap-overlap conflict by swapping `targetField`'s previous
- * hotkey with the conflicting action's hotkey.
- */
 export function resolveHotkeyBySwap(
   hotkeys: HotKeysOptions,
   targetField: HotKeyField,
@@ -481,10 +451,6 @@ export function resolveHotkeyBySwap(
   };
 }
 
-/**
- * Suggests up to `limit` conflict-free alternative hotkeys, prioritizing ergonomic modifier
- * combinations on the same key (or safe modifier double-taps / function-key fallbacks).
- */
 export function suggestAlternativeHotkeys(
   hotkeys: HotKeysOptions,
   targetField: HotKeyField,
@@ -499,28 +465,25 @@ export function suggestAlternativeHotkeys(
 
   if (vk !== 0) {
     candidates.push(
-      encodeHotkeyCode({ vk, ctrl: true, alt: true }),
       encodeHotkeyCode({ vk, ctrl: true, shift: true }),
       encodeHotkeyCode({ vk, alt: true, shift: true }),
+      encodeHotkeyCode({ vk, ctrl: true, alt: true }),
       encodeHotkeyCode({ vk, ctrl: true, shift: true, alt: true }),
       encodeHotkeyCode({ vk, ctrl: true, doubleTap: true }),
       encodeHotkeyCode({ vk, alt: true, doubleTap: true })
     );
   } else {
-    // Modifier-only double-tap (e.g. Double Ctrl) -> suggest alternative modifier double-taps & safe combos
     candidates.push(
       encodeHotkeyCode({ vk: 0, alt: true, doubleTap: true }),
       encodeHotkeyCode({ vk: 0, shift: true, doubleTap: true }),
       encodeHotkeyCode({ vk: 0, ctrl: true, doubleTap: true }),
-      encodeHotkeyCode({ vk: 0x20, ctrl: true, alt: true }), // Ctrl + Alt + Space
-      encodeHotkeyCode({ vk: 0x51, ctrl: true, alt: true }) // Ctrl + Alt + Q
+      encodeHotkeyCode({ vk: 0x20, ctrl: true, shift: true }),
+      encodeHotkeyCode({ vk: 0x51, ctrl: true, alt: true })
     );
   }
 
-  // Ergonomic function-key fallbacks if all same-key variants are occupied
   for (const fnVk of [0x77, 0x78, 0x79, 0x7a]) {
-    // F8, F9, F10, F11 with Ctrl+Alt
-    candidates.push(encodeHotkeyCode({ vk: fnVk, ctrl: true, alt: true }));
+    candidates.push(encodeHotkeyCode({ vk: fnVk, ctrl: true, shift: true }));
   }
 
   const results: HotkeySuggestion[] = [];
@@ -544,9 +507,6 @@ export function suggestAlternativeHotkeys(
   return results;
 }
 
-/**
- * Suggests the nearest conflict-free hotkey using the same base key with safe modifier combinations.
- */
 export function suggestAlternativeHotkey(
   hotkeys: HotKeysOptions,
   targetField: HotKeyField,

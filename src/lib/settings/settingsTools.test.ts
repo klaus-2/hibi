@@ -141,8 +141,6 @@ function makeBaseOptions(): Options {
   };
 }
 
-/* ----------------------------------------------------- Settings Search Tests */
-
 test("settingsSearch — accent-insensitive and bilingual keyword matching", () => {
   const backoff = searchSettings("backoff");
   assert.ok(backoff.length > 0);
@@ -172,8 +170,6 @@ test("settingsSearch — matches currently assigned hotkey combos and counts by 
   assert.equal(counts[6], 0);
 });
 
-/* ----------------------------------------------------- Per-Page Reset Tests */
-
 test("settingsPageDefaults — base defaults report 0 diffs across all 9 pages", () => {
   const base = makeBaseOptions();
   for (let p = 0; p <= 8; p++) {
@@ -186,8 +182,8 @@ test("settingsPageDefaults — resetting page 0 restores only page 0 and preserv
   opts.General.StartWithWindows = true;
   opts.General.InstantTranslation = true;
   opts.General.SingleInstanceFocusWindow = false;
-  opts.Advanced.RemoveLineBreaks = true; // Page 7 — must be preserved!
-  opts.HotKeys.HotKeyHistory = encodeHotkeyCode({ vk: 0x48, ctrl: true, alt: true }); // Page 1 — must be preserved!
+  opts.Advanced.RemoveLineBreaks = true;
+  opts.HotKeys.HotKeyHistory = encodeHotkeyCode({ vk: 0x48, ctrl: true, alt: true });
 
   assert.equal(countPageDiffsFromDefaults(opts, 0), 3);
   assert.equal(countPageDiffsFromDefaults(opts, 7), 1);
@@ -197,10 +193,8 @@ test("settingsPageDefaults — resetting page 0 restores only page 0 and preserv
   assert.equal(reset.General.StartWithWindows, false);
   assert.equal(reset.General.InstantTranslation, false);
   assert.equal(reset.General.SingleInstanceFocusWindow, true);
-  // Unrelated pages preserved
   assert.equal(reset.Advanced.RemoveLineBreaks, true);
   assert.equal(reset.HotKeys.HotKeyHistory, opts.HotKeys.HotKeyHistory);
-  // BYOK API key preserved
   assert.equal(reset.AiServices?.services[0]?.apiKey, "sk-secret-keep-me");
 });
 
@@ -258,8 +252,6 @@ test("settingsPageDefaults & settingsSearch — custom translator localizes page
   assert.equal(matches[0]?.item.label, "Exponential Retry & Circuit Breaker");
 });
 
-/* ----------------------------------------------------- Hotkey Conflict Tests */
-
 test("hotkeyConflicts — default hotkeys have zero conflicts", () => {
   const audit = detectAllHotkeyConflicts(DEFAULT_HOTKEYS_OPTIONS);
   assert.equal(audit.duplicateCount, 0);
@@ -268,29 +260,32 @@ test("hotkeyConflicts — default hotkeys have zero conflicts", () => {
 });
 
 test("hotkeyConflicts — detects exact duplicates, OS reserved, app reserved, and single-key hazards", () => {
-  // Duplicate against HotKeyPopupWindow (Ctrl+Q = 593)
   const dupIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", 593);
   assert.equal(dupIssues.length, 1);
   assert.equal(dupIssues[0]?.kind, "duplicate");
   assert.equal(dupIssues[0]?.severity, "error");
   assert.deepEqual(dupIssues[0]?.conflictingFields, ["HotKeyPopupWindow"]);
 
-  // Reserved OS shortcut: Ctrl + C
   const ctrlC = encodeHotkeyCode({ vk: 0x43, ctrl: true });
   const osIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", ctrlC);
   assert.ok(osIssues.some((i) => i.kind === "reserved-os"));
 
-  // Reserved app shortcut: Ctrl + K
   const ctrlK = encodeHotkeyCode({ vk: 0x4b, ctrl: true });
   const appIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", ctrlK);
   assert.ok(appIssues.some((i) => i.kind === "reserved-app"));
 
-  // Bare typing key: 'A' with no modifiers
   const bareA = encodeHotkeyCode({ vk: 0x41 });
   const bareIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", bareA);
   assert.ok(bareIssues.some((i) => i.kind === "single-key-risk"));
 
-  // Double-tap overlap: Double Ctrl + Q overlaps Ctrl + Q
+  const shiftE = encodeHotkeyCode({ vk: 0x45, shift: true });
+  const shiftIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", shiftE);
+  assert.ok(shiftIssues.some((i) => i.kind === "single-key-risk"));
+
+  const oem102 = encodeHotkeyCode({ vk: 0xe2 });
+  const oemIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", oem102);
+  assert.ok(oemIssues.some((i) => i.kind === "single-key-risk"));
+
   const dblCtrlQ = encodeHotkeyCode({ vk: 0x51, ctrl: true, doubleTap: true });
   const overlapIssues = analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", dblCtrlQ);
   assert.ok(overlapIssues.some((i) => i.kind === "double-tap-overlap"));
@@ -309,8 +304,8 @@ test("hotkeyConflicts — replace, swap, and alternative suggestion resolve conf
 
   const swapped = resolveHotkeyBySwap(
     DEFAULT_HOTKEYS_OPTIONS,
-    "HotKeyDictionary", // currently 1617 (Ctrl+Shift+Q)
-    "HotKeyPopupWindow", // currently 593 (Ctrl+Q)
+    "HotKeyDictionary",
+    "HotKeyPopupWindow",
     593
   );
   assert.equal(swapped.HotKeyDictionary, 593);
@@ -326,14 +321,15 @@ test("hotkeyConflicts — replace, swap, and alternative suggestion resolve conf
   );
 });
 
-test("hotkeyConflicts — recording gate strictly blocks duplicates, overlaps, OS reserved, and bare keys even if override is requested", () => {
+test("hotkeyConflicts — recording gate strictly blocks duplicates, overlaps, OS reserved, and bare or shift-only typing keys even if override is requested", () => {
   const hardCases = [
-    593, // duplicate Ctrl + Q
-    encodeHotkeyCode({ vk: 0x51, ctrl: true, doubleTap: true }), // double-tap overlap with Ctrl + Q
-    encodeHotkeyCode({ vk: 0x43, ctrl: true }), // OS reserved Ctrl + C
-    encodeHotkeyCode({ vk: 0x73, alt: true }), // OS reserved Alt + F4
-    encodeHotkeyCode({ vk: 0x41 }), // bare 'A'
-    encodeHotkeyCode({ vk: 0x20, doubleTap: true }), // bare Double Space
+    593,
+    encodeHotkeyCode({ vk: 0x51, ctrl: true, doubleTap: true }),
+    encodeHotkeyCode({ vk: 0x43, ctrl: true }),
+    encodeHotkeyCode({ vk: 0x73, alt: true }),
+    encodeHotkeyCode({ vk: 0x41 }),
+    encodeHotkeyCode({ vk: 0x45, shift: true }),
+    encodeHotkeyCode({ vk: 0x20, doubleTap: true }),
   ];
 
   for (const code of hardCases) {
@@ -347,18 +343,26 @@ test("hotkeyConflicts — recording gate strictly blocks duplicates, overlaps, O
     assert.equal(gateDefault.hasHardBlock, true);
     assert.equal(gateDefault.canOverrideWarning, false);
 
-    // Even attempting to acknowledge warning cannot bypass a hard block
     const gateForced = evaluateHotkeyRecordingGate(issues, { warningAcknowledged: true });
     assert.equal(gateForced.canCommit, false);
     assert.equal(gateForced.reason, "hard-blocked");
   }
 
-  // Safe non-typing bare key (F8) and empty clear (0) are allowed
   const f8Gate = evaluateHotkeyRecordingGate(
     analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", encodeHotkeyCode({ vk: 0x77 }))
   );
   assert.equal(f8Gate.canCommit, true);
   assert.equal(f8Gate.reason, "ok");
+
+  const shiftF8Gate = evaluateHotkeyRecordingGate(
+    analyzeHotkeyCandidate(
+      DEFAULT_HOTKEYS_OPTIONS,
+      "HotKeyHistory",
+      encodeHotkeyCode({ vk: 0x77, shift: true })
+    )
+  );
+  assert.equal(shiftF8Gate.canCommit, true);
+  assert.equal(shiftF8Gate.reason, "ok");
 
   const clearGate = evaluateHotkeyRecordingGate(
     analyzeHotkeyCandidate(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", 0)
@@ -395,7 +399,6 @@ test("hotkeyConflicts — replace clears double-tap overlaps, multi-suggestions 
   assert.deepEqual(clearedFields, ["HotKeyPopupWindow"]);
   assert.equal(validateHotkeysForSave(replacedOverlap).ok, true);
 
-  // Multi-suggestions for duplicate & modifier-only double-tap
   const suggestions = suggestAlternativeHotkeys(DEFAULT_HOTKEYS_OPTIONS, "HotKeyHistory", 593, 3);
   assert.equal(suggestions.length, 3);
   for (const s of suggestions) {
@@ -420,7 +423,6 @@ test("hotkeyConflicts — replace clears double-tap overlaps, multi-suggestions 
     );
   }
 
-  // Save validation rejects hard-blocking configs and accepts clean / soft-warning configs
   assert.equal(validateHotkeysForSave(DEFAULT_HOTKEYS_OPTIONS).ok, true);
 
   const withDup = { ...DEFAULT_HOTKEYS_OPTIONS, HotKeyHistory: 593 };
@@ -434,6 +436,12 @@ test("hotkeyConflicts — replace clears double-tap overlaps, multi-suggestions 
     HotKeyHistory: encodeHotkeyCode({ vk: 0x43, ctrl: true }),
   };
   assert.equal(validateHotkeysForSave(withOsReserved).ok, false);
+
+  const withShiftTyping = {
+    ...DEFAULT_HOTKEYS_OPTIONS,
+    HotKeyHistory: encodeHotkeyCode({ vk: 0x45, shift: true }),
+  };
+  assert.equal(validateHotkeysForSave(withShiftTyping).ok, false);
 
   const withSoftAppWarning = {
     ...DEFAULT_HOTKEYS_OPTIONS,

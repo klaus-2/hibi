@@ -9,9 +9,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, RwLock};
 #[cfg(target_os = "windows")]
 use std::thread;
-#[cfg(target_os = "windows")]
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 #[cfg(target_os = "windows")]
@@ -161,7 +159,6 @@ impl HotkeySpec {
     }
 }
 
-/// Resolves a Win32 virtual key name via `MapVirtualKeyW` + `GetKeyNameTextW`.
 #[cfg(target_os = "windows")]
 pub fn vk_to_win32_name(vk: u8) -> String {
     if vk == 0 {
@@ -363,7 +360,6 @@ pub fn get_cursor_position() -> (i32, i32) {
     }
 }
 
-/// Primary desktop work area (excludes the taskbar) as `(left, top, width, height)` in physical px.
 #[cfg(target_os = "windows")]
 pub fn get_work_area_rect() -> (i32, i32, i32, i32) {
     let mut rc = RECT {
@@ -379,8 +375,6 @@ pub fn get_work_area_rect() -> (i32, i32, i32, i32) {
     (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top)
 }
 
-/// Work area (excluding the Windows taskbar on any edge) of the monitor containing `(x, y)`
-/// (or the nearest monitor if out of bounds), returned as `(left, top, width, height)` in physical px.
 #[cfg(target_os = "windows")]
 pub fn get_monitor_work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
     unsafe {
@@ -526,8 +520,6 @@ fn send_ctrl_combo(vk: u16) {
     }
 }
 
-/// Releases Shift/Alt/Win keys that are physically held (e.g. from `Ctrl+Shift+Q`) so a synthesized
-/// `Ctrl+C` is never interpreted as `Ctrl+Shift+C`.
 #[cfg(target_os = "windows")]
 fn release_stuck_modifiers() {
     let mut inputs: Vec<INPUT> = Vec::new();
@@ -587,7 +579,6 @@ pub fn send_unicode_text(text: &str) {
     }
 }
 
-/// Captures currently selected text from the active application via `Ctrl+C` or `Ctrl+Insert`.
 #[cfg(target_os = "windows")]
 pub fn capture_selected_text(copy_action: i32) -> Option<String> {
     for _ in 0..12 {
@@ -639,7 +630,6 @@ pub fn replace_selected_text(new_text: &str) {
     }
 }
 
-/// Opens an `http(s)` URL with the configured browser (`""`/`"default"` = system default).
 #[cfg(target_os = "windows")]
 pub fn open_url_with_browser(url: &str, browser_id: &str) {
     use std::os::windows::process::CommandExt;
@@ -659,7 +649,6 @@ pub fn open_url_with_browser(url: &str, browser_id: &str) {
         .spawn();
 }
 
-/// Brings `hwnd` to the foreground reliably even when invoked from a background hook thread.
 #[cfg(target_os = "windows")]
 pub fn bring_window_to_foreground(hwnd_raw: isize) {
     let hwnd = hwnd_raw as HWND;
@@ -699,7 +688,6 @@ pub fn bring_window_to_foreground(hwnd_raw: isize) {
     }
 }
 
-/// Returns `(is_own_process, is_desktop_window)` for the current foreground window.
 #[cfg(target_os = "windows")]
 pub fn is_foreground_desktop_or_own() -> (bool, bool) {
     let own_pid = HOOK_STATE
@@ -759,7 +747,7 @@ pub fn capture_screen_region_rgba(x: i32, y: i32, w: i32, h: i32) -> Result<Vec<
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: w,
-                biHeight: -h, // top-down DIB
+                biHeight: -h,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
@@ -788,7 +776,6 @@ pub fn capture_screen_region_rgba(x: i32, y: i32, w: i32, h: i32) -> Result<Vec<
         DeleteDC(hdc_mem);
         ReleaseDC(std::ptr::null_mut(), hdc_screen);
 
-        // Convert BGRA -> RGBA with opaque alpha
         for px in bgra.chunks_exact_mut(4) {
             px.swap(0, 2);
             px[3] = 255;
@@ -1069,7 +1056,6 @@ pub fn capture_virtual_screen_png() -> Result<(Vec<u8>, i32, i32, i32, i32), Str
     Ok((png, x, y, w, h))
 }
 
-/// Crops `[rx, ry, rw, rh]` (in image coordinates `0..full_w, 0..full_h`) from an RGBA frame buffer.
 pub fn crop_rgba_to_png(
     rgba: &[u8],
     full_w: i32,
@@ -1109,7 +1095,6 @@ pub fn crop_rgba_to_png(
     Ok((cropped, png, cw as u32, ch as u32))
 }
 
-/// Copies an RGBA image onto the Windows clipboard as a standard bottom-up `CF_DIB`.
 #[cfg(target_os = "windows")]
 pub fn set_clipboard_image_rgba(rgba: &[u8], width: u32, height: u32) -> bool {
     if width == 0 || height == 0 {
@@ -1127,7 +1112,7 @@ pub fn set_clipboard_image_rgba(rgba: &[u8], width: u32, height: u32) -> bool {
     let bi = BITMAPINFOHEADER {
         biSize: hdr_size as u32,
         biWidth: width as i32,
-        biHeight: height as i32, // positive = bottom-up DIB
+        biHeight: height as i32,
         biPlanes: 1,
         biBitCount: 32,
         biCompression: BI_RGB,
@@ -1160,10 +1145,10 @@ pub fn set_clipboard_image_rgba(rgba: &[u8], width: u32, height: u32) -> bool {
             let src_row = &rgba[(h - 1 - y) * row_bytes..(h - y) * row_bytes];
             let dst_row = &mut dst[y * row_bytes..(y + 1) * row_bytes];
             for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
-                d[0] = s[2]; // B
-                d[1] = s[1]; // G
-                d[2] = s[0]; // R
-                d[3] = 255;  // A
+                d[0] = s[2];
+                d[1] = s[1];
+                d[2] = s[0];
+                d[3] = 255;
             }
         }
         GlobalUnlock(hmem);
@@ -1276,12 +1261,16 @@ static HOOK_STATE: once_cell::sync::Lazy<RwLock<SharedHookConfig>> =
     });
 
 #[cfg(target_os = "windows")]
-static PRESSED_VKS: once_cell::sync::Lazy<Mutex<[bool; 256]>> =
-    once_cell::sync::Lazy::new(|| Mutex::new([false; 256]));
+const SWALLOW_KEYUP_TTL: Duration = Duration::from_secs(5);
+const KEY_REPEAT_MAX_GAP: Duration = Duration::from_millis(1200);
 
 #[cfg(target_os = "windows")]
-static SWALLOWED_VKS: once_cell::sync::Lazy<Mutex<[bool; 256]>> =
-    once_cell::sync::Lazy::new(|| Mutex::new([false; 256]));
+static PRESSED_VKS: once_cell::sync::Lazy<Mutex<[Option<Instant>; 256]>> =
+    once_cell::sync::Lazy::new(|| Mutex::new([None; 256]));
+
+#[cfg(target_os = "windows")]
+static SWALLOWED_VKS: once_cell::sync::Lazy<Mutex<[Option<Instant>; 256]>> =
+    once_cell::sync::Lazy::new(|| Mutex::new([None; 256]));
 
 #[cfg(target_os = "windows")]
 static LAST_DOUBLE_HOTKEY: once_cell::sync::Lazy<Mutex<Option<(u32, Instant)>>> =
@@ -1305,11 +1294,29 @@ static RECORDING_HOTKEY: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 static HOOKS_RUNNING: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "windows")]
+fn reset_hook_transient_state() {
+    if let Ok(mut pressed) = PRESSED_VKS.lock() {
+        *pressed = [None; 256];
+    }
+    if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+        *swallowed = [None; 256];
+    }
+    if let Ok(mut last) = LAST_DOUBLE_HOTKEY.lock() {
+        *last = None;
+    }
+    MODIFIER_DIRTY.store(false, Ordering::SeqCst);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn reset_hook_transient_state() {}
+
 pub fn set_hotkey_recording(active: bool) {
     RECORDING_HOTKEY.store(active, Ordering::SeqCst);
     if let Ok(mut g) = LAST_RECORDED_KEY.lock() {
         *g = None;
     }
+    reset_hook_transient_state();
 }
 
 #[cfg(target_os = "windows")]
@@ -1331,12 +1338,14 @@ pub fn update_hook_config(
         g.mouse_mode_on = mouse_mode_on;
         g.mouse_mode_only_ctrl = mouse_mode_only_ctrl;
     }
+    reset_hook_transient_state();
 }
 
 #[cfg(target_os = "windows")]
 pub fn stop_global_hooks() {
     let tid = HOOK_THREAD_ID.swap(0, Ordering::SeqCst);
     HOOKS_RUNNING.store(false, Ordering::SeqCst);
+    reset_hook_transient_state();
     if tid != 0 {
         unsafe {
             PostThreadMessageW(tid, WM_QUIT, 0, 0);
@@ -1347,6 +1356,7 @@ pub fn stop_global_hooks() {
 #[cfg(not(target_os = "windows"))]
 pub fn stop_global_hooks() {
     HOOKS_RUNNING.store(false, Ordering::SeqCst);
+    reset_hook_transient_state();
 }
 
 #[cfg(target_os = "windows")]
@@ -1391,6 +1401,7 @@ pub fn start_global_hooks(callback: HookCallback) {
             if !m_hook.is_null() {
                 UnhookWindowsHookEx(m_hook);
             }
+            reset_hook_transient_state();
             HOOKS_RUNNING.store(false, Ordering::SeqCst);
         });
 }
@@ -1410,35 +1421,182 @@ fn is_mod_vk(vk: u32) -> bool {
     )
 }
 
-#[cfg(target_os = "windows")]
-fn current_modifiers() -> (bool, bool, bool, bool) {
-    current_modifiers_from_state(0)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LiveModKeys {
+    pub l_alt: bool,
+    pub r_alt: bool,
+    pub g_alt: bool,
+    pub l_ctrl: bool,
+    pub r_ctrl: bool,
+    pub g_ctrl: bool,
+    pub l_shift: bool,
+    pub r_shift: bool,
+    pub g_shift: bool,
+    pub l_win: bool,
+    pub r_win: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResolvedModifiers {
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub win: bool,
+    pub is_altgr: bool,
+}
+
+pub fn resolve_live_modifiers(state: LiveModKeys, kb_flags: u32) -> ResolvedModifiers {
+    let is_altgr = state.r_alt && (state.l_ctrl || state.g_ctrl) && !state.r_ctrl && !state.l_alt;
+    let shift = state.l_shift || state.r_shift || state.g_shift;
+    let win = state.l_win || state.r_win;
+    if is_altgr {
+        return ResolvedModifiers {
+            alt: false,
+            ctrl: false,
+            shift,
+            win,
+            is_altgr: true,
+        };
+    }
+    let ctrl = state.l_ctrl || state.r_ctrl || state.g_ctrl;
+    let alt = state.l_alt || state.r_alt || state.g_alt || ((kb_flags & 0x20) != 0);
+    ResolvedModifiers {
+        alt,
+        ctrl,
+        shift,
+        win,
+        is_altgr: false,
+    }
+}
+
+pub fn has_other_modifier_held(state: LiveModKeys, released_vk: u8) -> bool {
+    let ctrl = match released_vk {
+        0x11 => false,
+        0xA2 => state.r_ctrl,
+        0xA3 => state.l_ctrl,
+        _ => state.l_ctrl || state.r_ctrl || state.g_ctrl,
+    };
+    let shift = match released_vk {
+        0x10 => false,
+        0xA0 => state.r_shift,
+        0xA1 => state.l_shift,
+        _ => state.l_shift || state.r_shift || state.g_shift,
+    };
+    let alt = match released_vk {
+        0x12 => false,
+        0xA4 => state.r_alt,
+        0xA5 => state.l_alt,
+        _ => state.l_alt || state.r_alt || state.g_alt,
+    };
+    let win = match released_vk {
+        0x5B => state.r_win,
+        0x5C => state.l_win,
+        _ => state.l_win || state.r_win,
+    };
+    ctrl || shift || alt || win
+}
+
+pub fn is_fresh_keydown(
+    prev_press: Option<Instant>,
+    was_swallowed: bool,
+    os_already_down: bool,
+    now: Instant,
+) -> bool {
+    let Some(last_ts) = prev_press else {
+        return true;
+    };
+    if !was_swallowed && !os_already_down {
+        return true;
+    }
+    now.saturating_duration_since(last_ts) > KEY_REPEAT_MAX_GAP
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeydownDecision {
+    pub trigger_action: Option<&'static str>,
+    pub swallow: bool,
+}
+
+pub fn decide_keydown_action(
+    matched: Option<(&'static str, bool)>,
+    fresh_down: bool,
+    base: u32,
+    last_double: &mut Option<(u32, Instant)>,
+    now: Instant,
+    double_window: Duration,
+) -> KeydownDecision {
+    let Some((action, is_dbl)) = matched else {
+        if fresh_down {
+            *last_double = None;
+        }
+        return KeydownDecision {
+            trigger_action: None,
+            swallow: false,
+        };
+    };
+
+    if !is_dbl {
+        if fresh_down {
+            *last_double = None;
+            return KeydownDecision {
+                trigger_action: Some(action),
+                swallow: true,
+            };
+        }
+        return KeydownDecision {
+            trigger_action: None,
+            swallow: true,
+        };
+    }
+
+    if !fresh_down {
+        return KeydownDecision {
+            trigger_action: None,
+            swallow: false,
+        };
+    }
+
+    if let Some((prev_base, ts)) = *last_double {
+        if prev_base == base && now.saturating_duration_since(ts) <= double_window {
+            *last_double = None;
+            return KeydownDecision {
+                trigger_action: Some(action),
+                swallow: true,
+            };
+        }
+    }
+
+    *last_double = Some((base, now));
+    KeydownDecision {
+        trigger_action: None,
+        swallow: false,
+    }
 }
 
 #[cfg(target_os = "windows")]
-fn current_modifiers_from_state(kb_flags: u32) -> (bool, bool, bool, bool) {
+fn query_live_mod_keys() -> LiveModKeys {
     unsafe {
-        let mut ctrl = ((GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_LCONTROL as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_RCONTROL as i32) as u16 & 0x8000) != 0);
-        let mut shift = ((GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_LSHIFT as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_RSHIFT as i32) as u16 & 0x8000) != 0);
-        let mut alt = ((kb_flags & 0x20) != 0)
-            || ((GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_LMENU as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_RMENU as i32) as u16 & 0x8000) != 0);
-        let mut win = ((GetAsyncKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0)
-            || ((GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0);
-
-        if let Ok(p) = PRESSED_VKS.lock() {
-            ctrl = ctrl || p[0x11] || p[0xA2] || p[0xA3];
-            shift = shift || p[0x10] || p[0xA0] || p[0xA1];
-            alt = alt || p[0x12] || p[0xA4] || p[0xA5];
-            win = win || p[0x5B] || p[0x5C];
+        let down = |vk: u16| (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0;
+        LiveModKeys {
+            l_alt: down(VK_LMENU),
+            r_alt: down(VK_RMENU),
+            g_alt: down(VK_MENU),
+            l_ctrl: down(VK_LCONTROL),
+            r_ctrl: down(VK_RCONTROL),
+            g_ctrl: down(VK_CONTROL),
+            l_shift: down(VK_LSHIFT),
+            r_shift: down(VK_RSHIFT),
+            g_shift: down(VK_SHIFT),
+            l_win: down(VK_LWIN),
+            r_win: down(VK_RWIN),
         }
-        (alt, ctrl, shift, win)
     }
+}
+
+#[cfg(target_os = "windows")]
+fn current_modifiers() -> (bool, bool, bool, bool) {
+    let r = resolve_live_modifiers(query_live_mod_keys(), 0);
+    (r.alt, r.ctrl, r.shift, r.win)
 }
 
 pub fn encode_hotkey_press(vk: u8, alt: bool, ctrl: bool, shift: bool, win: bool) -> u32 {
@@ -1457,6 +1615,52 @@ pub fn encode_hotkey_press(vk: u8, alt: bool, ctrl: bool, shift: bool, win: bool
     }
     let key_byte = if is_mod_vk(vk as u32) { 0 } else { vk as u32 };
     (mods << 8) | key_byte
+}
+
+fn is_bare_typing_vk(vk: u8) -> bool {
+    matches!(vk, 0x30..=0x5A | 0x20 | 0x0D | 0x09 | 0x08 | 0xBA..=0xDF | 0xE2)
+}
+
+fn is_unsafe_typing_hotkey(raw: u32) -> bool {
+    let mods = (raw >> 8) & 0x0F;
+    let vk = (raw & 0xFF) as u8;
+    (mods == 0 || mods == 0x04) && is_bare_typing_vk(vk)
+}
+
+fn is_reserved_os_hotkey(raw: u32) -> bool {
+    const RESERVED_OS_CODES: &[u32] = &[
+        0x0243,
+        0x0256,
+        0x0258,
+        0x025A,
+        0x0241,
+        0x0253,
+        0x0173,
+        0x0109,
+        0x011B,
+        0x021B,
+        0x084C,
+        0x0844,
+        0x0852,
+        0x0845,
+        0x0809,
+        0x061B,
+        0x032E,
+    ];
+    RESERVED_OS_CODES.contains(&raw)
+}
+
+pub fn is_runtime_safe_hotkey(raw: u32) -> bool {
+    if raw == 0 || (raw & 0x0FFF) == 0 {
+        return false;
+    }
+    if is_reserved_os_hotkey(raw) {
+        return false;
+    }
+    if is_unsafe_typing_hotkey(raw) {
+        return false;
+    }
+    true
 }
 
 pub fn find_hotkey_match(hk: &HotKeysOptions, base: u32) -> Option<(&'static str, bool)> {
@@ -1483,49 +1687,19 @@ pub fn find_hotkey_match(hk: &HotKeysOptions, base: u32) -> Option<(&'static str
         ("dictionary_clipboard", hk.hot_key_dictionary_clipboard),
     ];
 
-    // Prefer exact single-tap match if both single and double share the same base.
     for &(name, raw) in &list {
-        if raw != 0 && (raw & 0x8000) == 0 && (raw & 0x0FFF) == base {
+        if is_runtime_safe_hotkey(raw) && (raw & 0x8000) == 0 && (raw & 0x0FFF) == base {
             return Some((name, false));
         }
     }
     for &(name, raw) in &list {
-        if raw != 0 && (raw & 0x8000) != 0 && (raw & 0x0FFF) == base {
+        if is_runtime_safe_hotkey(raw) && (raw & 0x8000) != 0 && (raw & 0x0FFF) == base {
             return Some((name, true));
         }
     }
     None
 }
 
-fn is_bare_typing_vk(vk: u8) -> bool {
-    matches!(vk, 0x30..=0x5A | 0x20 | 0x0D | 0x09 | 0x08 | 0xBA..=0xDF)
-}
-
-fn is_reserved_os_hotkey(raw: u32) -> bool {
-    const RESERVED_OS_CODES: &[u32] = &[
-        0x0243, // Ctrl + C
-        0x0256, // Ctrl + V
-        0x0258, // Ctrl + X
-        0x025A, // Ctrl + Z
-        0x0241, // Ctrl + A
-        0x0253, // Ctrl + S
-        0x0173, // Alt + F4
-        0x0109, // Alt + Tab
-        0x011B, // Alt + Esc
-        0x021B, // Ctrl + Esc
-        0x084C, // Win + L
-        0x0844, // Win + D
-        0x0852, // Win + R
-        0x0845, // Win + E
-        0x0809, // Win + Tab
-        0x061B, // Ctrl + Shift + Esc
-        0x032E, // Ctrl + Alt + Delete
-    ];
-    RESERVED_OS_CODES.contains(&raw)
-}
-
-/// Validates that a `HotKeysOptions` configuration has no hard-blocking conflicts:
-/// exact duplicates, single-vs-double-tap base overlaps, critical OS shortcuts, or bare typing keys.
 pub fn validate_hotkeys_no_conflicts(hk: &HotKeysOptions) -> Result<(), String> {
     let entries: [(&'static str, u32); 17] = [
         ("HotKeyMainWindow", hk.hot_key_main_window),
@@ -1575,11 +1749,9 @@ pub fn validate_hotkeys_no_conflicts(hk: &HotKeysOptions) -> Result<(), String> 
                 "Reserved system shortcut ({disp}) blocked in {name}."
             ));
         }
-        let mods = (raw >> 8) & 0x0F;
-        let vk = (raw & 0xFF) as u8;
-        if mods == 0 && is_bare_typing_vk(vk) {
+        if is_unsafe_typing_hotkey(raw) {
             return Err(format!(
-                "Unmodified key ({disp}) blocked in {name}."
+                "Unsafe typing key ({disp}) without Ctrl/Alt/Win blocked in {name}."
             ));
         }
     }
@@ -1590,169 +1762,225 @@ pub fn validate_hotkeys_no_conflicts(hk: &HotKeysOptions) -> Result<(), String> 
 unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam != 0 {
         let kb = &*(lparam as *const KBDLLHOOKSTRUCT);
-        // Ignore synthesized/injected keys (flag 0x10 = LLKHF_INJECTED).
-        if (kb.flags & 0x10) != 0 {
-            return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
-        }
-
         let msg = wparam as u32;
         let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         let vk_idx = (kb.vkCode & 0xFF) as usize;
         let vk_u8 = vk_idx as u8;
 
+        if (kb.flags & 0x10) != 0 {
+            if is_up {
+                if let Ok(mut pressed) = PRESSED_VKS.lock() {
+                    pressed[vk_idx] = None;
+                }
+            }
+            return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+        }
+
+        let now = Instant::now();
         let mut fresh_down = false;
         if is_down {
+            let os_already_down = (GetAsyncKeyState(vk_idx as i32) as u16 & 0x8000) != 0;
+            let was_swallowed = SWALLOWED_VKS
+                .lock()
+                .ok()
+                .and_then(|s| s[vk_idx])
+                .map_or(false, |ts| now.saturating_duration_since(ts) <= SWALLOW_KEYUP_TTL);
             if let Ok(mut pressed) = PRESSED_VKS.lock() {
-                if !pressed[vk_idx] {
-                    pressed[vk_idx] = true;
-                    fresh_down = true;
-                }
+                fresh_down = is_fresh_keydown(pressed[vk_idx], was_swallowed, os_already_down, now);
+                pressed[vk_idx] = Some(now);
             }
         } else if is_up {
             if let Ok(mut pressed) = PRESSED_VKS.lock() {
-                pressed[vk_idx] = false;
+                pressed[vk_idx] = None;
             }
             if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
-                if swallowed[vk_idx] {
-                    swallowed[vk_idx] = false;
-                    return 1;
-                }
-            }
-        }
-
-        let (enabled, hotkeys, own_pid, cb) = match HOOK_STATE.read() {
-            Ok(g) => (
-                g.hotkeys.enable_hot_keys,
-                g.hotkeys.clone(),
-                g.own_pid,
-                g.callback.clone(),
-            ),
-            Err(_) => (false, HotKeysOptions::default(), 0, None),
-        };
-
-        let Some(cb) = cb else {
-            return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
-        };
-
-        let (alt, ctrl, shift, win) = current_modifiers_from_state(kb.flags);
-
-        // Hotkey recording mode inside Options -> Hotkeys modal (focused own window only).
-        // Let normal keys pass straight to WebView2's capture listener; only intercept
-        // OS-captured keys (`Win + <key>` and `PrintScreen`) that WebView2 cannot capture reliably.
-        if RECORDING_HOTKEY.load(Ordering::SeqCst) && is_foreground_own_process(own_pid) {
-            let os_intercepted = (win && !is_mod_vk(kb.vkCode)) || vk_u8 == 0x2C;
-            if is_down && os_intercepted {
-                if !fresh_down {
-                    return 1;
-                }
-                MODIFIER_DIRTY.store(true, Ordering::SeqCst);
-                let base = encode_hotkey_press(vk_u8, alt, ctrl, shift, win);
-                let win_dur = double_tap_window();
-                let recorded_code = if let Ok(mut last) = LAST_RECORDED_KEY.lock() {
-                    if let Some((prev, ts)) = *last {
-                        if prev == base && ts.elapsed() <= win_dur {
-                            *last = None;
-                            base | 0x8000
-                        } else {
-                            *last = Some((base, Instant::now()));
-                            base
-                        }
-                    } else {
-                        *last = Some((base, Instant::now()));
-                        base
+                if let Some(ts) = swallowed[vk_idx].take() {
+                    if now.saturating_duration_since(ts) <= SWALLOW_KEYUP_TTL {
+                        return 1;
                     }
-                } else {
-                    base
-                };
-                let display = HotkeySpec::from_u32(recorded_code).display_string();
-                let cb2 = Arc::clone(&cb);
-                thread::spawn(move || {
-                    cb2(HookEvent::HotkeyRecorded {
-                        code: recorded_code,
-                        display,
-                        valid: true,
-                        control: None,
-                    });
-                });
-                if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
-                    swallowed[vk_idx] = true;
                 }
-                return 1;
             }
-            return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
         }
 
-        // Normal global hotkeys
-        if enabled {
-            if is_down && !is_mod_vk(kb.vkCode) {
-                MODIFIER_DIRTY.store(true, Ordering::SeqCst);
-                let base = encode_hotkey_press(vk_u8, alt, ctrl, shift, win);
-                if let Some((action, is_dbl)) = find_hotkey_match(&hotkeys, base) {
-                    if fresh_down {
-                        if !is_dbl {
-                            if let Ok(mut g) = LAST_DOUBLE_HOTKEY.lock() {
-                                *g = None;
-                            }
-                            let act = action.to_string();
-                            let cb2 = Arc::clone(&cb);
-                            thread::spawn(move || {
-                                thread::sleep(Duration::from_millis(30));
-                                cb2(HookEvent::Hotkey(act));
-                            });
-                        } else {
-                            let win_dur = double_tap_window();
-                            let mut trigger = false;
-                            if let Ok(mut last) = LAST_DOUBLE_HOTKEY.lock() {
-                                if let Some((prev_base, ts)) = *last {
-                                    if prev_base == base && ts.elapsed() <= win_dur {
-                                        *last = None;
-                                        trigger = true;
-                                    } else {
-                                        *last = Some((base, Instant::now()));
-                                    }
+        if is_down && vk_u8 == 0xA2 && kb.scanCode == 0x21D {
+            MODIFIER_DIRTY.store(true, Ordering::SeqCst);
+        }
+
+        let live_mods = query_live_mod_keys();
+        let resolved = resolve_live_modifiers(live_mods, kb.flags);
+        let (alt, ctrl, shift, win) = (
+            resolved.alt,
+            resolved.ctrl,
+            resolved.shift,
+            resolved.win,
+        );
+
+        if RECORDING_HOTKEY.load(Ordering::SeqCst) {
+            let (own_pid, cb) = match HOOK_STATE.read() {
+                Ok(g) => (g.own_pid, g.callback.clone()),
+                Err(_) => (0, None),
+            };
+            if let Some(cb) = cb {
+                if is_foreground_own_process(own_pid) {
+                    let os_intercepted = (win && !is_mod_vk(kb.vkCode)) || vk_u8 == 0x2C;
+                    if is_down && os_intercepted {
+                        if !fresh_down {
+                            return 1;
+                        }
+                        MODIFIER_DIRTY.store(true, Ordering::SeqCst);
+                        let base = encode_hotkey_press(vk_u8, alt, ctrl, shift, win);
+                        let win_dur = double_tap_window();
+                        let recorded_code = if let Ok(mut last) = LAST_RECORDED_KEY.lock() {
+                            if let Some((prev, ts)) = *last {
+                                if prev == base && ts.elapsed() <= win_dur {
+                                    *last = None;
+                                    base | 0x8000
                                 } else {
-                                    *last = Some((base, Instant::now()));
+                                    *last = Some((base, now));
+                                    base
                                 }
+                            } else {
+                                *last = Some((base, now));
+                                base
                             }
-                            if trigger {
-                                let act = action.to_string();
-                                let cb2 = Arc::clone(&cb);
-                                thread::spawn(move || {
-                                    thread::sleep(Duration::from_millis(30));
-                                    cb2(HookEvent::Hotkey(act));
-                                });
-                            }
+                        } else {
+                            base
+                        };
+                        let display = HotkeySpec::from_u32(recorded_code).display_string();
+                        let cb2 = Arc::clone(&cb);
+                        thread::spawn(move || {
+                            cb2(HookEvent::HotkeyRecorded {
+                                code: recorded_code,
+                                display,
+                                valid: true,
+                                control: None,
+                            });
+                        });
+                        if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                            swallowed[vk_idx] = Some(now);
                         }
+                        return 1;
                     }
-                    if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
-                        swallowed[vk_idx] = true;
+                    return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+                }
+            }
+        }
+
+        if is_down && !is_mod_vk(kb.vkCode) {
+            MODIFIER_DIRTY.store(true, Ordering::SeqCst);
+            if resolved.is_altgr {
+                if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                    swallowed[vk_idx] = None;
+                }
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
+
+            let base = encode_hotkey_press(vk_u8, alt, ctrl, shift, win);
+            let match_info = match HOOK_STATE.read() {
+                Ok(g) if g.hotkeys.enable_hot_keys => {
+                    if let Some(m) = find_hotkey_match(&g.hotkeys, base) {
+                        g.callback
+                            .as_ref()
+                            .map(|cb| (m, g.own_pid, g.exceptions.clone(), Arc::clone(cb)))
+                    } else {
+                        None
                     }
-                    return 1;
-                } else if fresh_down {
+                }
+                _ => None,
+            };
+
+            let Some(((action, is_dbl), own_pid, exceptions, cb)) = match_info else {
+                if fresh_down {
                     if let Ok(mut g) = LAST_DOUBLE_HOTKEY.lock() {
                         *g = None;
                     }
                 }
-            } else if is_up && is_mod_vk(kb.vkCode) {
-                let any_other_mod = alt || ctrl || shift || win;
-                if !any_other_mod {
-                    let dirty = MODIFIER_DIRTY.swap(false, Ordering::SeqCst);
-                    if !dirty {
-                        let base = encode_hotkey_press(vk_u8, false, false, false, false);
-                        if let Some((action, true)) = find_hotkey_match(&hotkeys, base) {
+                if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                    swallowed[vk_idx] = None;
+                }
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            };
+
+            let fg = GetForegroundWindow();
+            let (exe, cls, pid) = query_hwnd_exe_and_class(fg);
+            if pid != own_pid && !is_window_allowed_by_exceptions(&exe, &cls, &exceptions) {
+                if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                    swallowed[vk_idx] = None;
+                }
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
+
+            let decision = if let Ok(mut last) = LAST_DOUBLE_HOTKEY.lock() {
+                decide_keydown_action(
+                    Some((action, is_dbl)),
+                    fresh_down,
+                    base,
+                    &mut last,
+                    now,
+                    double_tap_window(),
+                )
+            } else {
+                KeydownDecision {
+                    trigger_action: None,
+                    swallow: false,
+                }
+            };
+
+            if let Some(act_name) = decision.trigger_action {
+                let act = act_name.to_string();
+                let cb2 = Arc::clone(&cb);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(30));
+                    cb2(HookEvent::Hotkey(act));
+                });
+            }
+
+            if decision.swallow {
+                if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                    swallowed[vk_idx] = Some(now);
+                }
+                return 1;
+            }
+            if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
+                swallowed[vk_idx] = None;
+            }
+        } else if is_up && is_mod_vk(kb.vkCode) {
+            if !has_other_modifier_held(live_mods, vk_u8) {
+                let dirty = MODIFIER_DIRTY.swap(false, Ordering::SeqCst);
+                if !dirty {
+                    let base = encode_hotkey_press(vk_u8, false, false, false, false);
+                    let match_info = match HOOK_STATE.read() {
+                        Ok(g) if g.hotkeys.enable_hot_keys => {
+                            if let Some((action, true)) = find_hotkey_match(&g.hotkeys, base) {
+                                g.callback
+                                    .as_ref()
+                                    .map(|cb| (action, g.own_pid, g.exceptions.clone(), Arc::clone(cb)))
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some((action, own_pid, exceptions, cb)) = match_info {
+                        let fg = GetForegroundWindow();
+                        let (exe, cls, pid) = query_hwnd_exe_and_class(fg);
+                        if pid == own_pid || is_window_allowed_by_exceptions(&exe, &cls, &exceptions)
+                        {
                             let win_dur = double_tap_window();
                             let mut trigger = false;
                             if let Ok(mut last) = LAST_DOUBLE_HOTKEY.lock() {
                                 if let Some((prev_base, ts)) = *last {
-                                    if prev_base == base && ts.elapsed() <= win_dur {
+                                    if prev_base == base
+                                        && now.saturating_duration_since(ts) <= win_dur
+                                    {
                                         *last = None;
                                         trigger = true;
                                     } else {
-                                        *last = Some((base, Instant::now()));
+                                        *last = Some((base, now));
                                     }
                                 } else {
-                                    *last = Some((base, Instant::now()));
+                                    *last = Some((base, now));
                                 }
                             }
                             if trigger {
@@ -1764,9 +1992,6 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                                 });
                             }
                         }
-                    } else if let Ok(g) = LAST_DOUBLE_HOTKEY.lock() {
-                        // A non-modifier key was pressed under Ctrl/Shift/Alt; don't clear combo double-tap unless timeout or other key resets it
-                        let _ = &*g;
                     }
                 }
             }
@@ -1858,7 +2083,6 @@ mod tests {
     fn hotkey_spec_roundtrip_and_display() {
         assert_eq!(HotkeySpec::from_u32(0).display_string(), "");
 
-        // 33472 = 0x82C0 => Double Ctrl + VK_OEM_3 (0xC0)
         let main_spec = HotkeySpec::from_u32(33472);
         assert_eq!(main_spec.vk, 0xC0);
         assert!(main_spec.ctrl);
@@ -1876,7 +2100,6 @@ mod tests {
             33472
         );
 
-        // Pure modifier-only double tap: 33280 = 0x8200 (Double Ctrl)
         let mod_spec = HotkeySpec::from_u32(33280);
         assert_eq!(mod_spec.vk, 0);
         assert!(mod_spec.ctrl && mod_spec.double_tap);
@@ -1963,19 +2186,172 @@ mod tests {
         assert!(validate_hotkeys_no_conflicts(&def).is_ok());
 
         let mut dup = def.clone();
-        dup.hot_key_history = dup.hot_key_popup_window; // Ctrl + Q duplicate
+        dup.hot_key_history = dup.hot_key_popup_window;
         assert!(validate_hotkeys_no_conflicts(&dup).is_err());
 
         let mut overlap = def.clone();
-        overlap.hot_key_history = dup.hot_key_popup_window | 0x8000; // Double Ctrl + Q
+        overlap.hot_key_history = dup.hot_key_popup_window | 0x8000;
         assert!(validate_hotkeys_no_conflicts(&overlap).is_err());
 
         let mut os_res = def.clone();
-        os_res.hot_key_history = 0x0243; // Ctrl + C
+        os_res.hot_key_history = 0x0243;
         assert!(validate_hotkeys_no_conflicts(&os_res).is_err());
 
         let mut bare = def.clone();
-        bare.hot_key_history = 0x0041; // Bare 'A'
+        bare.hot_key_history = 0x0041;
         assert!(validate_hotkeys_no_conflicts(&bare).is_err());
+
+        let mut shift_only = def.clone();
+        shift_only.hot_key_history = 0x0445;
+        assert!(validate_hotkeys_no_conflicts(&shift_only).is_err());
+
+        let mut shift_fn = def.clone();
+        shift_fn.hot_key_history = 0x0477;
+        assert!(validate_hotkeys_no_conflicts(&shift_fn).is_ok());
+    }
+
+    #[test]
+    fn live_modifier_resolution_never_latches_and_detects_altgr() {
+        let released = resolve_live_modifiers(LiveModKeys::default(), 0);
+        assert_eq!(
+            released,
+            ResolvedModifiers {
+                alt: false,
+                ctrl: false,
+                shift: false,
+                win: false,
+                is_altgr: false,
+            }
+        );
+        let bare_e = encode_hotkey_press(b'E', released.alt, released.ctrl, released.shift, released.win);
+        assert_eq!(bare_e, 0x0045);
+        assert_eq!(find_hotkey_match(&HotKeysOptions::default(), bare_e), None);
+
+        let altgr = resolve_live_modifiers(
+            LiveModKeys {
+                l_ctrl: true,
+                g_ctrl: true,
+                r_alt: true,
+                g_alt: true,
+                ..Default::default()
+            },
+            0x20,
+        );
+        assert!(altgr.is_altgr);
+        assert!(!altgr.ctrl);
+        assert!(!altgr.alt);
+
+        let left_ctrl_alt = resolve_live_modifiers(
+            LiveModKeys {
+                l_ctrl: true,
+                g_ctrl: true,
+                l_alt: true,
+                g_alt: true,
+                ..Default::default()
+            },
+            0x20,
+        );
+        assert!(!left_ctrl_alt.is_altgr);
+        assert!(left_ctrl_alt.ctrl);
+        assert!(left_ctrl_alt.alt);
+
+        assert!(!has_other_modifier_held(
+            LiveModKeys {
+                l_ctrl: true,
+                g_ctrl: true,
+                ..Default::default()
+            },
+            0xA2,
+        ));
+        assert!(has_other_modifier_held(
+            LiveModKeys {
+                l_ctrl: true,
+                g_ctrl: true,
+                l_shift: true,
+                g_shift: true,
+                ..Default::default()
+            },
+            0xA2,
+        ));
+    }
+
+    #[test]
+    fn runtime_match_ignores_unsafe_legacy_typing_and_os_hotkeys() {
+        let mut legacy = HotKeysOptions::default();
+        legacy.hot_key_listen_text = 0x0045;
+        legacy.hot_key_history = 0x0445;
+        legacy.hot_key_copy_translation = 0x0243;
+
+        assert_eq!(find_hotkey_match(&legacy, 0x0045), None);
+        assert_eq!(find_hotkey_match(&legacy, 0x0445), None);
+        assert_eq!(find_hotkey_match(&legacy, 0x0243), None);
+        assert_eq!(find_hotkey_match(&legacy, 0x0251), Some(("popup_window", false)));
+    }
+
+    #[test]
+    fn double_tap_first_press_passes_through_and_second_tap_triggers() {
+        let now = Instant::now();
+        let win = Duration::from_millis(500);
+        let mut last: Option<(u32, Instant)> = None;
+
+        let first = decide_keydown_action(
+            Some(("main_window", true)),
+            true,
+            0x02C0,
+            &mut last,
+            now,
+            win,
+        );
+        assert_eq!(
+            first,
+            KeydownDecision {
+                trigger_action: None,
+                swallow: false,
+            }
+        );
+        assert!(last.is_some());
+
+        let repeat = decide_keydown_action(
+            Some(("main_window", true)),
+            false,
+            0x02C0,
+            &mut last,
+            now + Duration::from_millis(120),
+            win,
+        );
+        assert_eq!(
+            repeat,
+            KeydownDecision {
+                trigger_action: None,
+                swallow: false,
+            }
+        );
+
+        let second = decide_keydown_action(
+            Some(("main_window", true)),
+            true,
+            0x02C0,
+            &mut last,
+            now + Duration::from_millis(250),
+            win,
+        );
+        assert_eq!(
+            second,
+            KeydownDecision {
+                trigger_action: Some("main_window"),
+                swallow: true,
+            }
+        );
+        assert!(last.is_none());
+    }
+
+    #[test]
+    fn fresh_keydown_heals_stale_latches_without_repeating_held_hotkeys() {
+        let now = Instant::now();
+        assert!(is_fresh_keydown(None, false, false, now));
+        assert!(is_fresh_keydown(Some(now), false, false, now + Duration::from_millis(50)));
+        assert!(!is_fresh_keydown(Some(now), false, true, now + Duration::from_millis(50)));
+        assert!(!is_fresh_keydown(Some(now), true, false, now + Duration::from_millis(300)));
+        assert!(is_fresh_keydown(Some(now), true, false, now + Duration::from_millis(1500)));
     }
 }

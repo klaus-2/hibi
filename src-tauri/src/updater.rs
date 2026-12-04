@@ -1967,26 +1967,36 @@ mod tests {
 
     #[test]
     fn install_mode_follows_the_location_of_the_running_executable() {
+        let per_machine = PathBuf::from("C:")
+            .join("Program Files")
+            .join("Hibi")
+            .join("hibi.exe");
+        let per_machine_x86 = PathBuf::from("C:")
+            .join("Program Files (x86)")
+            .join("Hibi")
+            .join("hibi.exe");
+        let current_user = PathBuf::from("home")
+            .join("klaus")
+            .join("AppData")
+            .join("Local")
+            .join("Hibi")
+            .join("hibi.exe");
+        let portable = PathBuf::from("opt").join("Hibi").join("hibi.exe");
+
         assert_eq!(
-            windows_install_mode_for_path(Path::new(
-                r"C:\Program Files\Hibi\hibi.exe"
-            )),
+            windows_install_mode_for_path(&per_machine),
             WindowsInstallMode::PerMachine
         );
         assert_eq!(
-            windows_install_mode_for_path(Path::new(
-                r"C:\Program Files (x86)\Hibi\hibi.exe"
-            )),
+            windows_install_mode_for_path(&per_machine_x86),
             WindowsInstallMode::PerMachine
         );
         assert_eq!(
-            windows_install_mode_for_path(Path::new(
-                r"C:\Users\klaus\AppData\Local\Hibi\hibi.exe"
-            )),
+            windows_install_mode_for_path(&current_user),
             WindowsInstallMode::CurrentUser
         );
         assert_eq!(
-            windows_install_mode_for_path(Path::new(r"D:\Apps\Hibi\hibi.exe")),
+            windows_install_mode_for_path(&portable),
             WindowsInstallMode::CurrentUser
         );
     }

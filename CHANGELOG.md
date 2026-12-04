@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-04
+
+### Fixed
+- The install-mode detection no longer assumes Windows path separators, which blocked the Linux and macOS installers of the previous build.
+
 ## [1.0.2] - 2026-12-04
 
 ### Fixed
@@ -31,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS-backed secret storage (Windows DPAPI, macOS Keychain, Linux Secret Service) and owner-only config file permissions.
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
-[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/klaus-2/hibi/releases/tag/v1.0.3
 [1.0.2]: https://github.com/klaus-2/hibi/releases/tag/v1.0.2
 [1.0.1]: https://github.com/klaus-2/hibi/releases/tag/v1.0.1
 [1.0.0]: https://github.com/klaus-2/hibi/releases/tag/v1.0.0

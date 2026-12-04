@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-04
+
+### Changed
+- Published so the automatic update can be exercised against a per-machine installation: it downloads the matching MSI, requests elevation, upgrades in place and relaunches the app.
+
 ## [1.0.5] - 2026-12-04
 
 ### Fixed
@@ -48,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS-backed secret storage (Windows DPAPI, macOS Keychain, Linux Secret Service) and owner-only config file permissions.
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
-[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.6...HEAD
+[1.0.6]: https://github.com/klaus-2/hibi/releases/tag/v1.0.6
 [1.0.5]: https://github.com/klaus-2/hibi/releases/tag/v1.0.5
 [1.0.4]: https://github.com/klaus-2/hibi/releases/tag/v1.0.4
 [1.0.3]: https://github.com/klaus-2/hibi/releases/tag/v1.0.3

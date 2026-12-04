@@ -2,7 +2,13 @@ import type { StateCreator } from "zustand";
 import type { TransformMode } from "@/lib/textTransform";
 import type { OcrWorkspaceSession } from "@/lib/ocrWorkspace";
 import type { HibiNavTab } from "@/types/hibi";
-import type { HibiStoreState, PendingMainTranslate, ToastVariant, UiSlice } from "@/store/types";
+import type {
+  HibiStoreState,
+  PendingMainTranslate,
+  ProductTourTab,
+  ToastVariant,
+  UiSlice,
+} from "@/store/types";
 import {
   EMPTY_ACTIVE_TRANSLATOR_CONTEXT,
   type ActiveTranslatorContext,
@@ -29,6 +35,8 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   commandPaletteOpen: false,
   topmost: false,
   onboardingOpen: false,
+  productTourOpen: false,
+  productTourTab: "tour",
   comparisonMode: loadComparisonModeInitial(),
   extraOutputMode: null,
   ocrWorkspaceOpen: false,
@@ -73,6 +81,11 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   setTopmost: (topmost: boolean) => set({ topmost }),
 
   setOnboardingOpen: (open: boolean) => set({ onboardingOpen: open }),
+
+  openProductTour: (tab: ProductTourTab = "tour") =>
+    set({ productTourOpen: true, productTourTab: tab }),
+
+  closeProductTour: () => set({ productTourOpen: false }),
 
   setComparisonMode: (enabled: boolean) => {
     try {

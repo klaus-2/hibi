@@ -31,7 +31,6 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { HibiTranslateMotion } from "@/components/mascot/HibiTranslateMotion";
-import { HibiMascotStudioModal } from "@/components/mascot/HibiMascotStudioModal";
 import {
   MASCOT_IDLE_SLEEP_MS,
   MASCOT_SAMPLE_PHRASES,
@@ -306,7 +305,7 @@ export function TranslateView({
   const [lastResult, setLastResult] = useState<TranslationOutput | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [translateTriggerSeq, setTranslateTriggerSeq] = useState(0);
-  const [mascotStudioOpen, setMascotStudioOpen] = useState(false);
+  const openProductTour = useHibiStore((s) => s.openProductTour);
   const [mascotPetCount, setMascotPetCount] = useState(0);
   const [mascotCelebrateSeq, setMascotCelebrateSeq] = useState(0);
   const [mascotSleeping, setMascotSleeping] = useState(false);
@@ -2757,7 +2756,7 @@ export function TranslateView({
                         {t("ui_translate.ler_imagem")} </button>
                       <button
                         type="button"
-                        onClick={() => setMascotStudioOpen(true)}
+                        onClick={() => openProductTour("tour")}
                         data-testid="mascot-open-studio-btn"
                         className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--hibi-text-muted)] transition-colors hover:border-[var(--hibi-accent)]/50 hover:text-[var(--hibi-text)]"
                       >
@@ -2807,7 +2806,7 @@ export function TranslateView({
                     sourceLangCode={sourceLangCode}
                     targetLangCode={targetLangCode}
                     celebrateSeq={mascotCelebrateSeq}
-                    onClick={() => setMascotStudioOpen(true)}
+                    onClick={() => openProductTour("studio")}
                     alt={t("ui_translate.abrir_estudio_de_animacao_assets_do_hibi")}
                     title={t("ui_translate.abrir_estudio_de_animacao_assets_do_hibi")}
                     className="shrink-0"
@@ -2971,7 +2970,16 @@ export function TranslateView({
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              data-testid="status-product-tour-btn"
+              onClick={() => openProductTour("tour")}
+              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-[11px] font-medium text-[var(--hibi-accent-text)] hover:text-[var(--hibi-text)]"
+            >
+              <Film className="h-3 w-3" />
+              <span>{t("ui_tour.launch_btn")}</span>
+            </button>
             <button
               type="button"
               onClick={toggleToolbarVisible}
@@ -2983,16 +2991,6 @@ export function TranslateView({
             </button>
           </div>
         </footer>
-      ) : null}
-
-      {!compact ? (
-        <HibiMascotStudioModal
-          open={mascotStudioOpen}
-          onClose={() => setMascotStudioOpen(false)}
-          initialMood={mascotMood}
-          sourceLangCode={sourceLangCode}
-          targetLangCode={targetLangCode}
-        />
       ) : null}
     </div>
   );

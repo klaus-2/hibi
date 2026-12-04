@@ -121,6 +121,8 @@ export interface ThemeSlice {
 
 export type ToastVariant = "success" | "info" | "error";
 
+export type ProductTourTab = "tour" | "studio" | "assets";
+
 export interface UiSlice {
   activeTab: HibiNavTab;
   settingsPage: number | null;
@@ -130,6 +132,8 @@ export interface UiSlice {
   commandPaletteOpen: boolean;
   topmost: boolean;
   onboardingOpen: boolean;
+  productTourOpen: boolean;
+  productTourTab: ProductTourTab;
   comparisonMode: boolean;
   extraOutputMode: TransformMode | null;
   ocrWorkspaceOpen: boolean;
@@ -153,6 +157,8 @@ export interface UiSlice {
   setCommandPaletteOpen: (open: boolean) => void;
   setTopmost: (topmost: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
+  openProductTour: (tab?: ProductTourTab) => void;
+  closeProductTour: () => void;
   setComparisonMode: (enabled: boolean) => void;
   setExtraOutputMode: (mode: TransformMode | null) => void;
   openOcrWorkspace: (session?: OcrWorkspaceSession | null) => void;

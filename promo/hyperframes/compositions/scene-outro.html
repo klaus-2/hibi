@@ -1,179 +1,258 @@
-<template>
-  <style>
-    #root {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-      background:
-        radial-gradient(60% 50% at 50% 25%, rgba(192, 132, 252, 0.22), transparent 72%),
-        radial-gradient(50% 45% at 80% 75%, rgba(244, 114, 182, 0.16), transparent 70%),
-        #120d1f;
-      font-family: "Inter", "Noto Sans JP", sans-serif;
-      color: #faf5ff;
-    }
-    .outro-wrap {
-      width: 1920px;
-      height: 1080px;
-      padding: 82px 116px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .outro-kicker {
-      font-size: 28px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #f9a8d4;
-      text-align: center;
-      margin-bottom: 8px;
-    }
-    .outro-heading {
-      font-size: 52px;
-      font-weight: 800;
-      text-align: center;
-      color: #ffffff;
-    }
-    .modules-row {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 28px;
-      margin: 26px 0;
-    }
-    .mod-card {
-      border-radius: 24px;
-      border: 1.5px solid rgba(244, 169, 255, 0.22);
-      background: rgba(28, 20, 48, 0.86);
-      padding: 26px 28px;
-      box-shadow: 0 22px 54px rgba(5, 2, 18, 0.55);
-    }
-    .mod-badge {
-      display: inline-block;
-      padding: 7px 14px;
-      border-radius: 999px;
-      font-size: 18px;
-      font-weight: 700;
-      margin-bottom: 14px;
-    }
-    .mod-water {
-      color: #7dd3fc;
-      background: rgba(56, 189, 248, 0.16);
-      border: 1px solid rgba(56, 189, 248, 0.42);
-    }
-    .mod-media {
-      color: #fdba74;
-      background: rgba(255, 159, 90, 0.16);
-      border: 1px solid rgba(255, 159, 90, 0.42);
-    }
-    .mod-live {
-      color: #fda4af;
-      background: rgba(255, 92, 138, 0.16);
-      border: 1px solid rgba(255, 92, 138, 0.42);
-    }
-    .mod-title {
-      font-size: 29px;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 8px;
-    }
-    .mod-desc {
-      font-size: 28px;
-      line-height: 1.34;
-      color: #d1c1e8;
-    }
-    .brand-lockup {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 32px;
-      padding: 22px 44px;
-      border-radius: 32px;
-      border: 1.5px solid rgba(244, 169, 255, 0.34);
-      background: rgba(28, 20, 48, 0.88);
-      box-shadow: 0 26px 68px rgba(6, 3, 20, 0.65);
-    }
-    .mochi-icon {
-      width: 96px;
-      height: 96px;
-      object-fit: contain;
-    }
-    .lockup-title {
-      display: flex;
-      align-items: baseline;
-      gap: 14px;
-      font-size: 62px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      color: #ffffff;
-    }
-    .lockup-jp {
-      font-family: "Noto Sans JP", sans-serif;
-      font-size: 32px;
-      color: #e9b8ff;
-    }
-    .lockup-sub {
-      font-size: 28px;
-      color: #d7c7ee;
-      margin-top: 4px;
-    }
-    .lockup-mascot {
-      width: 130px;
-      height: 130px;
-      object-fit: contain;
-    }
-  </style>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #13111b;
+        --sidebar: #181523;
+        --surface: #1d1a2a;
+        --elevated: #272338;
+        --input: #151220;
+        --ink: #f3effa;
+        --muted: #a9a0bc;
+        --accent: #7363f8;
+        --accent-text: #c2b6ff;
+        --pill-bg: #221d38;
+        --pill-border: #6051a8;
+        --border: rgba(232, 222, 255, 0.12);
+        --border-strong: rgba(232, 222, 255, 0.2);
+        --font-sans: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #stage {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font-sans);
+        color: var(--ink);
+      }
+      #stage {
+        padding: 72px 84px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+      }
+      .chapter-tag {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--accent-text);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-bottom: 10px;
+      }
+      h2 { font-size: 54px; font-weight: 800; letter-spacing: -0.03em; }
+      .surface-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 24px;
+        margin: 34px 0;
+      }
+      .s-card {
+        border-radius: 18px;
+        padding: 24px;
+        border: 1.5px solid;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        will-change: transform, opacity;
+      }
+      .s-preview {
+        height: 156px;
+        border-radius: 12px;
+        padding: 14px;
+        border: 1px solid;
+        display: flex;
+        gap: 10px;
+      }
+      .s-rail { width: 32px; border-radius: 8px; }
+      .s-main { flex: 1; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+      .s-line { height: 10px; border-radius: 6px; }
+      .s-meta { display: flex; justify-content: space-between; align-items: baseline; }
+      .s-name { font-size: 21px; font-weight: 800; }
+      .s-hex { font-family: var(--font-mono); font-size: 13px; opacity: 0.78; }
 
-  <div id="root" data-composition-id="scene-outro" data-width="1920" data-height="1080">
-    <div id="outro-clip-wrap" class="clip" data-start="0" data-duration="3.5" data-track-index="0">
-      <div class="outro-wrap">
+      .closing {
+        padding: 36px 44px;
+        border-radius: 22px;
+        background: var(--surface);
+        border: 1.5px solid var(--border-strong);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .lockup {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+      .lockup img {
+        width: 82px;
+        height: 82px;
+        border-radius: 20px;
+      }
+      .lockup-title {
+        font-size: 46px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+      .lockup-sub {
+        font-size: 20px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .locales-col {
+        text-align: right;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .locales-row {
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .stack-line {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        color: var(--accent-text);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-composition-id="scene-outro" data-duration="2.5">
+      <div class="top">
         <div>
-          <div id="out-kicker" class="outro-kicker">MODULAR ECOSYSTEM</div>
-          <h2 id="out-heading" class="outro-heading">Built to grow with signed plugins</h2>
+          <div class="chapter-tag">05 / 05 · Solid Surfaces &amp; 20 UI Locales</div>
+          <h2>Four crafted surfaces. Zero visual noise.</h2>
         </div>
-
-        <div class="modules-row">
-          <div id="mod-1" class="mod-card">
-            <span class="mod-badge mod-water" data-layout-ignore>🔌 Plugin SDK</span>
-            <div class="mod-title">Signed Extensions</div>
-            <div class="mod-desc">Ed25519-verified translators, OCR engines, and tools.</div>
-          </div>
-          <div id="mod-2" class="mod-card">
-            <span class="mod-badge mod-media" data-layout-ignore>📚 Offline Dicts</span>
-            <div class="mod-title">XDXF & Dictionaries</div>
-            <div class="mod-desc">Instant single-word lookups, even completely offline.</div>
-          </div>
-          <div id="mod-3" class="mod-card">
-            <span class="mod-badge mod-live" data-layout-ignore>🌸 Open Source</span>
-            <div class="mod-title">Cross-Platform</div>
-            <div class="mod-desc">Native Tauri + Rust speed on Windows, macOS, and Linux.</div>
-          </div>
+        <div style="font-family: var(--font-mono); font-size: 16px; color: var(--accent-text)">
+          OKLCH AA ≥ 4.5:1 · Native RTL
         </div>
+      </div>
 
-        <div id="brand-lockup" class="brand-lockup">
-          <img src="assets/mascot/hibi-icon.svg" alt="Hibi icon" class="mochi-icon" />
-          <div>
-            <div class="lockup-title">
-              <span data-var-text="brand">hibi</span>
-              <span class="lockup-jp">日々</span>
+      <div class="surface-grid">
+        <div class="s-card" id="sc-0" style="background: #13111b; border-color: #6051a8; color: #f3effa">
+          <div class="s-preview" style="background: #13111b; border-color: rgba(232,222,255,0.14)">
+            <div class="s-rail" style="background: #181523"></div>
+            <div class="s-main" style="background: #1d1a2a">
+              <div class="s-line" style="width: 72%; background: #c2b6ff"></div>
+              <div class="s-line" style="width: 90%; background: #272338"></div>
+              <div class="s-line" style="width: 48%; background: #7363f8"></div>
             </div>
-            <div class="lockup-sub">Midnight Sakura · Open-Source Desktop Translator</div>
           </div>
-          <img src="assets/mascot/water.png" alt="Hibi-chan" class="lockup-mascot" />
+          <div class="s-meta">
+            <span class="s-name">Cozy Dark</span>
+            <span class="s-hex">#13111B</span>
+          </div>
+        </div>
+
+        <div class="s-card" id="sc-1" style="background: #000000; border-color: rgba(255,255,255,0.18); color: #ededf2">
+          <div class="s-preview" style="background: #000000; border-color: rgba(255,255,255,0.12)">
+            <div class="s-rail" style="background: #050507"></div>
+            <div class="s-main" style="background: #0b0b10">
+              <div class="s-line" style="width: 72%; background: #c2b6ff"></div>
+              <div class="s-line" style="width: 90%; background: #16161e"></div>
+              <div class="s-line" style="width: 48%; background: #7363f8"></div>
+            </div>
+          </div>
+          <div class="s-meta">
+            <span class="s-name">OLED</span>
+            <span class="s-hex">#000000</span>
+          </div>
+        </div>
+
+        <div class="s-card" id="sc-2" style="background: #181a20; border-color: rgba(226,232,246,0.18); color: #f1f3f7">
+          <div class="s-preview" style="background: #181a20; border-color: rgba(226,232,246,0.12)">
+            <div class="s-rail" style="background: #14161b"></div>
+            <div class="s-main" style="background: #21242c">
+              <div class="s-line" style="width: 72%; background: #c2b6ff"></div>
+              <div class="s-line" style="width: 90%; background: #2b2f3a"></div>
+              <div class="s-line" style="width: 48%; background: #7363f8"></div>
+            </div>
+          </div>
+          <div class="s-meta">
+            <span class="s-name">Graphite</span>
+            <span class="s-hex">#181A20</span>
+          </div>
+        </div>
+
+        <div class="s-card" id="sc-3" style="background: #faf8fc; border-color: rgba(42,35,56,0.16); color: #1e192b">
+          <div class="s-preview" style="background: #faf8fc; border-color: rgba(42,35,56,0.12)">
+            <div class="s-rail" style="background: #f3f0f8"></div>
+            <div class="s-main" style="background: #ffffff; border: 1px solid rgba(42,35,56,0.08)">
+              <div class="s-line" style="width: 72%; background: #5a49df"></div>
+              <div class="s-line" style="width: 90%; background: #efeaf6"></div>
+              <div class="s-line" style="width: 48%; background: #6e5ef6"></div>
+            </div>
+          </div>
+          <div class="s-meta">
+            <span class="s-name">Light</span>
+            <span class="s-hex">#FAF8FC</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="closing" id="closing">
+        <div class="lockup">
+          <img src="../assets/mascot/hibi-icon.svg" alt="Hibi" />
+          <div>
+            <div class="lockup-title">hibi <span style="color: var(--accent-text)">日々</span></div>
+            <div class="lockup-sub">Fast, private, open-source desktop translator for Windows, macOS &amp; Linux</div>
+          </div>
+        </div>
+        <div class="locales-col">
+          <div class="locales-row">EN · PT-BR · ES · 日本語 · 한국어 · العربية · עברית · +13</div>
+          <div class="stack-line">Tauri 2 · Rust · React 19 · MIT License</div>
         </div>
       </div>
     </div>
-  </div>
 
-  <script>
-    const tl = gsap.timeline({ paused: true });
-    tl.fromTo("#out-kicker", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" }, 0.08)
-      .fromTo("#out-heading", { opacity: 0, y: 18, filter: "blur(6px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.45, ease: "power4.out" }, 0.16)
-      .fromTo("#mod-1", { opacity: 0, y: 32 }, { opacity: 1, y: 0, duration: 0.45, ease: "expo.out" }, 0.28)
-      .fromTo("#mod-2", { opacity: 0, y: 32 }, { opacity: 1, y: 0, duration: 0.45, ease: "expo.out" }, 0.4)
-      .fromTo("#mod-3", { opacity: 0, y: 32 }, { opacity: 1, y: 0, duration: 0.45, ease: "expo.out" }, 0.52)
-      .fromTo("#brand-lockup", { opacity: 0, scale: 0.9, y: 26 }, { opacity: 1, scale: 1, y: 0, duration: 0.55, ease: "back.out(1.4)" }, 0.72);
-    window.__timelines["scene-outro"] = tl;
-  </script>
-</template>
+    <script>
+      const cards = [0, 1, 2, 3].map((i) => document.getElementById(`sc-${i}`));
+      const closing = document.getElementById("closing");
+
+      function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+      function easeOut(t) { const x = clamp01(t); return 1 - Math.pow(1 - x, 3); }
+
+      function renderAt(sec) {
+        cards.forEach((card, i) => {
+          const p = easeOut((sec - i * 0.14) / 0.45);
+          card.style.opacity = String(p);
+          card.style.transform = `translateY(${(1 - p) * 26}px)`;
+        });
+        const cp = easeOut((sec - 0.55) / 0.5);
+        closing.style.opacity = String(cp);
+        closing.style.transform = `translateY(${(1 - cp) * 20}px)`;
+      }
+
+      renderAt(0);
+      window.__renderAt = renderAt;
+      window.__timelines = window.__timelines || {};
+      if (typeof gsap !== "undefined") {
+        const state = { t: 0 };
+        const tl = gsap.timeline({ paused: true });
+        tl.to(state, { t: 2.5, duration: 2.5, ease: "none", onUpdate: () => renderAt(state.t) });
+        const origSeek = tl.seek.bind(tl);
+        tl.seek = (pos, suppress) => {
+          const res = origSeek(pos, suppress);
+          if (typeof pos === "number") renderAt(pos);
+          return res;
+        };
+        window.__timelines["scene-outro"] = tl;
+      } else {
+        window.__timelines["scene-outro"] = { seek: renderAt, duration: () => 2.5 };
+      }
+    </script>
+  </body>
+</html>

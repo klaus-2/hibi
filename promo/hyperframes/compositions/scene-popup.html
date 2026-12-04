@@ -1,253 +1,380 @@
-<template>
-  <style>
-    #root {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-      background:
-        radial-gradient(60% 55% at 74% 38%, rgba(192, 132, 252, 0.22), transparent 70%),
-        radial-gradient(50% 45% at 22% 72%, rgba(244, 114, 182, 0.16), transparent 70%),
-        #120d1f;
-      font-family: "Inter", "Noto Sans JP", sans-serif;
-      color: #faf5ff;
-    }
-    .popup-stage {
-      width: 1920px;
-      height: 1080px;
-      padding: 80px 110px;
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      align-items: center;
-      gap: 44px;
-    }
-    .popup-kicker {
-      font-size: 28px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #e9b8ff;
-      margin-bottom: 12px;
-    }
-    .popup-title {
-      font-size: 56px;
-      font-weight: 800;
-      line-height: 1.1;
-      letter-spacing: -0.025em;
-      color: #ffffff;
-      margin-bottom: 30px;
-    }
-    .popup-card {
-      width: 890px;
-      border-radius: 28px;
-      border: 1.5px solid rgba(244, 169, 255, 0.32);
-      background: rgba(28, 20, 48, 0.86);
-      box-shadow: 0 32px 84px rgba(6, 3, 20, 0.72);
-      overflow: hidden;
-    }
-    .pc-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 24px;
-      border-bottom: 1px solid rgba(244, 169, 255, 0.16);
-      background: rgba(22, 16, 38, 0.88);
-    }
-    .pc-engines {
-      display: flex;
-      gap: 10px;
-    }
-    .pc-eng {
-      padding: 7px 15px;
-      border-radius: 999px;
-      font-size: 18px;
-      font-weight: 600;
-      color: #c4b3db;
-    }
-    .pc-eng.active {
-      background: rgba(192, 132, 252, 0.22);
-      border: 1px solid rgba(244, 169, 255, 0.42);
-      color: #ffffff;
-    }
-    .pc-body {
-      padding: 26px 28px;
-    }
-    .pc-src {
-      border-radius: 16px;
-      border: 1px solid rgba(244, 169, 255, 0.18);
-      background: rgba(18, 13, 31, 0.75);
-      padding: 14px 18px;
-      font-size: 28px;
-      color: #e4d4f7;
-      margin-bottom: 18px;
-    }
-    .pc-res {
-      font-size: 36px;
-      line-height: 1.38;
-      font-weight: 700;
-      color: #ffffff;
-      min-height: 98px;
-    }
-    .pc-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 24px;
-      border-top: 1px solid rgba(244, 169, 255, 0.16);
-      background: rgba(22, 16, 38, 0.75);
-    }
-    .pc-lang {
-      padding: 9px 18px;
-      border-radius: 999px;
-      border: 1px solid rgba(244, 169, 255, 0.24);
-      background: rgba(28, 20, 48, 0.9);
-      font-size: 18px;
-      font-weight: 600;
-      color: #faf5ff;
-    }
-    .pc-actions {
-      display: flex;
-      gap: 12px;
-    }
-    .pc-copy {
-      padding: 10px 22px;
-      border-radius: 999px;
-      border: 1px solid rgba(244, 169, 255, 0.28);
-      background: rgba(46, 32, 78, 0.85);
-      font-size: 18px;
-      font-weight: 600;
-      color: #ffffff;
-    }
-    .pc-translate {
-      padding: 10px 26px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, #8b47d6, #be3685);
-      font-size: 18px;
-      font-weight: 700;
-      color: #ffffff;
-    }
-    .toast-demo {
-      margin-top: 24px;
-      margin-left: auto;
-      width: 600px;
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      padding: 18px 24px;
-      border-radius: 22px;
-      border: 1.5px solid rgba(244, 169, 255, 0.34);
-      background: rgba(38, 28, 64, 0.92);
-      box-shadow: 0 22px 54px rgba(5, 2, 16, 0.65);
-    }
-    .toast-check {
-      width: 48px;
-      height: 48px;
-      border-radius: 999px;
-      background: rgba(52, 211, 153, 0.2);
-      border: 1.5px solid rgba(52, 211, 153, 0.55);
-      color: #6ee7b7;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      font-weight: 800;
-      flex-shrink: 0;
-    }
-    .toast-title {
-      font-size: 28px;
-      font-weight: 700;
-      color: #ffffff;
-    }
-    .toast-preview {
-      font-size: 19px;
-      color: #d4c4ea;
-      margin-top: 4px;
-    }
-    .mascot-right {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .bubble {
-      padding: 12px 26px;
-      border-radius: 999px;
-      border: 1px solid rgba(244, 169, 255, 0.38);
-      background: rgba(192, 132, 252, 0.2);
-      font-size: 28px;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 18px;
-    }
-    .mascot-ready {
-      width: 530px;
-      height: 530px;
-      object-fit: contain;
-      filter: drop-shadow(0 26px 40px rgba(8, 3, 20, 0.65));
-    }
-  </style>
-
-  <div id="root" data-composition-id="scene-popup" data-width="1920" data-height="1080">
-    <div id="popup-clip-wrap" class="clip" data-start="0" data-duration="4.5" data-track-index="0">
-      <div class="popup-stage">
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #13111b;
+        --sidebar: #181523;
+        --surface: #1d1a2a;
+        --elevated: #272338;
+        --input: #151220;
+        --ink: #f3effa;
+        --muted: #a9a0bc;
+        --accent: #7363f8;
+        --accent-top: #7f70ff;
+        --accent-bottom: #6656ea;
+        --accent-text: #c2b6ff;
+        --pill-bg: #221d38;
+        --pill-border: #6051a8;
+        --border: rgba(232, 222, 255, 0.1);
+        --border-strong: rgba(232, 222, 255, 0.18);
+        --success: #34d399;
+        --font-sans: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #stage {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font-sans);
+        color: var(--ink);
+      }
+      #stage {
+        position: relative;
+        padding: 72px 84px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .top-header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+      }
+      .chapter-tag {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--accent-text);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-bottom: 10px;
+      }
+      h2 {
+        font-size: 52px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+      .keys-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .keycap {
+        font-family: var(--font-mono);
+        font-size: 22px;
+        font-weight: 700;
+        padding: 12px 20px;
+        border-radius: 12px;
+        background: var(--elevated);
+        border: 1.5px solid var(--border-strong);
+        color: var(--ink);
+        transition: background 0.1s;
+      }
+      .keycap.pressed {
+        background: var(--accent);
+        border-color: var(--accent-top);
+        color: #ffffff;
+        transform: translateY(3px);
+      }
+      .scene-area {
+        position: relative;
+        flex: 1;
+        margin-top: 36px;
+        border-radius: 22px;
+        background: var(--sidebar);
+        border: 1.5px solid var(--border-strong);
+        padding: 46px 56px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .doc-window {
+        width: 58%;
+      }
+      .doc-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 18px;
+        margin-bottom: 28px;
+        border-bottom: 1px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: 15px;
+        color: var(--muted);
+      }
+      .doc-p {
+        font-size: 24px;
+        line-height: 1.75;
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+      .highlight-wrap {
+        position: relative;
+        display: inline-block;
+        padding: 8px 16px;
+        margin: 8px 0 28px;
+      }
+      .highlight-bg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 0%;
+        border-radius: 10px;
+        background: var(--pill-bg);
+        border: 1.5px solid var(--pill-border);
+      }
+      .highlight-text {
+        position: relative;
+        font-size: 34px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .popup {
+        position: absolute;
+        right: 54px;
+        top: 52px;
+        width: 740px;
+        border-radius: 20px;
+        background: var(--surface);
+        border: 1.5px solid var(--border-strong);
+        box-shadow: 0 36px 96px rgba(0, 0, 0, 0.72);
+        overflow: hidden;
+        will-change: transform, opacity;
+      }
+      .popup-head {
+        padding: 18px 24px;
+        background: var(--sidebar);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .popup-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .popup-brand img { width: 28px; height: 28px; border-radius: 7px; }
+      .engines {
+        padding: 14px 24px;
+        display: flex;
+        gap: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      .eng-chip {
+        padding: 7px 14px;
+        border-radius: 9px;
+        background: var(--elevated);
+        border: 1px solid var(--border);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .eng-chip.active {
+        background: var(--pill-bg);
+        border-color: var(--pill-border);
+        color: var(--accent-text);
+      }
+      .popup-body {
+        padding: 26px 24px;
+      }
+      .popup-out {
+        font-size: 32px;
+        font-weight: 700;
+        line-height: 1.4;
+        color: var(--ink);
+      }
+      .dict-box {
+        margin-top: 22px;
+        padding: 18px 20px;
+        border-radius: 14px;
+        background: var(--input);
+        border: 1px solid var(--border);
+      }
+      .dict-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 8px;
+      }
+      .popup-foot {
+        margin-top: 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .btn-sec {
+        padding: 10px 18px;
+        border-radius: 10px;
+        background: var(--elevated);
+        border: 1px solid var(--border);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      .btn-pri {
+        padding: 11px 22px;
+        border-radius: 10px;
+        background: linear-gradient(180deg, var(--accent-top) 0%, var(--accent-bottom) 100%);
+        font-size: 15px;
+        font-weight: 700;
+        color: #ffffff;
+      }
+      .btn-pri.copied {
+        background: var(--success);
+        color: #09130f;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-composition-id="scene-popup" data-duration="3.5">
+      <div class="top-header">
         <div>
-          <div id="pop-kicker" class="popup-kicker">FLOATING TRANSLATION</div>
-          <h2 id="pop-title" class="popup-title">Select in any app. Translate in one tap.</h2>
+          <div class="chapter-tag">02 / 05 · Instant Floating Popup</div>
+          <h2>Translate inside any app. Zero focus steal.</h2>
+        </div>
+        <div class="keys-row">
+          <div class="keycap" id="k-ctrl">Ctrl</div>
+          <div class="keycap" id="k-c1">C</div>
+          <div class="keycap" id="k-c2">C</div>
+        </div>
+      </div>
 
-          <div id="pop-card" class="popup-card">
-            <div class="pc-top" data-layout-ignore>
-              <div class="pc-engines">
-                <span class="pc-eng active">Google</span>
-                <span class="pc-eng">Microsoft</span>
-                <span class="pc-eng">Papago</span>
-                <span class="pc-eng">DeepL</span>
-                <span class="pc-eng">+17</span>
-              </div>
-              <span style="font-size: 18px; color: #c4b3db;">✕</span>
-            </div>
-            <div class="pc-body">
-              <div class="pc-src">桜が満開だね！</div>
-              <div id="pop-res" class="pc-res">The cherry blossoms are in full bloom!</div>
-            </div>
-            <div class="pc-foot" data-layout-ignore>
-              <div class="pc-lang">English ▾</div>
-              <div class="pc-actions">
-                <span id="pop-copy" class="pc-copy">Copy</span>
-                <span id="pop-tr-btn" class="pc-translate">✦ Translate</span>
-              </div>
-            </div>
+      <div class="scene-area">
+        <div class="doc-window">
+          <div class="doc-bar">
+            <span>notes/architecture.md — Any Desktop App</span>
+            <span>Mouse Selection &amp; Global Hook</span>
           </div>
-
-          <div id="pop-toast" class="toast-demo">
-            <div class="toast-check" data-layout-ignore>✓</div>
-            <div>
-              <div class="toast-title">Translation copied!</div>
-              <div class="toast-preview" data-layout-ignore>The cherry blossoms are in full bloom!</div>
-            </div>
+          <p class="doc-p">
+            Keep reading docs, code reviews, or articles without switching windows or copying into a browser tab.
+          </p>
+          <div class="highlight-wrap">
+            <div class="highlight-bg" id="hl-bg"></div>
+            <div class="highlight-text">静かなインターフェースが思考を守る。</div>
           </div>
+          <p class="doc-p">
+            Trigger Hibi beside your cursor, inspect offline dictionary meanings, listen with neural TTS, and copy cleanly.
+          </p>
         </div>
 
-        <div class="mascot-right">
-          <div id="pop-bubble" class="bubble">Copied to clipboard! ♥</div>
-          <img id="pop-mascot" src="assets/mascot/ready.png" alt="Hibi-chan ready" class="mascot-ready" />
+        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--muted)">
+          Borderless Solid Popup · Single-Word Offline Lookup · Instant Engine Switch
+        </div>
+
+        <div class="popup" id="popup">
+          <div class="popup-head">
+            <div class="popup-brand">
+              <img src="../assets/mascot/hibi-icon.svg" alt="" />
+              <span>Floating Popup</span>
+              <span style="font-family: var(--font-mono); font-size: 14px; color: var(--accent-text)">JA → EN</span>
+            </div>
+            <span id="popup-status" style="font-family: var(--font-mono); font-size: 14px; color: var(--muted)">112 ms</span>
+          </div>
+
+          <div class="engines">
+            <div class="eng-chip active" id="eng-google">Google</div>
+            <div class="eng-chip" id="eng-deepl">DeepL</div>
+            <div class="eng-chip">Microsoft</div>
+            <div class="eng-chip">Papago</div>
+            <div class="eng-chip">+17</div>
+          </div>
+
+          <div class="popup-body">
+            <div class="popup-out" id="popup-out">A quiet interface guards your thinking.</div>
+
+            <div class="dict-box">
+              <div class="dict-top">
+                <div>
+                  <span style="font-size: 22px; font-weight: 800; margin-right: 12px">静か</span>
+                  <span style="font-family: var(--font-mono); font-size: 15px; color: var(--accent-text)">shizuka · na-adj.</span>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--success)">Offline XDXF</span>
+              </div>
+              <div style="font-size: 17px; color: var(--muted); line-height: 1.5">
+                quiet, calm, peaceful, serene — uncluttered workspace focus
+              </div>
+            </div>
+
+            <div class="popup-foot">
+              <div style="display: flex; gap: 10px">
+                <div class="btn-sec">Listen TTS</div>
+                <div class="btn-sec">Pin Popup</div>
+              </div>
+              <div class="btn-pri" id="copy-btn">Copy Translation</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <script>
-    const tl = gsap.timeline({ paused: true });
-    tl.fromTo("#pop-kicker", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.35, ease: "power4.out" }, 0.08)
-      .fromTo("#pop-title", { opacity: 0, y: 22, filter: "blur(6px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.48, ease: "power4.out" }, 0.16)
-      .fromTo("#pop-card", { opacity: 0, scale: 0.94, y: 28 }, { opacity: 1, scale: 1, y: 0, duration: 0.55, ease: "expo.out" }, 0.28)
-      .fromTo("#pop-res", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "power3.out" }, 0.8)
-      .to("#pop-copy", { scale: 0.94, duration: 0.12, ease: "power2.in" }, 1.45)
-      .to("#pop-copy", { scale: 1, duration: 0.22, ease: "back.out(2)" }, 1.57)
-      .fromTo("#pop-toast", { opacity: 0, y: 24, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "back.out(1.4)" }, 1.65)
-      .fromTo("#pop-mascot", { opacity: 0, x: 50, scale: 0.9 }, { opacity: 1, x: 0, scale: 1, duration: 0.6, ease: "back.out(1.4)" }, 0.35)
-      .fromTo("#pop-bubble", { opacity: 0, scale: 0.8, y: 12 }, { opacity: 1, scale: 1, y: 0, duration: 0.4, ease: "back.out(1.6)" }, 1.7)
-      .to("#pop-mascot", { y: -12, duration: 0.9, ease: "sine.inOut" }, 2.2)
-      .to("#pop-mascot", { y: 0, duration: 0.9, ease: "sine.inOut" }, 3.1)
-      .to("#popup-clip-wrap", { opacity: 0, duration: 0.3, ease: "power3.in" }, 4.18);
-    window.__timelines["scene-popup"] = tl;
-  </script>
-</template>
+    <script>
+      const hlBg = document.getElementById("hl-bg");
+      const kCtrl = document.getElementById("k-ctrl");
+      const kC1 = document.getElementById("k-c1");
+      const kC2 = document.getElementById("k-c2");
+      const popup = document.getElementById("popup");
+      const engGoogle = document.getElementById("eng-google");
+      const engDeepL = document.getElementById("eng-deepl");
+      const popupOut = document.getElementById("popup-out");
+      const popupStatus = document.getElementById("popup-status");
+      const copyBtn = document.getElementById("copy-btn");
+
+      function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+      function easeOut(t) { const x = clamp01(t); return 1 - Math.pow(1 - x, 3); }
+
+      function renderAt(sec) {
+        const hl = easeOut((sec - 0.15) / 0.55);
+        hlBg.style.width = `${hl * 100}%`;
+
+        kCtrl.classList.toggle("pressed", sec >= 0.65 && sec <= 1.15);
+        kC1.classList.toggle("pressed", sec >= 0.72 && sec <= 0.96);
+        kC2.classList.toggle("pressed", sec >= 0.92 && sec <= 1.15);
+
+        const popP = easeOut((sec - 1.0) / 0.5);
+        popup.style.opacity = String(popP);
+        popup.style.transform = `translateY(${(1 - popP) * 32}px) scale(${0.95 + popP * 0.05})`;
+
+        const isDeepL = sec >= 2.05;
+        engGoogle.classList.toggle("active", !isDeepL);
+        engDeepL.classList.toggle("active", isDeepL);
+        popupOut.textContent = isDeepL
+          ? "A quiet interface protects your focus."
+          : "A quiet interface guards your thinking.";
+
+        const copied = sec >= 2.75;
+        copyBtn.classList.toggle("copied", copied);
+        copyBtn.textContent = copied ? "Copied ✓" : "Copy Translation";
+        popupStatus.textContent = copied ? "Copied to clipboard" : isDeepL ? "168 ms · DeepL" : "112 ms · Google";
+        popupStatus.style.color = copied ? "var(--success)" : "var(--muted)";
+      }
+
+      renderAt(0);
+      window.__renderAt = renderAt;
+      window.__timelines = window.__timelines || {};
+      if (typeof gsap !== "undefined") {
+        const state = { t: 0 };
+        const tl = gsap.timeline({ paused: true });
+        tl.to(state, { t: 3.5, duration: 3.5, ease: "none", onUpdate: () => renderAt(state.t) });
+        const origSeek = tl.seek.bind(tl);
+        tl.seek = (pos, suppress) => {
+          const res = origSeek(pos, suppress);
+          if (typeof pos === "number") renderAt(pos);
+          return res;
+        };
+        window.__timelines["scene-popup"] = tl;
+      } else {
+        window.__timelines["scene-popup"] = { seek: renderAt, duration: () => 3.5 };
+      }
+    </script>
+  </body>
+</html>

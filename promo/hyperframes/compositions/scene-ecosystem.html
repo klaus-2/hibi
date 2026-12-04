@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #13111b;
+        --sidebar: #181523;
+        --surface: #1d1a2a;
+        --elevated: #272338;
+        --input: #151220;
+        --ink: #f3effa;
+        --muted: #a9a0bc;
+        --accent: #7363f8;
+        --accent-text: #c2b6ff;
+        --pill-bg: #221d38;
+        --pill-border: #6051a8;
+        --border: rgba(232, 222, 255, 0.1);
+        --border-strong: rgba(232, 222, 255, 0.18);
+        --success: #34d399;
+        --font-sans: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #stage {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font-sans);
+        color: var(--ink);
+      }
+      #stage {
+        padding: 72px 84px;
+        display: flex;
+        flex-direction: column;
+        gap: 32px;
+      }
+      .top-header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+      }
+      .chapter-tag {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--accent-text);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-bottom: 10px;
+      }
+      h2 { font-size: 52px; font-weight: 800; letter-spacing: -0.03em; }
+      .mono-badge {
+        font-family: var(--font-mono);
+        font-size: 14px;
+        padding: 7px 14px;
+        border-radius: 9px;
+        background: var(--elevated);
+        border: 1px solid var(--border);
+        color: var(--success);
+      }
+      .grid {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 28px;
+      }
+      .panel {
+        border-radius: 20px;
+        background: var(--surface);
+        border: 1.5px solid var(--border-strong);
+        padding: 32px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .panel-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 22px;
+      }
+      .panel-title { font-size: 24px; font-weight: 700; }
+      .dict-card {
+        padding: 28px;
+        border-radius: 16px;
+        background: var(--input);
+        border: 1px solid var(--border-strong);
+      }
+      .headword-row {
+        display: flex;
+        align-items: baseline;
+        gap: 18px;
+        margin-bottom: 16px;
+      }
+      .headword { font-size: 54px; font-weight: 800; }
+      .reading { font-family: var(--font-mono); font-size: 20px; color: var(--accent-text); }
+      .def-line { font-size: 22px; line-height: 1.55; margin-bottom: 16px; }
+      .def-src { font-family: var(--font-mono); font-size: 14px; color: var(--muted); }
+      .voice-card {
+        margin-top: 24px;
+        padding: 20px 24px;
+        border-radius: 14px;
+        background: var(--elevated);
+        border: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .plugin-list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .plugin-row {
+        padding: 22px 24px;
+        border-radius: 14px;
+        background: var(--input);
+        border: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        will-change: transform, opacity;
+      }
+      .plugin-row.active { border-color: var(--pill-border); }
+      .plugin-name { font-size: 21px; font-weight: 700; margin-bottom: 5px; }
+      .plugin-scope { font-family: var(--font-mono); font-size: 14px; color: var(--muted); }
+      .toggle {
+        width: 52px;
+        height: 28px;
+        border-radius: 99px;
+        background: var(--elevated);
+        padding: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+      }
+      .toggle.on { background: var(--accent); justify-content: flex-end; }
+      .knob { width: 20px; height: 20px; border-radius: 99px; background: #ffffff; }
+      .vault-bar {
+        margin-top: 24px;
+        padding: 18px 22px;
+        border-radius: 14px;
+        background: var(--input);
+        border: 1px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: 15px;
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-composition-id="scene-ecosystem" data-duration="3">
+      <div class="top-header">
+        <div>
+          <div class="chapter-tag">04 / 05 · Offline Dictionaries &amp; Signed Plugins</div>
+          <h2>Local-first speed. Cryptographically verified plugins.</h2>
+        </div>
+        <div class="mono-badge">Ed25519 Signed Registry · 0.4 ms Offline</div>
+      </div>
+
+      <div class="grid">
+        <div class="panel" id="left-panel">
+          <div>
+            <div class="panel-head">
+              <div class="panel-title">Offline XDXF Dictionary</div>
+              <div class="mono-badge">0.4 ms · Zero Network</div>
+            </div>
+
+            <div class="dict-card">
+              <div class="headword-row">
+                <span class="headword">日々</span>
+                <span class="reading">[hibi] · noun / adverb</span>
+              </div>
+              <p class="def-line">
+                1. Every day, daily, day after day — the quiet rhythm of craft and learning.
+              </p>
+              <p class="def-line" style="color: var(--muted); font-size: 19px">
+                2. Instant local index supporting XDXF, StarDict-compatible CSV, and custom personal glossaries.
+              </p>
+              <div class="def-src">Index: JMdict_e.xdxf · 194,210 entries loaded locally</div>
+            </div>
+          </div>
+
+          <div class="voice-card">
+            <div>
+              <div style="font-size: 19px; font-weight: 700; margin-bottom: 4px">
+                Voice STT / TTS &amp; Wikimedia Visual Context
+              </div>
+              <div style="font-size: 15px; color: var(--muted)">
+                Neural Edge voices + visual concept lookup for ambiguous terms
+              </div>
+            </div>
+            <div class="mono-badge" style="color: var(--accent-text)">Audio + Images</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div>
+            <div class="panel-head">
+              <div class="panel-title">Signed Plugin Sandbox</div>
+              <div class="mono-badge" style="color: var(--accent-text)">Zero-Trust Worker</div>
+            </div>
+
+            <div class="plugin-list">
+              <div class="plugin-row" id="pl-0">
+                <div>
+                  <div class="plugin-name">Markdown Preserver</div>
+                  <div class="plugin-scope">transform:text · preserves code blocks &amp; links</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 16px">
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--success)">Ed25519 ✓</span>
+                  <div class="toggle" id="tg-0"><div class="knob"></div></div>
+                </div>
+              </div>
+
+              <div class="plugin-row" id="pl-1">
+                <div>
+                  <div class="plugin-name">Kana Furigana Reader</div>
+                  <div class="plugin-scope">annotate:ja · ruby readings for study</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 16px">
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--success)">Ed25519 ✓</span>
+                  <div class="toggle" id="tg-1"><div class="knob"></div></div>
+                </div>
+              </div>
+
+              <div class="plugin-row" id="pl-2">
+                <div>
+                  <div class="plugin-name">Technical Glossary Enforcer</div>
+                  <div class="plugin-scope">dict:custom · locks domain terminology</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 16px">
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--success)">Ed25519 ✓</span>
+                  <div class="toggle" id="tg-2"><div class="knob"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="vault-bar">
+            <span>OS Keychain · Stronghold Vault</span>
+            <span style="color: var(--success)">Zero Plaintext API Keys</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const leftPanel = document.getElementById("left-panel");
+      const rows = [0, 1, 2].map((i) => document.getElementById(`pl-${i}`));
+      const toggles = [0, 1, 2].map((i) => document.getElementById(`tg-${i}`));
+
+      function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+      function easeOut(t) { const x = clamp01(t); return 1 - Math.pow(1 - x, 3); }
+
+      function renderAt(sec) {
+        const lp = easeOut(sec / 0.5);
+        leftPanel.style.opacity = String(lp);
+        leftPanel.style.transform = `translateY(${(1 - lp) * 20}px)`;
+
+        rows.forEach((row, i) => {
+          const p = easeOut((sec - (0.2 + i * 0.35)) / 0.45);
+          row.style.opacity = String(p);
+          row.style.transform = `translateX(${(1 - p) * 26}px)`;
+          const on = sec >= 0.65 + i * 0.42;
+          row.classList.toggle("active", on);
+          toggles[i].classList.toggle("on", on);
+        });
+      }
+
+      renderAt(0);
+      window.__renderAt = renderAt;
+      window.__timelines = window.__timelines || {};
+      if (typeof gsap !== "undefined") {
+        const state = { t: 0 };
+        const tl = gsap.timeline({ paused: true });
+        tl.to(state, { t: 3, duration: 3, ease: "none", onUpdate: () => renderAt(state.t) });
+        const origSeek = tl.seek.bind(tl);
+        tl.seek = (pos, suppress) => {
+          const res = origSeek(pos, suppress);
+          if (typeof pos === "number") renderAt(pos);
+          return res;
+        };
+        window.__timelines["scene-ecosystem"] = tl;
+      } else {
+        window.__timelines["scene-ecosystem"] = { seek: renderAt, duration: () => 3 };
+      }
+    </script>
+  </body>
+</html>

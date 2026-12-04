@@ -1,249 +1,205 @@
-<!-- Improved compatibility of back to top link: See: https://github.com/othneildrew/Best-README-Template/pull/73 -->
-<a id="readme-top"></a>
-
-<!-- PROJECT SHIELDS -->
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![MIT License][license-shield]][license-url]
-
-<!-- PROJECT LOGO -->
-<br />
 <div align="center">
-  <a href="https://github.com/klaus-2/hibi">
-    <img src="assets/hibi/hibi_icon_256.png" alt="Hibi Logo" width="80" height="80">
-  </a>
 
-  <h3 align="center">Hibi (日々)</h3>
+<img src="brand-assets/export/app-icon/png/hibi-128.png" alt="Hibi App Icon" width="84" height="84" />
 
-  <p align="center">
-    A fast, cross-platform desktop translator with floating popups, Manga Vision screen &amp; PDF OCR, offline dictionaries, and a signed plugin ecosystem.
-    <br />
-    <a href="docs/ENGINEERING_NOTES.md"><strong>Explore the docs »</strong></a>
-    <br />
-    <br />
-    <a href="#about-the-project">View Demo</a>
-    &middot;
-    <a href="https://github.com/klaus-2/hibi/issues/new?template=bug_report.yml">Report Bug</a>
-    &middot;
-    <a href="https://github.com/klaus-2/hibi/issues/new?template=feature_request.yml">Request Feature</a>
-  </p>
+# hibi · 日々
+
+**Fast, private, open-source desktop translator built with Tauri 2, Rust, and React 19.**
+
+Translate across 20+ engines and BYOK AI side by side, trigger an instant borderless popup from any app, capture screen & manga OCR, translate full PDF/DOCX/SRT documents, query offline XDXF dictionaries in under 1 ms, and extend workflows with Ed25519-signed plugins.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-7363F8.svg?style=flat-square)](LICENSE)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
+[![Rust](https://img.shields.io/badge/Rust-Native%20Core-DEA584?style=flat-square&logo=rust&logoColor=13111B)](https://www.rust-lang.org/)
+[![React 19](https://img.shields.io/badge/React-19%20+%20TypeScript-61DAFB?style=flat-square&logo=react&logoColor=13111B)](https://react.dev/)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20·%20macOS%20·%20Linux-1D1A2A?style=flat-square)](#getting-started)
+[![Locales](https://img.shields.io/badge/UI%20Locales-20%20+%20Native%20RTL-34D399?style=flat-square)](#solid-surfaces--20-locales)
+
+<p align="center">
+  <a href="#core-capabilities">Capabilities</a> ·
+  <a href="#instant-floating-popup">Floating Popup</a> ·
+  <a href="#solid-surfaces--20-locales">Design System</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#getting-started">Getting Started</a> ·
+  <a href="#interactive-product-tour--promo-studio">Product Tour</a> ·
+  <a href="#architecture">Architecture</a>
+</p>
+
+<br />
+
+<img src="promo/output/hibi-demo.gif" alt="Hibi 5-scene product tour showing Dual-Pane & Comparison Deck, Floating Popup, Screen OCR & Document Studio, Offline XDXF & Signed Plugins, and 4 Solid Surfaces" width="900" />
+
 </div>
 
-<!-- TABLE OF CONTENTS -->
-<details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
+---
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+## Core Capabilities
 
-[![Hibi Product Demo][product-screenshot]](promo/output/hibi-demo.gif)
+### Dual-Pane Workspace & Parallel Comparison Deck
+- **20+ Translation Services** — Google Translate, DeepL, Microsoft/Bing, Yandex, Baidu, Naver Papago, Reverso, Promt, MyMemory, LibreTranslate, Babylon, Multitran, WordReference, Oxford Learner's, Urban Dictionary, Wikipedia, and more.
+- **Parallel Comparison Deck (`Ctrl + M`)** — Query multiple providers simultaneously with per-card latency metrics, diff highlighting, one-click promotion, TTS playback, and copy actions.
+- **BYOK AI Suite & Extra Output Studio** — Bring your own API keys for OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Groq, or local Ollama / LM Studio endpoints. Built-in **Summarize (`Ctrl + Shift + S`)** and **Rewrite (`Ctrl + Shift + R`)** workflows with customizable styles.
 
-**Hibi** is an open-source desktop translation workspace built with **Tauri 2 (Rust)** and **React 19**. Designed to stay lightweight, keyboard-first, and visually calm, Hibi lets you translate text from any window without breaking flow.
+### Instant Floating Popup
+Trigger Hibi from your browser, IDE, PDF reader, or terminal without stealing window focus.
 
-Key capabilities:
-* **Multi-engine translation** — Compare and switch across 20+ built-in translation, dictionary, and search services (Google, DeepL, Microsoft, Papago, Reverso, LibreTranslate, Wikipedia, WordReference, and more) with automatic fallback and circuit-breaker health checks.
-* **Floating popup & mouse mode** — Select text in any desktop app and translate immediately in a translucent floating card with one-click copy, back-translation, and instant speech playback.
-* **Screen OCR & Manga Vision** — Capture any region of your screen, manga panel, game window, or multi-page PDF with bounding-box OCR overlays and instant translation.
-* **Offline dictionaries & spellcheck** — Load local XDXF dictionaries for sub-millisecond single-word lookups even without an internet connection, alongside local spellcheck and virtual keyboard layouts.
-* **Signed plugin ecosystem** — Extend Hibi with Ed25519-verified translator, OCR, TTS, and utility plugins governed by explicit permission manifests and an isolated runtime.
-* **Native security & privacy** — API keys are stored in the OS keychain (Windows DPAPI, macOS Keychain, Linux Secret Service) with strict SSRF guards and owner-only config permissions.
+<div align="center">
+  <img src="promo/output/hibi-popup-loop.gif" alt="Hibi Instant Floating Popup triggered with Ctrl+C+C switching from Google to DeepL with embedded offline dictionary lookup" width="760" />
+</div>
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+- **Global Hook (`Ctrl + C + C`) & Mouse Selection Mode** — Pop up beside your cursor with configurable modes (action strip, instant popup, or popup + audio).
+- **Live Engine Switching** — Flip between Google, DeepL, Microsoft, Papago, and 17+ engines inside the borderless popup.
+- **Embedded Offline Single-Word Lookup** — Inspect headwords, phonetic readings, and definitions inline alongside neural TTS and one-click clipboard copy.
 
-### Built With
+### Screen OCR, Manga Vision & Document Studio
+- **Screen Region & Manga OCR** — Capture any region of your display with built-in Tesseract, Google Lens protobuf, or BYOK AI Vision engines, including vertical CJK detection and inline translated overlays.
+- **Document & Batch Translation (`Ctrl + Shift + D` / `Ctrl + Shift + T`)** — Translate **PDF**, **DOCX**, **SRT**, and **VTT** files while preserving document layout, tables, subtitle timecodes, and embedded Unicode fonts (CJK, Arabic, Hebrew, Cyrillic).
+- **Global File Drop** — Drag and drop documents, subtitle batches, CSV/XDXF dictionaries, audio files, or plugin bundles directly onto the window.
 
-* [![Tauri][Tauri-badge]][Tauri-url]
-* [![Rust][Rust-badge]][Rust-url]
-* [![React][React-badge]][React-url]
-* [![TypeScript][TypeScript-badge]][TypeScript-url]
-* [![Vite][Vite-badge]][Vite-url]
-* [![Tailwind CSS][Tailwind-badge]][Tailwind-url]
-* [![Bun][Bun-badge]][Bun-url]
-* [![Remotion][Remotion-badge]][Remotion-url]
+### Offline XDXF Dictionaries, Voice & Visual Context
+- **Sub-Millisecond Local Dictionaries (`Ctrl + D`)** — Index local **XDXF** and custom **CSV** dictionaries with zero network dependency.
+- **Voice Input & Neural TTS** — Speech-to-text capture and native/neural text-to-speech voice catalog management.
+- **Wikimedia Visual Dictionary (`Ctrl + I`)** — Disambiguate unfamiliar concrete nouns with Wikimedia Commons visual context.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+### Ed25519 Signed Plugin Sandbox & Native Security
+- **Zero-Trust Plugin Runtime** — Extend translation transforms, annotations, and glossaries with sandboxed plugins and explicit permission gates (`transform:text`, `annotate`, `dict`).
+- **Cryptographic Registry Verification** — Official plugins are validated and signed with Ed25519 keys (`bun run plugin:validate`, `bun run plugin:sign`).
+- **OS Keychain Secret Storage** — API keys and credentials are stored in native OS secure storage rather than plaintext config files.
+- **Signed Auto-Updates** — GitHub Releases updater with cryptographic signature verification and in-app release notes.
 
-<!-- GETTING STARTED -->
+---
+
+## Solid Surfaces & 20 Locales
+
+Hibi follows a **zero-blur, solid-surface architecture** with crisp `1px` hairline borders, OKLCH AA-calibrated accents (contrast ≥ 4.5:1), `Plus Jakarta Sans` UI typography, and `JetBrains Mono` tabular figures.
+
+| Surface Preset | Canvas | Sidebar | Elevated Card | Character |
+| :--- | :--- | :--- | :--- | :--- |
+| **Cozy Dark** *(default)* | `#13111B` | `#181523` | `#1D1A2A` | Warm dusk-velvet plum for long reading sessions |
+| **OLED** | `#000000` | `#050507` | `#0B0B10` | True pixel-off black with precision obsidian elevation |
+| **Graphite** | `#181A20` | `#14161B` | `#21242C` | Architectural neutral carbon-slate |
+| **Light** | `#FAF8FC` | `#F3F0F8` | `#FFFFFF` | Clean daylight paper with crisp ink contrast |
+
+- **Layout Studio** — Switch between Vertical Icon Rail, Top Navigation Strip, or Zen (hidden rail) modes, plus toggleable toolbar and status bar.
+- **20 UI Locales + Native RTL** — Automated 100% key parity across `ar`, `de`, `en`, `es`, `fr`, `he`, `hi`, `it`, `ja`, `ko`, `nl`, `pl`, `pt-BR`, `ru`, `sv`, `tr`, `uk`, `vi`, `zh-CN`, and `zh-TW`, with native RTL mirroring for Arabic and Hebrew.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + K` | Open Command Palette (navigation, themes, layouts, product tour, plugin commands) |
+| `Ctrl + C + C` | Translate current selection in the borderless Floating Popup |
+| `Ctrl + M` | Toggle Parallel Comparison Deck |
+| `Ctrl + Shift + S` | Summarize in Extra Output Studio |
+| `Ctrl + Shift + R` | Rewrite in Extra Output Studio |
+| `Ctrl + Shift + D` | Open Document Translator (PDF / DOCX / SRT / VTT) |
+| `Ctrl + Shift + T` | Open Batch Translation Queue |
+| `Ctrl + D` | Open Dictionary (Offline XDXF / CSV & Online) |
+| `Ctrl + I` | Open Visual Dictionary (Wikimedia Commons) |
+| `Ctrl + H` | Open Translation History |
+| `Ctrl + O` | Open Settings |
+| `Ctrl + Shift + L` | Toggle Workspace Toolbar |
+| `Ctrl + Shift + B` | Toggle Workspace Status Bar |
+
+---
+
 ## Getting Started
 
-Follow these steps to run Hibi locally for development or build a native desktop binary.
+Hibi uses **Bun** as its primary JavaScript runtime/package manager alongside **Rust** for the Tauri 2 native desktop host.
 
 ### Prerequisites
+- [Bun](https://bun.sh/) (recommended) or Node.js `>= 22.0.0`
+- [Rust & Cargo](https://rustup.rs/) + [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) (for native desktop builds)
 
-* **Bun** (`>= 1.4.5`) — canonical package manager and script runner for this repository
-  ```sh
-  curl -fsSL https://bun.sh/install | bash
-  ```
-* **Rust toolchain** (`stable`) and **Tauri 2 system prerequisites** (required only for native desktop builds; see the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/))
+### Run in Development
 
-### Installation
+```bash
+# 1. Install dependencies
+bun install
 
-1. Clone the repository
-   ```sh
-   git clone https://github.com/klaus-2/hibi.git
-   cd hibi
-   ```
-2. Install workspace dependencies
-   ```sh
-   bun install
-   ```
-3. Launch the web preview (browser + local translation proxy on port 3000)
-   ```sh
-   bun run dev
-   ```
-4. Or launch the full native Tauri desktop application
-   ```sh
-   bun run dev:tauri
-   ```
-5. Run the test suite and plugin registry validator
-   ```sh
-   bun run test
-   bun run plugin:validate
-   ```
+# 2. Run the web + local Express proxy server (http://localhost:3000)
+bun run dev
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+# 3. Or run the full native Tauri 2 desktop app
+bun run tauri dev
+```
 
-<!-- USAGE EXAMPLES -->
-## Usage
+### Verification & Utility Scripts
 
-<div align="center">
-  <img src="promo/output/hibi-popup-loop.gif" alt="Hibi Floating Translation Popup Demo" width="760">
-</div>
+```bash
+bun run typecheck          # Strict TypeScript check (tsc --noEmit)
+bun run build              # Production typecheck + Vite bundle
+bun run test               # Full unit & contract test suite (50+ suites, including i18n audit)
+bun run plugin:new         # Scaffold a new Hibi plugin
+bun run plugin:validate    # Validate plugin registry schema and Ed25519 key sync
+bun run ocr:sync-assets    # Sync local Tesseract OCR language/runtime assets
+```
 
-<br />
+---
 
-* **Instant translation** — Type or paste into the dual-pane workspace, switch engines with keyboard shortcuts, toggle back-translation, or listen via native and online TTS.
-* **Global hotkeys & mouse selection** — Highlight text in any application and trigger Hibi's floating popup or replace selection in place.
-* **Screen capture & PDF OCR** — Open the OCR workspace to crop a live screen area or import images and PDFs with interactive speech-bubble overlays.
-* **Build or publish a plugin** — Create custom translation engines, OCR providers, or tools using the TypeScript Plugin SDK and submit them via pull request.
+## Interactive Product Tour & Promo Studio
 
-_For architecture, security, and plugin authoring guides, see the documentation:_
-* [Engineering Notes](docs/ENGINEERING_NOTES.md)
-* [Plugin Platform Overview](docs/plugins/README.md)
-* [Plugin Getting Started](docs/plugins/GETTING_STARTED.md)
-* [Plugin SDK API Reference](docs/plugins/API_REFERENCE.md)
-* [Plugin Security, Permissions & Ed25519 Signing](docs/plugins/SECURITY_AND_PERMISSIONS.md)
-* [Publishing Plugins via Pull Request](docs/plugins/SUBMITTING_PR.md)
+Hibi ships with both an **in-app 60 fps Remotion Product Tour** and **Hyperframes promo compositions**, aligned to the same solid-surface design tokens:
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+- **In-App Remotion Product Tour (`60 fps`, `960×540`, 5 chapters)**
+  - Open anytime via **`Ctrl + K` → Product Tour**, the **Onboarding welcome screen**, or the **Product Tour** link in the workspace status bar.
+  - Features an interactive **5-chapter jump rail** (`Dual-Pane & Comparison Deck`, `Instant Floating Popup`, `Screen OCR & Documents`, `Offline XDXF & Signed Plugins`, `Solid Surfaces & 20 Locales`) and a **live 4-surface preview switcher** (`Cozy Dark`, `OLED`, `Graphite`, `Light`) that updates the Remotion composition in real time.
+  - Source: `src/lib/tour/productTourEngine.ts` + `src/components/tour/HibiProductTourComposition.tsx`.
+- **Hyperframes Promo Compositions (`1920×1080` & `960×540`)**
+  - `promo/hyperframes/` — 5-scene product tour (`scene-hero`, `scene-popup`, `scene-manga`, `scene-ecosystem`, `scene-outro`) rendered to `promo/output/hibi-demo.gif` and `promo/output/hibi-midnight-hero.mp4`.
+  - `promo/popup-loop/` — 6-second seamless floating popup showcase rendered to `promo/output/hibi-popup-loop.gif` and `promo/output/hibi-popup-loop.mp4`.
 
-<!-- ROADMAP -->
-## Roadmap
+---
 
-- [x] Cross-platform Tauri 2 + React 19 desktop core (Windows, macOS, Linux)
-- [x] 20+ built-in translation, dictionary, and search services with health monitoring
-- [x] Floating translation popup, mouse selection mode, and global hotkeys
-- [x] Transparent screen OCR, Manga Vision overlays, and multi-page PDF translation
-- [x] Offline XDXF dictionary indexing and single-word auto-lookup
-- [x] Ed25519-signed community plugin registry and permission-scoped SDK
-- [ ] Optional encrypted cloud sync for translation history and custom glossaries
-- [ ] Expanded local ONNX / offline neural translation plugin packs
-- [ ] Additional community themes and localized help guides
+## Architecture
 
-See the [open issues](https://github.com/klaus-2/hibi/issues) for a full list of proposed features and known issues.
+```text
+hibi/
+├── src/
+│   ├── components/
+│   │   ├── tour/            # 60 fps Remotion Product Tour composition
+│   │   ├── mascot/          # Product Tour & Motion Studio modal + Framer Motion mascot rig
+│   │   ├── translate/       # Parallel Comparison Deck, Extra Output Studio, Single-Word Card
+│   │   ├── ocr/             # Screen OCR Workspace Overlay & Floating Popup preview
+│   │   └── effects/         # Command Palette (Ctrl + K)
+│   ├── views/               # Translate, Documents, Batch, Dictionary, Images, History, Plugins, Themes, Settings, Onboarding
+│   ├── lib/
+│   │   ├── tour/            # Pure product tour engine + unit tests
+│   │   ├── documents/       # PDF/DOCX/SRT/VTT translator + embedded Unicode font layout
+│   │   ├── ocr/             # Tesseract, Google Lens protobuf, OCR model store
+│   │   ├── offlineDict/     # Sub-ms XDXF & CSV local dictionary index
+│   │   ├── plugins/         # Ed25519 signing, sandbox executor, SDK & scaffolder
+│   │   ├── i18n/            # 20-locale TOML engine, RTL engine, strict i18n audit suite
+│   │   └── resilience/      # Host timeouts, request pacer, provider health checks
+│   ├── store/               # Modular Zustand slices (core, theme, ui, plugins, updates, layout)
+│   └── theme/               # OKLCH AA solid-surface palette generator (Cozy Dark, OLED, Graphite, Light)
+├── src-tauri/               # Native Rust backend (global hooks, clipboard, tray, OS keychain, updater)
+├── server/                  # Local Express dev proxy & provider adapters
+├── locales/                 # 20 synchronized TOML locale files
+├── promo/                   # Hyperframes 5-scene promo & popup loop sources + rendered GIF/MP4 outputs
+└── docs/                    # Engineering notes & plugin developer documentation
+```
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+---
 
-<!-- CONTRIBUTING -->
-## Contributing
+## Documentation
 
-Contributions are what make the open-source community an inspiring place to learn, build, and share. Any contributions you make are **greatly appreciated**.
+- [Engineering Notes](docs/ENGINEERING_NOTES.md)
+- [Plugin System Overview](docs/plugins/README.md)
+- [Plugin Getting Started](docs/plugins/GETTING_STARTED.md)
+- [Plugin API Reference](docs/plugins/API_REFERENCE.md)
+- [Plugin Security & Permissions](docs/plugins/SECURITY_AND_PERMISSIONS.md)
+- [Submitting a Plugin PR](docs/plugins/SUBMITTING_PR.md)
+- [Brand Kit](brand-assets/BRAND_KIT.md)
+- [Changelog](CHANGELOG.md)
 
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+---
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feat/amazing-feature`)
-3. Commit your Changes (`git commit -m 'feat: add amazing feature'`)
-4. Push to the Branch (`git push origin feat/amazing-feature`)
-5. Open a Pull Request
+## Contributing, Security & License
 
-### Top contributors:
-
-<a href="https://github.com/klaus-2/hibi/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=klaus-2/hibi" alt="contrib.rocks image" />
-</a>
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- LICENSE -->
-## License
-
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for more information.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- CONTACT -->
-## Contact
-
-* **Repository:** [https://github.com/klaus-2/hibi](https://github.com/klaus-2/hibi)
-* **Questions & Ideas:** [GitHub Discussions](https://github.com/klaus-2/hibi/discussions)
-* **Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/klaus-2/hibi/issues)
-* **Security Vulnerabilities:** See [`SECURITY.md`](SECURITY.md)
-* **Support:** See [`SUPPORT.md`](SUPPORT.md)
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- ACKNOWLEDGMENTS -->
-## Acknowledgments
-
-* [Tauri](https://v2.tauri.app/) for fast, secure native desktop packaging
-* [React](https://react.dev/) & [Vite](https://vite.dev/) for the UI runtime and build pipeline
-* [Tailwind CSS](https://tailwindcss.com/) & [Lucide Icons](https://lucide.dev/) for styling and iconography
-* [Tesseract.js](https://tesseract.projectnaptha.com/) & [PDF.js](https://mozilla.github.io/pdf.js/) for client-side OCR and document rendering
-* [Best-README-Template](https://github.com/othneildrew/Best-README-Template) for the README layout
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-[contributors-shield]: https://img.shields.io/github/contributors/klaus-2/hibi.svg?style=for-the-badge
-[contributors-url]: https://github.com/klaus-2/hibi/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/klaus-2/hibi.svg?style=for-the-badge
-[forks-url]: https://github.com/klaus-2/hibi/network/members
-[stars-shield]: https://img.shields.io/github/stars/klaus-2/hibi.svg?style=for-the-badge
-[stars-url]: https://github.com/klaus-2/hibi/stargazers
-[issues-shield]: https://img.shields.io/github/issues/klaus-2/hibi.svg?style=for-the-badge
-[issues-url]: https://github.com/klaus-2/hibi/issues
-[license-shield]: https://img.shields.io/github/license/klaus-2/hibi.svg?style=for-the-badge
-[license-url]: https://github.com/klaus-2/hibi/blob/main/LICENSE
-[product-screenshot]: promo/output/hibi-demo.gif
-[Tauri-badge]: https://img.shields.io/badge/Tauri%202-24C8D8?style=for-the-badge&logo=tauri&logoColor=white
-[Tauri-url]: https://v2.tauri.app/
-[Rust-badge]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
-[Rust-url]: https://www.rust-lang.org/
-[React-badge]: https://img.shields.io/badge/React%2019-20232A?style=for-the-badge&logo=react&logoColor=61DAFB
-[React-url]: https://react.dev/
-[TypeScript-badge]: https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white
-[TypeScript-url]: https://www.typescriptlang.org/
-[Vite-badge]: https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white
-[Vite-url]: https://vite.dev/
-[Tailwind-badge]: https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white
-[Tailwind-url]: https://tailwindcss.com/
-[Bun-badge]: https://img.shields.io/badge/Bun-000000?style=for-the-badge&logo=bun&logoColor=white
-[Bun-url]: https://bun.sh/
-[Remotion-badge]: https://img.shields.io/badge/Remotion-0B84F3?style=for-the-badge&logo=react&logoColor=white
-[Remotion-url]: https://www.remotion.dev/
+- **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+- **Security** — Report vulnerabilities responsibly via [SECURITY.md](SECURITY.md).
+- **Support** — See [SUPPORT.md](SUPPORT.md) for troubleshooting and community channels.
+- **License** — Released under the [MIT License](LICENSE).

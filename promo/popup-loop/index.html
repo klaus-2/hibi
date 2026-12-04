@@ -16,9 +16,9 @@
         width: 960px;
         height: 540px;
         overflow: hidden;
-        background: #120d1f;
-        font-family: "Inter", "Noto Sans JP", sans-serif;
-        color: #faf5ff;
+        background: #13111b;
+        font-family: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
+        color: #f3effa;
       }
     </style>
   </head>
@@ -46,7 +46,11 @@
     </div>
     <script>
       window.__timelines = window.__timelines || {};
-      window.__timelines["hibi-popup-loop"] = gsap.timeline({ paused: true });
+      if (typeof gsap !== "undefined") {
+        window.__timelines["hibi-popup-loop"] = gsap.timeline({ paused: true });
+      } else {
+        window.__timelines["hibi-popup-loop"] = { seek() {}, duration: () => 6 };
+      }
     </script>
   </body>
 </html>

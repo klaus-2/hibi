@@ -1,234 +1,528 @@
-<template>
-  <style>
-    #root {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-      background:
-        radial-gradient(65% 55% at 80% 10%, rgba(244, 114, 182, 0.2), transparent 70%),
-        radial-gradient(60% 55% at 15% 15%, rgba(192, 132, 252, 0.2), transparent 70%),
-        #120d1f;
-      font-family: "Inter", "Noto Sans JP", sans-serif;
-      color: #faf5ff;
-    }
-    .scene-bg {
-      position: absolute;
-      inset: 0;
-      width: 1920px;
-      height: 1080px;
-      object-fit: cover;
-      opacity: 0.75;
-      pointer-events: none;
-    }
-    .hero-shell {
-      position: relative;
-      width: 1920px;
-      height: 1080px;
-      padding: 84px 104px;
-      display: grid;
-      grid-template-columns: 1.08fr 0.92fr;
-      align-items: center;
-      gap: 44px;
-    }
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 22px;
-      border-radius: 999px;
-      border: 1px solid rgba(244, 169, 255, 0.34);
-      background: rgba(192, 132, 252, 0.16);
-      font-size: 28px;
-      font-weight: 700;
-      color: #f3e8ff;
-      margin-bottom: 24px;
-    }
-    .hero-badge-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, #c084fc, #f472b6);
-    }
-    .hero-title {
-      font-size: 84px;
-      line-height: 1.04;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      color: #ffffff;
-    }
-    .hero-title-accent {
-      background: linear-gradient(135deg, #d8b4fe 0%, #f472b6 100%);
-      -webkit-background-clip: text;
-      color: transparent;
-    }
-    .hero-sub {
-      margin-top: 22px;
-      font-size: 30px;
-      line-height: 1.42;
-      color: #d7c7ee;
-      max-width: 820px;
-    }
-    .hero-window-preview {
-      margin-top: 34px;
-      border-radius: 24px;
-      border: 1px solid rgba(244, 169, 255, 0.24);
-      background: rgba(28, 20, 48, 0.84);
-      padding: 24px 28px;
-      box-shadow: 0 28px 70px rgba(6, 3, 18, 0.65);
-    }
-    .hw-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 18px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid rgba(244, 169, 255, 0.16);
-    }
-    .hw-pills {
-      display: flex;
-      gap: 10px;
-    }
-    .hw-pill {
-      padding: 7px 14px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(244, 169, 255, 0.18);
-      font-size: 16px;
-      font-weight: 600;
-      color: #e9d5ff;
-    }
-    .hw-cta {
-      padding: 8px 20px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, #8b47d6, #be3685);
-      color: #ffffff;
-      font-size: 16px;
-      font-weight: 700;
-    }
-    .hw-panes {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 18px;
-    }
-    .hw-pane {
-      border-radius: 16px;
-      border: 1px solid rgba(244, 169, 255, 0.15);
-      background: rgba(18, 13, 31, 0.72);
-      padding: 18px 20px;
-    }
-    .hw-pane-lbl {
-      font-size: 15px;
-      font-weight: 600;
-      color: #c4b3db;
-      margin-bottom: 8px;
-    }
-    .hw-pane-txt {
-      font-size: 29px;
-      font-weight: 600;
-      color: #faf5ff;
-      line-height: 1.38;
-    }
-    .hero-mascot-stage {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 760px;
-    }
-    .mascot-aura {
-      position: absolute;
-      width: 560px;
-      height: 560px;
-      border-radius: 999px;
-      background: radial-gradient(circle, rgba(244, 114, 182, 0.34), rgba(192, 132, 252, 0.2), transparent 72%);
-      filter: blur(22px);
-    }
-    .mascot-img {
-      position: relative;
-      width: 620px;
-      height: 620px;
-      object-fit: contain;
-      filter: drop-shadow(0 28px 42px rgba(8, 3, 20, 0.65));
-    }
-    .petal {
-      position: absolute;
-      width: 24px;
-      height: 24px;
-      pointer-events: none;
-    }
-  </style>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #13111b;
+        --sidebar: #181523;
+        --surface: #1d1a2a;
+        --elevated: #272338;
+        --input: #151220;
+        --ink: #f3effa;
+        --muted: #a9a0bc;
+        --accent: #7363f8;
+        --accent-top: #7f70ff;
+        --accent-bottom: #6656ea;
+        --accent-text: #c2b6ff;
+        --pill-bg: #221d38;
+        --pill-border: #6051a8;
+        --border: rgba(232, 222, 255, 0.1);
+        --border-strong: rgba(232, 222, 255, 0.18);
+        --success: #34d399;
+        --font-sans: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body, #stage {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font-sans);
+        color: var(--ink);
+      }
+      #stage {
+        display: grid;
+        grid-template-columns: 600px 1fr;
+        gap: 56px;
+        padding: 72px 84px;
+        align-items: center;
+      }
+      .left-col {
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .brand-row img {
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+      }
+      .brand-name {
+        font-size: 32px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+      .brand-jp {
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--accent-text);
+        margin-left: 8px;
+      }
+      .chapter-tag {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--accent-text);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      h1 {
+        font-size: 62px;
+        line-height: 1.06;
+        font-weight: 800;
+        letter-spacing: -0.035em;
+      }
+      .sub {
+        font-size: 22px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+        margin-top: 8px;
+      }
+      .fact-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .fact-row span.mono {
+        font-family: var(--font-mono);
+        font-size: 14px;
+        color: var(--accent-text);
+      }
 
-  <div id="root" data-composition-id="scene-hero" data-width="1920" data-height="1080">
-    <div id="hero-clip-wrap" class="clip" data-start="0" data-duration="4.5" data-track-index="0">
-      <img src="assets/scenes/midnight-sakura-bg.svg" alt="" class="scene-bg" data-layout-ignore />
-
-      <svg class="petal" id="hp1" data-layout-ignore viewBox="0 0 24 24" style="left: 160px; top: 80px;">
-        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#F9A8D4" opacity="0.7" />
-      </svg>
-      <svg class="petal" id="hp2" data-layout-ignore viewBox="0 0 24 24" style="left: 1640px; top: 120px;">
-        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#F472B6" opacity="0.65" />
-      </svg>
-      <svg class="petal" id="hp3" data-layout-ignore viewBox="0 0 24 24" style="left: 980px; top: 90px;">
-        <path d="M12 2C17 5 20 12 16 19C14 21 12.6 19.2 12 17.8C11.4 19.2 10 21 8 19C4 12 7 5 12 2Z" fill="#E9D5FF" opacity="0.65" />
-      </svg>
-
-      <div class="hero-shell">
-        <div>
-          <div id="hero-badge" class="hero-badge">
-            <span class="hero-badge-dot"></span>
-            <span>MIDNIGHT SAKURA · 日々</span>
+      /* Desktop Window */
+      .window {
+        height: 880px;
+        border-radius: 22px;
+        background: var(--bg);
+        border: 1.5px solid var(--border-strong);
+        box-shadow: 0 36px 90px rgba(0, 0, 0, 0.56);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        will-change: transform, opacity;
+      }
+      .titlebar {
+        height: 54px;
+        padding: 0 22px;
+        background: var(--sidebar);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .title-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .title-left img { width: 26px; height: 26px; border-radius: 7px; }
+      .search-bar {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 7px 14px;
+        border-radius: 10px;
+        background: var(--input);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .kbd {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: var(--elevated);
+        border: 1px solid var(--border-strong);
+        color: var(--ink);
+      }
+      .win-body {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
+      .rail {
+        width: 72px;
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        padding: 18px 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .rail-icons {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+      }
+      .rail-item {
+        position: relative;
+        height: 46px;
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--muted);
+      }
+      .rail-item.active {
+        background: var(--pill-bg);
+        border: 1px solid var(--pill-border);
+        color: var(--accent-text);
+      }
+      .rail-item.active::before {
+        content: "";
+        position: absolute;
+        left: -10px;
+        top: 10px;
+        bottom: 10px;
+        width: 4px;
+        border-radius: 0 4px 4px 0;
+        background: var(--accent);
+      }
+      .workspace {
+        flex: 1;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .lang-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .lang-pair {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .lang-chip {
+        padding: 9px 16px;
+        border-radius: 10px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .lang-chip.target {
+        background: var(--pill-bg);
+        border-color: var(--pill-border);
+        color: var(--accent-text);
+      }
+      .cta-btn {
+        padding: 10px 18px;
+        border-radius: 10px;
+        background: linear-gradient(180deg, var(--accent-top) 0%, var(--accent-bottom) 100%);
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .dual-pane {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        height: 290px;
+      }
+      .pane {
+        border-radius: 14px;
+        padding: 22px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .pane.src {
+        background: var(--input);
+        border: 1px solid var(--border-strong);
+      }
+      .pane.dst {
+        background: var(--surface);
+        border: 1px solid var(--border);
+      }
+      .pane-text {
+        font-size: 29px;
+        font-weight: 600;
+        line-height: 1.48;
+      }
+      .pane-meta {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .deck-header {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .deck-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+        flex: 1;
+      }
+      .deck-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        will-change: transform, opacity;
+      }
+      .deck-card.highlight {
+        background: var(--pill-bg);
+        border-color: var(--pill-border);
+      }
+      .deck-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .latency {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--success);
+        font-variant-numeric: tabular-nums;
+      }
+      .deck-body {
+        font-size: 18px;
+        line-height: 1.45;
+        color: var(--ink);
+        margin: 14px 0;
+      }
+      .deck-foot {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-composition-id="scene-hero" data-duration="3.5">
+      <div class="left-col" id="left-col">
+        <div class="brand-row">
+          <img src="../assets/mascot/hibi-icon.svg" alt="Hibi" />
+          <div>
+            <span class="brand-name">hibi</span>
+            <span class="brand-jp">日々</span>
           </div>
-          <h1 id="hero-heading" class="hero-title">
-            Meet the new<br />
-            <span class="hero-title-accent">Hibi Companion</span>
-          </h1>
-          <p id="hero-sub" class="hero-sub" data-var-text="tagline">
-            Multi-engine desktop translator, instant screen OCR, and modular plugins right at your fingertips.
-          </p>
+        </div>
+        <div class="chapter-tag">01 / 05 · Workspace &amp; Comparison Deck</div>
+        <h1>Translate faster.<br />Stay in flow.</h1>
+        <p class="sub">
+          Dual-pane desktop workspace with 20+ translation engines, BYOK AI, and side-by-side latency comparison.
+        </p>
+        <div class="facts">
+          <div class="fact-row">
+            <span>Native Desktop Core</span>
+            <span class="mono">Tauri 2 · Rust · React 19</span>
+          </div>
+          <div class="fact-row">
+            <span>Solid Surface Architecture</span>
+            <span class="mono">Cozy Dark · 0px Blur</span>
+          </div>
+          <div class="fact-row">
+            <span>Parallel Providers</span>
+            <span class="mono">Google · DeepL · BYOK AI</span>
+          </div>
+        </div>
+      </div>
 
-          <div id="hero-ui" class="hero-window-preview">
-            <div class="hw-bar" data-layout-ignore>
-              <div class="hw-pills">
-                <span class="hw-pill">Japanese</span>
-                <span class="hw-pill">⇄</span>
-                <span class="hw-pill">English</span>
-              </div>
-              <span class="hw-cta">Translate</span>
-            </div>
-            <div class="hw-panes">
-              <div class="hw-pane">
-                <div class="hw-pane-lbl" data-layout-ignore>Source</div>
-                <div class="hw-pane-txt">夜桜がとてもきれい！</div>
-              </div>
-              <div class="hw-pane">
-                <div class="hw-pane-lbl" data-layout-ignore>Google · Translation</div>
-                <div class="hw-pane-txt">Cherry blossoms at night are so beautiful!</div>
-              </div>
-            </div>
+      <div class="window" id="desktop-win">
+        <div class="titlebar">
+          <div class="title-left">
+            <img src="../assets/mascot/hibi-icon.svg" alt="" />
+            <span>hibi</span>
+            <span style="color: var(--accent-text); font-size: 14px">日々</span>
+          </div>
+          <div class="search-bar">
+            <span>Search commands, engines, locales…</span>
+            <span class="kbd">Ctrl K</span>
+          </div>
+          <div style="font-family: var(--font-mono); font-size: 13px; color: var(--success)">
+            20+ engines ready
           </div>
         </div>
 
-        <div class="hero-mascot-stage">
-          <div id="hero-aura" class="mascot-aura" data-layout-ignore></div>
-          <img id="hero-mascot" src="assets/mascot/idle.png" alt="Hibi-chan" class="mascot-img" />
+        <div class="win-body">
+          <div class="rail">
+            <div class="rail-icons">
+              <div class="rail-item active">T</div>
+              <div class="rail-item">P</div>
+              <div class="rail-item">O</div>
+              <div class="rail-item">D</div>
+              <div class="rail-item">H</div>
+              <div class="rail-item">X</div>
+            </div>
+            <img src="../assets/mascot/peek.png" alt="" style="width: 44px; height: 44px; object-fit: contain" />
+          </div>
+
+          <div class="workspace">
+            <div class="lang-bar">
+              <div class="lang-pair">
+                <div class="lang-chip">Japanese (Auto)</div>
+                <span style="color: var(--muted); font-size: 18px">⇄</span>
+                <div class="lang-chip target">English</div>
+              </div>
+              <div class="cta-btn">
+                <span>Compare 3 Engines</span>
+                <span style="font-family: var(--font-mono); font-size: 12px; opacity: 0.85">Ctrl + ↵</span>
+              </div>
+            </div>
+
+            <div class="dual-pane">
+              <div class="pane src">
+                <div class="pane-text" id="src-text">静かなツールは、思考の流れを止めない。</div>
+                <div class="pane-meta">
+                  <span>JA · Detected 99%</span>
+                  <span id="char-count">19 chars</span>
+                </div>
+              </div>
+              <div class="pane dst">
+                <div class="pane-text" id="dst-text">
+                  Quiet tools never interrupt the flow of thought.
+                </div>
+                <div class="pane-meta">
+                  <span style="color: var(--accent-text)">Google · DeepL · AI</span>
+                  <span style="color: var(--success)">Synced</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-header">
+              <span>Parallel Comparison Deck</span>
+              <span style="font-family: var(--font-mono)">3 / 3 Completed</span>
+            </div>
+
+            <div class="deck-grid">
+              <div class="deck-card" id="card-0">
+                <div class="deck-top">
+                  <span>Google Translate</span>
+                  <span class="latency">118 ms</span>
+                </div>
+                <div class="deck-body">Quiet tools never interrupt the flow of thought.</div>
+                <div class="deck-foot">Primary · Fast neural</div>
+              </div>
+              <div class="deck-card highlight" id="card-1">
+                <div class="deck-top">
+                  <span style="color: var(--accent-text)">DeepL</span>
+                  <span class="latency">184 ms</span>
+                </div>
+                <div class="deck-body">A quiet tool never breaks your train of thought.</div>
+                <div class="deck-foot">Selected · Nuanced phrasing</div>
+              </div>
+              <div class="deck-card" id="card-2">
+                <div class="deck-top">
+                  <span>BYOK · OpenAI / Claude</span>
+                  <span class="latency">310 ms</span>
+                </div>
+                <div class="deck-body">Calm software keeps your focus unbroken.</div>
+                <div class="deck-foot">Editorial · Custom prompt</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
-  <script>
-    const tl = gsap.timeline({ paused: true });
-    tl.fromTo("#hero-badge", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.45, ease: "power4.out" }, 0.15)
-      .fromTo("#hero-heading", { opacity: 0, y: 26, filter: "blur(8px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.55, ease: "power4.out" }, 0.25)
-      .fromTo("#hero-sub", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.45)
-      .fromTo("#hero-ui", { opacity: 0, y: 34, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.65, ease: "expo.out" }, 0.65)
-      .fromTo("#hero-mascot", { opacity: 0, scale: 0.86, y: 36 }, { opacity: 1, scale: 1, y: 0, duration: 0.75, ease: "back.out(1.35)" }, 0.35)
-      .to("#hero-mascot", { y: -14, duration: 1.6, ease: "sine.inOut" }, 1.2)
-      .to("#hero-mascot", { y: 0, duration: 1.4, ease: "sine.inOut" }, 2.8)
-      .fromTo("#hp1", { x: 0, y: 0, rotation: 0 }, { x: 180, y: 540, rotation: 170, duration: 4.4, ease: "none" }, 0)
-      .fromTo("#hp2", { x: 0, y: 0, rotation: 10 }, { x: -160, y: 620, rotation: -160, duration: 4.4, ease: "none" }, 0)
-      .fromTo("#hp3", { x: 0, y: 0, rotation: -15 }, { x: 110, y: 480, rotation: 140, duration: 4.4, ease: "none" }, 0)
-      .to("#hero-clip-wrap", { opacity: 0, duration: 0.32, ease: "power3.in" }, 4.16);
-    window.__timelines["scene-hero"] = tl;
-  </script>
-</template>
+    <script>
+      const SOURCE_FULL = "静かなツールは、思考の流れを止めない。";
+      const leftCol = document.getElementById("left-col");
+      const winEl = document.getElementById("desktop-win");
+      const srcEl = document.getElementById("src-text");
+      const dstEl = document.getElementById("dst-text");
+      const countEl = document.getElementById("char-count");
+      const cards = [
+        document.getElementById("card-0"),
+        document.getElementById("card-1"),
+        document.getElementById("card-2"),
+      ];
+
+      function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+      function easeOut(t) { const x = clamp01(t); return 1 - Math.pow(1 - x, 3); }
+
+      function renderAt(sec) {
+        const intro = easeOut(sec / 0.55);
+        leftCol.style.opacity = String(intro);
+        leftCol.style.transform = `translateY(${(1 - intro) * 24}px)`;
+
+        const winP = easeOut((sec - 0.1) / 0.65);
+        winEl.style.opacity = String(winP);
+        winEl.style.transform = `translateY(${(1 - winP) * 28}px) scale(${0.97 + winP * 0.03})`;
+
+        const typeP = clamp01((sec - 0.25) / 1.0);
+        const n = Math.max(1, Math.round(typeP * SOURCE_FULL.length));
+        srcEl.textContent = SOURCE_FULL.slice(0, n);
+        countEl.textContent = `${n} chars`;
+
+        const dstP = easeOut((sec - 0.95) / 0.45);
+        dstEl.style.opacity = String(dstP);
+        dstEl.style.transform = `translateY(${(1 - dstP) * 10}px)`;
+
+        cards.forEach((card, i) => {
+          const p = easeOut((sec - (1.25 + i * 0.24)) / 0.45);
+          card.style.opacity = String(p);
+          card.style.transform = `translateY(${(1 - p) * 22}px)`;
+        });
+      }
+
+      renderAt(0);
+      window.__renderAt = renderAt;
+      window.__timelines = window.__timelines || {};
+      if (typeof gsap !== "undefined") {
+        const state = { t: 0 };
+        const tl = gsap.timeline({ paused: true });
+        tl.to(state, { t: 3.5, duration: 3.5, ease: "none", onUpdate: () => renderAt(state.t) });
+        const origSeek = tl.seek.bind(tl);
+        tl.seek = (pos, suppress) => {
+          const res = origSeek(pos, suppress);
+          if (typeof pos === "number") renderAt(pos);
+          return res;
+        };
+        window.__timelines["scene-hero"] = tl;
+      } else {
+        window.__timelines["scene-hero"] = { seek: renderAt, duration: () => 3.5 };
+      }
+    </script>
+  </body>
+</html>

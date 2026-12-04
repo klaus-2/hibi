@@ -1949,7 +1949,9 @@ export async function invokeWebRuntime<T>(
       return undefined as T;
     }
 
-    case "get_ocr_workspace_payload": {
+    case "get_ocr_workspace_payload":
+    case "get_captured_screen_meta":
+    case "get_captured_screen_bytes": {
       return null as T;
     }
 

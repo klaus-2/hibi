@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import {
   BookOpen,
   Clock,
@@ -16,30 +16,107 @@ import {
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { invoke, windowControls } from "@/lib/tauri";
-import { CommandPalette } from "@/components/effects/CommandPalette";
-import { WhatsNewModal } from "@/components/updates/WhatsNewModal";
-import { OcrWorkspaceOverlay } from "@/components/ocr/OcrWorkspaceOverlay";
-import { FloatingPopupPreview } from "@/components/ocr/FloatingPopupPreview";
 import { GlobalFileDropController } from "@/components/fileDrop/GlobalFileDropController";
 import { DuplicateInstanceBanner } from "@/components/system/DuplicateInstanceBanner";
 import { SidebarPeekMotion } from "@/components/mascot/SidebarPeekMotion";
-import { HibiMascotStudioModal } from "@/components/mascot/HibiMascotStudioModal";
 import { Titlebar } from "@/components/ui/Titlebar";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { TranslateView } from "@/views/TranslateView";
-import { DocumentsView } from "@/views/DocumentsView";
-import { BatchTranslateView } from "@/views/BatchTranslateView";
-import { DictionaryView } from "@/views/DictionaryView";
-import { ImageSearchView } from "@/views/ImageSearchView";
-import { HistoryView } from "@/views/HistoryView";
-import { KeyboardView } from "@/views/KeyboardView";
-import { PluginsView } from "@/views/PluginsView";
-import { ModulesHubView } from "@/views/ModulesHubView";
-import { ThemeStudioView } from "@/views/ThemeStudioView";
-import { SettingsView } from "@/views/SettingsView";
-import { OnboardingView } from "@/views/OnboardingView";
 import { useI18n } from "@/lib/i18n/useI18n";
 import type { HibiNavTab } from "@/types/hibi";
+
+const loadDocumentsView = () => import("@/views/DocumentsView");
+const loadBatchTranslateView = () => import("@/views/BatchTranslateView");
+const loadDictionaryView = () => import("@/views/DictionaryView");
+const loadImageSearchView = () => import("@/views/ImageSearchView");
+const loadHistoryView = () => import("@/views/HistoryView");
+const loadKeyboardView = () => import("@/views/KeyboardView");
+const loadPluginsView = () => import("@/views/PluginsView");
+const loadModulesHubView = () => import("@/views/ModulesHubView");
+const loadThemeStudioView = () => import("@/views/ThemeStudioView");
+const loadSettingsView = () => import("@/views/SettingsView");
+const loadOnboardingView = () => import("@/views/OnboardingView");
+const loadCommandPalette = () => import("@/components/effects/CommandPalette");
+const loadHibiMascotStudioModal = () =>
+  import("@/components/mascot/HibiMascotStudioModal");
+const loadWhatsNewModal = () => import("@/components/updates/WhatsNewModal");
+const loadOcrWorkspaceOverlay = () => import("@/components/ocr/OcrWorkspaceOverlay");
+const loadFloatingPopupPreview = () => import("@/components/ocr/FloatingPopupPreview");
+
+const DocumentsView = lazy(() =>
+  loadDocumentsView().then((m) => ({ default: m.DocumentsView }))
+);
+const BatchTranslateView = lazy(() =>
+  loadBatchTranslateView().then((m) => ({ default: m.BatchTranslateView }))
+);
+const DictionaryView = lazy(() =>
+  loadDictionaryView().then((m) => ({ default: m.DictionaryView }))
+);
+const ImageSearchView = lazy(() =>
+  loadImageSearchView().then((m) => ({ default: m.ImageSearchView }))
+);
+const HistoryView = lazy(() =>
+  loadHistoryView().then((m) => ({ default: m.HistoryView }))
+);
+const KeyboardView = lazy(() =>
+  loadKeyboardView().then((m) => ({ default: m.KeyboardView }))
+);
+const PluginsView = lazy(() =>
+  loadPluginsView().then((m) => ({ default: m.PluginsView }))
+);
+const ModulesHubView = lazy(() =>
+  loadModulesHubView().then((m) => ({ default: m.ModulesHubView }))
+);
+const ThemeStudioView = lazy(() =>
+  loadThemeStudioView().then((m) => ({ default: m.ThemeStudioView }))
+);
+const SettingsView = lazy(() =>
+  loadSettingsView().then((m) => ({ default: m.SettingsView }))
+);
+const OnboardingView = lazy(() =>
+  loadOnboardingView().then((m) => ({ default: m.OnboardingView }))
+);
+const CommandPalette = lazy(() =>
+  loadCommandPalette().then((m) => ({ default: m.CommandPalette }))
+);
+const HibiMascotStudioModal = lazy(() =>
+  loadHibiMascotStudioModal().then((m) => ({ default: m.HibiMascotStudioModal }))
+);
+const WhatsNewModal = lazy(() =>
+  loadWhatsNewModal().then((m) => ({ default: m.WhatsNewModal }))
+);
+const OcrWorkspaceOverlay = lazy(() =>
+  loadOcrWorkspaceOverlay().then((m) => ({ default: m.OcrWorkspaceOverlay }))
+);
+const FloatingPopupPreview = lazy(() =>
+  loadFloatingPopupPreview().then((m) => ({ default: m.FloatingPopupPreview }))
+);
+
+const TAB_PRELOADERS: Partial<Record<HibiNavTab, () => Promise<unknown>>> = {
+  documents: loadDocumentsView,
+  batch: loadBatchTranslateView,
+  dictionary: loadDictionaryView,
+  images: loadImageSearchView,
+  history: loadHistoryView,
+  keyboard: loadKeyboardView,
+  plugins: loadPluginsView,
+  modules: loadModulesHubView,
+  theme: loadThemeStudioView,
+  settings: loadSettingsView,
+};
+
+function preloadTabChunk(tab: HibiNavTab): void {
+  const loader = TAB_PRELOADERS[tab];
+  if (loader) void loader().catch(() => {});
+}
+
+function preloadOcrOverlay(): void {
+  void loadOcrWorkspaceOverlay().catch(() => {});
+}
+
+function ViewFallback() {
+  return <div className="h-full w-full bg-[var(--hibi-bg)]" aria-hidden="true" />;
+}
 
 const PRIMARY_TABS: { id: HibiNavTab; key: string; icon: typeof Languages }[] = [
   { id: "translate", key: "nav.translate", icon: Languages },
@@ -67,6 +144,9 @@ export function MainWindow() {
   const onboardingOpen = useHibiStore((s) => s.onboardingOpen);
   const productTourOpen = useHibiStore((s) => s.productTourOpen);
   const closeProductTour = useHibiStore((s) => s.closeProductTour);
+  const whatsNewOpen = useHibiStore((s) => s.whatsNewOpen);
+  const ocrWorkspaceOpen = useHibiStore((s) => s.ocrWorkspaceOpen);
+  const floatingPopupText = useHibiStore((s) => s.floatingPopupText);
   const layoutConfig = useHibiStore((s) => s.layoutConfig);
   const updateLayoutConfig = useHibiStore((s) => s.updateLayoutConfig);
   const toggleToolbarVisible = useHibiStore((s) => s.toggleToolbarVisible);
@@ -120,6 +200,24 @@ export function MainWindow() {
     return () => window.removeEventListener("keydown", onKey);
   }, [minimizeToTrayOnClose, setActiveTab, toggleStatusBarVisible, toggleToolbarVisible]);
 
+  // Warm the highest-frequency chunks (Settings + OCR overlay) lazily once the main window is idle
+  useEffect(() => {
+    const win = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const warm = () => {
+      preloadTabChunk("settings");
+      preloadOcrOverlay();
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(warm, { timeout: 2200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warm, 1400);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const toggleTopmost = async () => {
     const next = !topmost;
     setTopmost(next);
@@ -132,7 +230,10 @@ export function MainWindow() {
         windowLabel="main"
         title="Hibi"
         sizable
-        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenPalette={() => {
+          void loadCommandPalette().catch(() => {});
+          setPaletteOpen(true);
+        }}
         alwaysOnTop={topmost}
         onToggleAlwaysOnTop={() => void toggleTopmost()}
       />
@@ -141,7 +242,9 @@ export function MainWindow() {
 
       {showOnboarding ? (
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <OnboardingView />
+          <Suspense fallback={<ViewFallback />}>
+            <OnboardingView />
+          </Suspense>
         </main>
       ) : (
         <div
@@ -171,6 +274,8 @@ export function MainWindow() {
                         data-hibi-nav-tab={tab.id}
                         aria-label={label}
                         aria-current={active ? "page" : undefined}
+                        onMouseEnter={() => preloadTabChunk(tab.id)}
+                        onFocus={() => preloadTabChunk(tab.id)}
                         onClick={() => setActiveTab(tab.id)}
                         className={`flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-10 sm:w-full ${
                           active
@@ -192,6 +297,8 @@ export function MainWindow() {
                   <button
                     type="button"
                     aria-label={t("nav.ocr_capture")}
+                    onMouseEnter={preloadOcrOverlay}
+                    onFocus={preloadOcrOverlay}
                     onClick={() => void invoke("open_screen_capture")}
                     className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-accent-text)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] sm:mt-1 sm:h-10 sm:w-full"
                   >
@@ -212,6 +319,8 @@ export function MainWindow() {
                         data-hibi-nav-tab={tab.id}
                         aria-label={label}
                         aria-current={active ? "page" : undefined}
+                        onMouseEnter={() => preloadTabChunk(tab.id)}
+                        onFocus={() => preloadTabChunk(tab.id)}
                         onClick={() => setActiveTab(tab.id)}
                         className={`flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-10 sm:w-full ${
                           active
@@ -259,6 +368,8 @@ export function MainWindow() {
                       data-hibi-nav-tab={tab.id}
                       aria-label={label}
                       aria-current={active ? "page" : undefined}
+                      onMouseEnter={() => preloadTabChunk(tab.id)}
+                      onFocus={() => preloadTabChunk(tab.id)}
                       onClick={() => setActiveTab(tab.id)}
                       className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--hibi-radius-ctrl)] px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                         active
@@ -279,6 +390,8 @@ export function MainWindow() {
                   type="button"
                   aria-label={t("nav.ocr_capture")}
                   title={t("nav.ocr_capture")}
+                  onMouseEnter={preloadOcrOverlay}
+                  onFocus={preloadOcrOverlay}
                   onClick={() => void invoke("open_screen_capture")}
                   className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--hibi-radius-ctrl)] px-2.5 text-xs font-medium whitespace-nowrap text-[var(--hibi-accent-text)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)]"
                 >
@@ -298,6 +411,8 @@ export function MainWindow() {
                       data-hibi-nav-tab={tab.id}
                       aria-label={label}
                       aria-current={active ? "page" : undefined}
+                      onMouseEnter={() => preloadTabChunk(tab.id)}
+                      onFocus={() => preloadTabChunk(tab.id)}
                       onClick={() => setActiveTab(tab.id)}
                       className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--hibi-radius-ctrl)] px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                         active
@@ -324,17 +439,22 @@ export function MainWindow() {
               layoutConfig.sidebarMode === "rail" ? "order-1 sm:order-2" : ""
             }`}
           >
-            {activeTab === "translate" && <TranslateView />}
-            {activeTab === "documents" && <DocumentsView />}
-            {activeTab === "batch" && <BatchTranslateView />}
-            {activeTab === "dictionary" && <DictionaryView />}
-            {activeTab === "images" && <ImageSearchView />}
-            {activeTab === "history" && <HistoryView />}
-            {activeTab === "keyboard" && <KeyboardView />}
-            {activeTab === "plugins" && <PluginsView />}
-            {activeTab === "modules" && <ModulesHubView />}
-            {activeTab === "theme" && <ThemeStudioView />}
-            {activeTab === "settings" && <SettingsView />}
+            {activeTab === "translate" ? (
+              <TranslateView />
+            ) : (
+              <Suspense fallback={<ViewFallback />}>
+                {activeTab === "documents" && <DocumentsView />}
+                {activeTab === "batch" && <BatchTranslateView />}
+                {activeTab === "dictionary" && <DictionaryView />}
+                {activeTab === "images" && <ImageSearchView />}
+                {activeTab === "history" && <HistoryView />}
+                {activeTab === "keyboard" && <KeyboardView />}
+                {activeTab === "plugins" && <PluginsView />}
+                {activeTab === "modules" && <ModulesHubView />}
+                {activeTab === "theme" && <ThemeStudioView />}
+                {activeTab === "settings" && <SettingsView />}
+              </Suspense>
+            )}
           </main>
 
           {/* Quiet Floating Reveal Trigger when Sidebar is Hidden (Zen mode) */}
@@ -360,11 +480,31 @@ export function MainWindow() {
         className="absolute bottom-0 end-0 z-30 h-3 w-3 cursor-nwse-resize rtl:cursor-nesw-resize"
       />
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <HibiMascotStudioModal open={productTourOpen} onClose={closeProductTour} />
-      <WhatsNewModal />
-      <OcrWorkspaceOverlay />
-      <FloatingPopupPreview />
+      {paletteOpen ? (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        </Suspense>
+      ) : null}
+      {productTourOpen ? (
+        <Suspense fallback={null}>
+          <HibiMascotStudioModal open={productTourOpen} onClose={closeProductTour} />
+        </Suspense>
+      ) : null}
+      {whatsNewOpen ? (
+        <Suspense fallback={null}>
+          <WhatsNewModal />
+        </Suspense>
+      ) : null}
+      {ocrWorkspaceOpen ? (
+        <Suspense fallback={null}>
+          <OcrWorkspaceOverlay />
+        </Suspense>
+      ) : null}
+      {floatingPopupText ? (
+        <Suspense fallback={null}>
+          <FloatingPopupPreview />
+        </Suspense>
+      ) : null}
       {!showOnboarding ? <GlobalFileDropController /> : null}
     </div>
   );

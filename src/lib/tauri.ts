@@ -8,6 +8,7 @@ import {
   interceptTtsInvokeArgs,
   stripInternalPluginIpcArgs,
 } from "@/lib/plugins/pluginAutoPipeline";
+import { shouldHideWindowOnClose } from "@/lib/runtime/windowPerformance";
 
 interface MockInternals {
   mock?: boolean;
@@ -167,7 +168,8 @@ export const windowControls = {
       }
       return;
     }
-    await invoke("close_window", { label, hideOnly: false }).catch(() => {});
+    const hideOnly = shouldHideWindowOnClose(label);
+    await invoke("close_window", { label, hideOnly }).catch(() => {});
   },
 };
 

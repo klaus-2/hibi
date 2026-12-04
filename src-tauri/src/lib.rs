@@ -80,7 +80,7 @@ use crate::updater::{
 };
 use crate::win32_hooks::{
     bring_window_to_foreground, capture_screen_region_rgba, capture_selected_text,
-    capture_virtual_screen_raw, crop_rgba_to_png, encode_rgba_for_extension,
+    capture_virtual_screen_fast, crop_rgba_to_png, encode_rgba_for_extension,
     encode_rgba_to_fast_png, get_clipboard_text, get_cursor_position, get_monitor_work_area_at,
     get_virtual_screen_rect, get_window_at_cursor_info, get_work_area_rect,
     is_foreground_desktop_or_own, open_url_with_browser, replace_selected_text, send_unicode_text,
@@ -92,6 +92,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::image::Image;
 use tauri::menu::{
@@ -106,12 +107,42 @@ use tauri::{
 
 #[derive(Clone)]
 pub struct CapturedScreen {
+    pub seq: u64,
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
     pub rgba: Vec<u8>,
-    pub data_url: String,
+    pub preview_bytes: Vec<u8>,
+    pub preview_mime: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CapturedScreenMeta {
+    pub seq: u64,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub mime: String,
+}
+
+impl CapturedScreen {
+    pub fn meta(&self) -> CapturedScreenMeta {
+        CapturedScreenMeta {
+            seq: self.seq,
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            mime: self.preview_mime.clone(),
+        }
+    }
+
+    pub fn to_data_url(&self) -> String {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&self.preview_bytes);
+        format!("data:{};base64,{b64}", self.preview_mime)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -144,13 +175,17 @@ pub struct AppState {
     pub native_voices: NativeVoiceManager,
     pub license_text: String,
     pub initial_theme: ResolvedTheme,
+    pub cached_theme: Arc<RwLock<ResolvedTheme>>,
     pub available_themes: Vec<String>,
     pub initial_locale: LoadedLocale,
+    pub cached_locale: Arc<RwLock<LoadedLocale>>,
     pub available_locales: Vec<String>,
     pub window_queries: Arc<Mutex<BTreeMap<String, String>>>,
     pub popup_anchor: Arc<Mutex<Option<(f64, f64)>>>,
     pub popup_icons_anchor: Arc<Mutex<Option<(f64, f64)>>>,
     pub captured_screen: Arc<Mutex<Option<CapturedScreen>>>,
+    pub capture_seq: Arc<AtomicU64>,
+    pub app_exiting: Arc<AtomicBool>,
     pub pending_ocr_workspace: Arc<Mutex<Option<OcrWorkspacePayloadDto>>>,
     pub updater: Arc<UpdaterRuntime>,
     pub secret_storage: Arc<RwLock<SecretStorageStatus>>,
@@ -226,14 +261,18 @@ impl AppState {
             audio_player: AudioPlayer::spawn(),
             native_voices: NativeVoiceManager::spawn(),
             license_text,
+            cached_theme: Arc::new(RwLock::new(initial_theme.clone())),
             initial_theme,
             available_themes,
+            cached_locale: Arc::new(RwLock::new(initial_locale.clone())),
             initial_locale,
             available_locales,
             window_queries: Arc::new(Mutex::new(BTreeMap::new())),
             popup_anchor: Arc::new(Mutex::new(None)),
             popup_icons_anchor: Arc::new(Mutex::new(None)),
             captured_screen: Arc::new(Mutex::new(None)),
+            capture_seq: Arc::new(AtomicU64::new(0)),
+            app_exiting: Arc::new(AtomicBool::new(false)),
             pending_ocr_workspace: Arc::new(Mutex::new(None)),
             updater: Arc::new(UpdaterRuntime::new()),
             secret_storage: Arc::new(RwLock::new(secret_storage)),
@@ -303,8 +342,15 @@ fn update_tray_icon_for_mouse_mode(app: &AppHandle, assets_dir: &std::path::Path
 #[tauri::command]
 fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapPayload, String> {
     let options = state.options.read().map_err(|e| e.to_string())?.clone();
-    let theme = active_theme_for_options(&state.paths, &options);
-    let locale = load_locale(&state.paths.assets_dir, &options.general.locale_folder_name)
+    let theme = state
+        .cached_theme
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| state.initial_theme.clone());
+    let locale = state
+        .cached_locale
+        .read()
+        .map(|g| g.clone())
         .unwrap_or_else(|_| state.initial_locale.clone());
     let mut services = state.service_metas.clone();
     services.extend(ai_services_to_service_metas(
@@ -355,12 +401,28 @@ fn save_options(
     if let Ok(mut sec) = state.secret_storage.write() {
         *sec = saved_secret_status;
     }
-    let prev_autostart = {
+    let (prev_autostart, theme_changed, locale_changed) = {
         let mut g = state.options.write().map_err(|e| e.to_string())?;
         let prev = g.general.start_with_windows;
+        let t_changed = g.appearance.theme_name != options.appearance.theme_name
+            || g.appearance.enable_window_style != options.appearance.enable_window_style;
+        let l_changed = g.general.locale_folder_name != options.general.locale_folder_name;
         *g = options.clone();
-        prev
+        (prev, t_changed, l_changed)
     };
+    if theme_changed {
+        let resolved = active_theme_for_options(&state.paths, &options);
+        if let Ok(mut ct) = state.cached_theme.write() {
+            *ct = resolved;
+        }
+    }
+    if locale_changed {
+        if let Ok(loaded) = load_locale(&state.paths.assets_dir, &options.general.locale_folder_name) {
+            if let Ok(mut cl) = state.cached_locale.write() {
+                *cl = loaded;
+            }
+        }
+    }
     if prev_autostart != options.general.start_with_windows {
         apply_autostart(options.general.start_with_windows);
     }
@@ -400,6 +462,9 @@ fn set_theme(
         state.paths.save_options(&g).map_err(|e| e.to_string())?;
         active_theme_for_options(&state.paths, &g)
     };
+    if let Ok(mut ct) = state.cached_theme.write() {
+        *ct = resolved.clone();
+    }
     let _ = app.emit("hibi://theme-updated", &resolved);
     Ok(resolved)
 }
@@ -415,6 +480,9 @@ fn set_locale(
         let mut g = state.options.write().map_err(|e| e.to_string())?;
         g.general.locale_folder_name = locale.name.clone();
         state.paths.save_options(&g).map_err(|e| e.to_string())?;
+    }
+    if let Ok(mut cl) = state.cached_locale.write() {
+        *cl = locale.clone();
     }
     refresh_tray_menu(&app);
     let _ = app.emit("hibi://locale-updated", &locale);
@@ -1891,15 +1959,17 @@ pub struct VirtualScreenCapture {
 }
 
 fn capture_and_store_screen(state: &AppState) -> Result<CapturedScreen, String> {
-    let (rgba, png_bytes, x, y, width, height) = capture_virtual_screen_raw()?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    let (rgba, preview_bytes, preview_mime, x, y, width, height) = capture_virtual_screen_fast()?;
+    let seq = state.capture_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let cap = CapturedScreen {
+        seq,
         x,
         y,
         width,
         height,
         rgba,
-        data_url: format!("data:image/png;base64,{b64}"),
+        preview_bytes,
+        preview_mime,
     };
     if let Ok(mut g) = state.captured_screen.lock() {
         *g = Some(cap.clone());
@@ -1929,12 +1999,33 @@ fn crop_captured_region(
 fn capture_virtual_desktop_screenshot(state: State<'_, AppState>) -> Result<VirtualScreenCapture, String> {
     let cap = capture_and_store_screen(&state)?;
     Ok(VirtualScreenCapture {
-        data_url: cap.data_url,
+        data_url: cap.to_data_url(),
         x: cap.x,
         y: cap.y,
         width: cap.width,
         height: cap.height,
     })
+}
+
+#[tauri::command]
+fn get_captured_screen_meta(state: State<'_, AppState>) -> Option<CapturedScreenMeta> {
+    state
+        .captured_screen
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|c| c.meta()))
+}
+
+#[tauri::command]
+fn get_captured_screen_bytes(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let bytes = state
+        .captured_screen
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .map(|c| c.preview_bytes.clone())
+        .ok_or_else(|| "No captured screen available".to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -1945,7 +2036,7 @@ async fn get_captured_screen(
     if let Ok(g) = state.captured_screen.lock() {
         if let Some(cap) = g.as_ref() {
             return Ok(VirtualScreenCapture {
-                data_url: cap.data_url.clone(),
+                data_url: cap.to_data_url(),
                 x: cap.x,
                 y: cap.y,
                 width: cap.width,
@@ -1953,21 +2044,23 @@ async fn get_captured_screen(
             });
         }
     }
-    let cap = tauri::async_runtime::spawn_blocking(capture_virtual_screen_raw)
+    let cap = tauri::async_runtime::spawn_blocking(capture_virtual_screen_fast)
         .await
         .map_err(|e| e.to_string())??;
-    let (rgba, png_bytes, x, y, width, height) = cap;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    let (rgba, preview_bytes, preview_mime, x, y, width, height) = cap;
+    let seq = state.capture_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let stored = CapturedScreen {
+        seq,
         x,
         y,
         width,
         height,
         rgba,
-        data_url: format!("data:image/png;base64,{b64}"),
+        preview_bytes,
+        preview_mime,
     };
     let res = VirtualScreenCapture {
-        data_url: stored.data_url.clone(),
+        data_url: stored.to_data_url(),
         x,
         y,
         width,
@@ -2063,10 +2156,8 @@ async fn screen_capture_translate(
     let app_clone = app.clone();
     let health_clone = state.health.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(w) = app_clone.get_webview_window("screen-capture") {
-            let _ = w.close();
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        hide_pooled_window(&app_clone, "screen-capture");
+        tokio::time::sleep(std::time::Duration::from_millis(24)).await;
         show_main_window(&app_clone);
         let _ = app_clone.emit(
             "hibi://ocr-started",
@@ -2207,13 +2298,12 @@ async fn screen_capture_open_workspace(
         initial_result,
     };
 
+    let payload_id = payload.id.clone();
     if let Ok(mut g) = state.pending_ocr_workspace.lock() {
         *g = Some(payload);
     }
 
-    if let Some(w_sc) = app.get_webview_window("screen-capture") {
-        let _ = w_sc.close();
-    }
+    hide_pooled_window(&app, "screen-capture");
 
     spawn_open_dialog_window(
         app,
@@ -2227,7 +2317,7 @@ async fn screen_capture_open_workspace(
             y: None,
             resizable: Some(true),
             always_on_top: Some(false),
-            query: None,
+            query: Some(format!("capture={payload_id}")),
         },
     );
 
@@ -2980,8 +3070,52 @@ async fn open_dialog_window(app: AppHandle, args: WindowOpenArgs) -> Result<(), 
     open_dialog_window_impl(&app, args)
 }
 
+fn is_pooled_secondary_window(label: &str) -> bool {
+    matches!(
+        label,
+        "screen-capture"
+            | "options"
+            | "about"
+            | "dictionary"
+            | "history"
+            | "keyboard"
+            | "languages"
+            | "ocr-workspace"
+            | "popup"
+            | "popup-icons"
+            | "tray-flyout"
+    )
+}
+
+fn hide_pooled_window(app: &AppHandle, label: &str) {
+    if label == "options" {
+        set_hook_hotkey_recording(false);
+    }
+    if label == "screen-capture" {
+        if let Some(st) = app.try_state::<AppState>() {
+            if let Ok(mut g) = st.captured_screen.lock() {
+                *g = None;
+            }
+        }
+    }
+    if let Some(win) = app.get_webview_window(label) {
+        let _ = win.hide();
+        if label == "screen-capture" {
+            let _ = win.emit("hibi://window-hidden", label);
+        }
+    }
+}
+
 #[tauri::command]
 fn close_window(app: AppHandle, label: String, hide_only: Option<bool>) -> Result<(), String> {
+    let exiting = app
+        .try_state::<AppState>()
+        .map(|s| s.app_exiting.load(Ordering::SeqCst))
+        .unwrap_or(false);
+    if !exiting && (hide_only.unwrap_or(false) || is_pooled_secondary_window(&label)) {
+        hide_pooled_window(&app, &label);
+        return Ok(());
+    }
     if let Some(win) = app.get_webview_window(&label) {
         if hide_only.unwrap_or(false) {
             win.hide().map_err(|e| e.to_string())?;
@@ -3041,8 +3175,7 @@ fn clean_mnemonic(s: &str) -> String {
 
 fn locale_for(app: &AppHandle) -> Option<LoadedLocale> {
     let state = app.try_state::<AppState>()?;
-    let name = state.options.read().ok()?.general.locale_folder_name.clone();
-    load_locale(&state.paths.assets_dir, &name).ok()
+    state.cached_locale.read().ok().map(|g| g.clone())
 }
 
 fn locale_caption(loc: &Option<LoadedLocale>, win_id: i32, fallback: &str) -> String {
@@ -3315,7 +3448,7 @@ pub fn open_dialog_window_impl(app: &AppHandle, args: WindowOpenArgs) -> Result<
     let is_overlay = args.label == "popup"
         || args.label == "popup-icons"
         || args.label == "screen-capture";
-    let defer_visible = is_smart_popup;
+    let defer_visible = is_smart_popup || is_pooled_secondary_window(&args.label);
 
     let mut builder = WebviewWindowBuilder::new(app, &args.label, WebviewUrl::App(url.into()))
         .title(&args.title)
@@ -3350,7 +3483,7 @@ pub fn open_dialog_window_impl(app: &AppHandle, args: WindowOpenArgs) -> Result<
         let app_clone = app.clone();
         let label_clone = args.label.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(160)).await;
             reveal_window_internal(&app_clone, &label_clone);
         });
     } else if do_focus {
@@ -3528,32 +3661,52 @@ fn launch_screen_capture(app: &AppHandle) {
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Some(existing) = app_clone.get_webview_window("screen-capture") {
-            let _ = existing.close();
-            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            if existing.is_visible().unwrap_or(false) {
+                hide_pooled_window(&app_clone, "screen-capture");
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
         }
 
-        let captured = tauri::async_runtime::spawn_blocking(capture_virtual_screen_raw)
+        let captured = tauri::async_runtime::spawn_blocking(capture_virtual_screen_fast)
             .await
             .map_err(|e| e.to_string())
             .and_then(|r| r);
-        let Ok((rgba, png_bytes, vx, vy, vw, vh)) = captured else {
+        let Ok((rgba, preview_bytes, preview_mime, vx, vy, vw, vh)) = captured else {
             return;
         };
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+
+        let seq = app_clone
+            .try_state::<AppState>()
+            .map(|st| st.capture_seq.fetch_add(1, Ordering::SeqCst) + 1)
+            .unwrap_or(1);
+
         let stored = CapturedScreen {
+            seq,
             x: vx,
             y: vy,
             width: vw,
             height: vh,
             rgba,
-            data_url: format!("data:image/png;base64,{b64}"),
+            preview_bytes,
+            preview_mime,
         };
+        let meta = stored.meta();
+
         if let Some(st) = app_clone.try_state::<AppState>() {
             if let Ok(mut g) = st.captured_screen.lock() {
                 *g = Some(stored);
             }
         }
 
+        // Fast path: reuse warm pooled WebView2 window instead of cold-spawning a new process
+        if let Some(existing) = app_clone.get_webview_window("screen-capture") {
+            let _ = existing.set_position(Position::Physical(PhysicalPosition::new(vx, vy)));
+            let _ = existing.set_size(Size::Physical(PhysicalSize::new(vw as u32, vh as u32)));
+            let _ = existing.emit("hibi://screen-capture-ready", &meta);
+            return;
+        }
+
+        let active_theme = active_hibi_theme(&app_clone);
         let scale = app_clone
             .primary_monitor()
             .ok()
@@ -3574,10 +3727,86 @@ fn launch_screen_capture(app: &AppHandle) {
         .skip_taskbar(true)
         .focused(true)
         .visible(false)
+        .initialization_script(&theme_init_script(&active_theme))
         .build()
         {
             let _ = win.set_position(Position::Physical(PhysicalPosition::new(vx, vy)));
             let _ = win.set_size(Size::Physical(PhysicalSize::new(vw as u32, vh as u32)));
+        }
+    });
+}
+
+fn spawn_prewarm_pooled_windows(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        // 1. Pre-warm hidden OCR screen-capture WebView2 on idle (~900ms after startup)
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        let exiting = app
+            .try_state::<AppState>()
+            .map(|s| s.app_exiting.load(Ordering::SeqCst))
+            .unwrap_or(false);
+        if exiting {
+            return;
+        }
+
+        if app.get_webview_window("screen-capture").is_none() {
+            let active_theme = active_hibi_theme(&app);
+            let (vx, vy, vw, vh) = get_virtual_screen_rect();
+            let scale = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .unwrap_or(1.0);
+            let _ = WebviewWindowBuilder::new(
+                &app,
+                "screen-capture",
+                WebviewUrl::App("index.html?window=screen-capture&prewarm=1".into()),
+            )
+            .title("Screen Capture")
+            .inner_size((vw.max(320) as f64) / scale, (vh.max(240) as f64) / scale)
+            .position((vx as f64) / scale, (vy as f64) / scale)
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .initialization_script(&theme_init_script(&active_theme))
+            .build();
+        }
+
+        // 2. Pre-warm hidden Options dialog WebView2 (~450ms later)
+        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        let exiting = app
+            .try_state::<AppState>()
+            .map(|s| s.app_exiting.load(Ordering::SeqCst))
+            .unwrap_or(false);
+        if exiting {
+            return;
+        }
+
+        if app.get_webview_window("options").is_none() {
+            let active_theme = active_hibi_theme(&app);
+            let bg_color = theme_bg_color(&active_theme);
+            let loc = locale_for(&app);
+            let title = locale_caption(&loc, 2, "Options");
+            let _ = WebviewWindowBuilder::new(
+                &app,
+                "options",
+                WebviewUrl::App("index.html?window=options&prewarm=1".into()),
+            )
+            .title(&title)
+            .inner_size(820.0, 580.0)
+            .decorations(false)
+            .resizable(true)
+            .always_on_top(false)
+            .skip_taskbar(false)
+            .focused(false)
+            .visible(false)
+            .background_color(bg_color)
+            .center()
+            .initialization_script(&theme_init_script(&active_theme))
+            .build();
         }
     });
 }
@@ -3638,6 +3867,7 @@ fn exit_app(app: AppHandle) {
 
 fn exit_app_internal(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
+        state.app_exiting.store(true, Ordering::SeqCst);
         let clear = state
             .options
             .read()
@@ -3794,9 +4024,7 @@ fn emit_options_updated(app: &AppHandle) {
 }
 
 fn close_mouse_mode_overlays(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("popup-icons") {
-        let _ = w.close();
-    }
+    hide_pooled_window(app, "popup-icons");
 }
 
 fn mutate_options<F: FnOnce(&mut Options)>(app: &AppHandle, mutate: F) -> Result<(), String> {
@@ -4706,10 +4934,17 @@ pub fn run() {
                 );
             }
 
+            spawn_prewarm_pooled_windows(app.handle().clone());
+
             Ok(())
         })
         .on_window_event(|win, event| {
             let label = win.label();
+            let exiting = win
+                .app_handle()
+                .try_state::<AppState>()
+                .map(|s| s.app_exiting.load(Ordering::SeqCst))
+                .unwrap_or(false);
             if label == "tray-flyout" {
                 match event {
                     WindowEvent::Focused(false) => {
@@ -4717,23 +4952,30 @@ pub fn run() {
                             let _ = win.hide();
                         }
                     }
-                    WindowEvent::CloseRequested { api, .. } => {
+                    WindowEvent::CloseRequested { api, .. } if !exiting => {
                         api.prevent_close();
                         let _ = win.hide();
                     }
                     _ => {}
                 }
-            } else if label == "options" {
-                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
-                    set_hook_hotkey_recording(false);
-                }
-            } else if label == "screen-capture" {
-                if matches!(event, WindowEvent::Destroyed) {
-                    if let Some(st) = win.app_handle().try_state::<AppState>() {
-                        if let Ok(mut g) = st.captured_screen.lock() {
-                            *g = None;
+            } else if is_pooled_secondary_window(label) {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } if !exiting => {
+                        api.prevent_close();
+                        hide_pooled_window(win.app_handle(), label);
+                    }
+                    WindowEvent::Destroyed => {
+                        if label == "options" {
+                            set_hook_hotkey_recording(false);
+                        } else if label == "screen-capture" {
+                            if let Some(st) = win.app_handle().try_state::<AppState>() {
+                                if let Ok(mut g) = st.captured_screen.lock() {
+                                    *g = None;
+                                }
+                            }
                         }
                     }
+                    _ => {}
                 }
             } else if label == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -4747,7 +4989,7 @@ pub fn run() {
                                 .map(|o| o.general.minimize_to_tray_on_close)
                         })
                         .unwrap_or(true);
-                    if hide_on_close {
+                    if hide_on_close && !exiting {
                         api.prevent_close();
                         let _ = win.hide();
                     } else {
@@ -4788,6 +5030,8 @@ pub fn run() {
             autocomplete_text,
             capture_virtual_desktop_screenshot,
             get_captured_screen,
+            get_captured_screen_meta,
+            get_captured_screen_bytes,
             ocr_capture_region,
             screen_capture_translate,
             screen_capture_open_workspace,

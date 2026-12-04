@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Image as ImageIcon, Languages, Save, ScanText, X } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
-import { emit, invoke, saveFilePathDialog, windowControls } from "@/lib/tauri";
+import { emit, invoke, isTauriRuntime, listen, saveFilePathDialog, windowControls } from "@/lib/tauri";
+import {
+  createObjectUrlController,
+  normalizeBinaryImageBytes,
+  normalizeCapturedScreenMeta,
+  type CapturedScreenMeta,
+  type ObjectUrlController,
+} from "@/lib/runtime/windowPerformance";
 import { useI18n } from "@/lib/i18n/useI18n";
 import type { VirtualScreenCapture } from "@/types/hibi";
 
@@ -45,6 +52,17 @@ export function ScreenCaptureWindow() {
   const dragStartRef = useRef({ x: 0, y: 0 });
   const origSelRef = useRef<SelRect | null>(null);
   const shownRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const objectUrlCtrlRef = useRef<ObjectUrlController | null>(null);
+  if (!objectUrlCtrlRef.current) {
+    objectUrlCtrlRef.current = createObjectUrlController();
+  }
+
+  useEffect(() => {
+    if (typeof options?.Ocr?.OcrLanguage === "number") {
+      setOcrLangId(options.Ocr.OcrLanguage);
+    }
+  }, [options?.Ocr?.OcrLanguage]);
 
   const ocrEntries = useMemo(() => {
     const map = boot?.ocr_languages ?? { "17": "eng" };
@@ -60,23 +78,110 @@ export function ScreenCaptureWindow() {
   const reveal = useCallback(() => {
     if (shownRef.current) return;
     shownRef.current = true;
+    void invoke("reveal_window", { label: "screen-capture" }).catch(() => {});
     void windowControls.showSelf();
   }, []);
 
-  useEffect(() => {
-    const t = window.setTimeout(reveal, 250);
-    invoke<VirtualScreenCapture>("get_captured_screen")
-      .then((fetched) => {
+  const resetForStandby = useCallback(() => {
+    shownRef.current = false;
+    setSel(null);
+    setDragMode("none");
+    setBusy(false);
+    objectUrlCtrlRef.current?.clear();
+    setCap((prev) => (prev.data_url ? { ...prev, data_url: "" } : prev));
+  }, []);
+
+  // Zero-base64 binary frame loader with seamless legacy fallback
+  const loadCapturedFrame = useCallback(
+    async (pushedMeta?: CapturedScreenMeta | null) => {
+      const mySeq = ++loadSeqRef.current;
+      shownRef.current = false;
+      setSel(null);
+      setDragMode("none");
+      setBusy(false);
+
+      const safetyTimer = window.setTimeout(() => {
+        if (loadSeqRef.current === mySeq) reveal();
+      }, 160);
+
+      try {
+        let meta = pushedMeta ?? null;
+        if (!meta && isTauriRuntime()) {
+          const rawMeta = await invoke<unknown>("get_captured_screen_meta").catch(() => null);
+          meta = normalizeCapturedScreenMeta(rawMeta);
+        }
+
+        if (meta && isTauriRuntime()) {
+          const rawBytes = await invoke<unknown>("get_captured_screen_bytes").catch(() => null);
+          const bytes = normalizeBinaryImageBytes(rawBytes);
+          if (bytes && loadSeqRef.current === mySeq && objectUrlCtrlRef.current) {
+            const blobUrl = objectUrlCtrlRef.current.replaceFromBytes(bytes, meta.mime);
+            setCap({
+              data_url: blobUrl,
+              x: meta.x,
+              y: meta.y,
+              width: meta.width,
+              height: meta.height,
+            });
+            window.clearTimeout(safetyTimer);
+            return;
+          }
+        }
+
+        const fetched = await invoke<VirtualScreenCapture | null>("get_captured_screen").catch(
+          () => null
+        );
+        if (loadSeqRef.current !== mySeq) return;
         if (fetched) {
+          objectUrlCtrlRef.current?.clear();
           setCap(fetched);
           if (!fetched.data_url) reveal();
         } else {
           reveal();
         }
-      })
-      .catch(() => reveal());
-    return () => window.clearTimeout(t);
-  }, [reveal]);
+      } catch {
+        if (loadSeqRef.current === mySeq) reveal();
+      } finally {
+        window.clearTimeout(safetyTimer);
+      }
+    },
+    [reveal]
+  );
+
+  // Initial mount: if pre-warmed silently in the background (?prewarm=1), remain hidden in standby
+  // until Rust emits `hibi://screen-capture-ready`. Otherwise fetch immediately.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const isPrewarm = params.get("prewarm") === "1";
+    if (!isPrewarm) {
+      void loadCapturedFrame(null);
+    }
+
+    let unsubReady: (() => void) | null = null;
+    let unsubHidden: (() => void) | null = null;
+
+    void listen<unknown>("hibi://screen-capture-ready", (payload) => {
+      const meta = normalizeCapturedScreenMeta(payload);
+      void loadCapturedFrame(meta);
+    }).then((fn) => {
+      unsubReady = fn;
+    });
+
+    void listen<string>("hibi://window-hidden", (hiddenLabel) => {
+      if (!hiddenLabel || hiddenLabel === "screen-capture") {
+        resetForStandby();
+      }
+    }).then((fn) => {
+      unsubHidden = fn;
+    });
+
+    const urlCtrl = objectUrlCtrlRef.current;
+    return () => {
+      unsubReady?.();
+      unsubHidden?.();
+      urlCtrl?.clear();
+    };
+  }, [loadCapturedFrame, resetForStandby]);
 
   const toPhysical = useCallback(
     (r: SelRect) => {
@@ -169,7 +274,7 @@ export function ScreenCaptureWindow() {
     const pr = toPhysical(sel);
     await invoke("screen_capture_save_image", { ...pr, path }).catch(() => {});
     await windowControls.closeSelf("screen-capture", false);
-  }, [busy, options?.Ocr?.SaveImagePath, sel, toPhysical]);
+  }, [busy, options?.Ocr?.SaveImagePath, sel, t, toPhysical]);
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -327,12 +432,16 @@ export function ScreenCaptureWindow() {
         busy ? "cursor-wait" : "cursor-crosshair"
       }`}
     >
-      <img
-        src={cap.data_url}
-        alt=""
-        onLoad={reveal}
-        className="qt-sc-img pointer-events-none fixed inset-0 h-full w-full select-none object-cover"
-      />
+      {cap.data_url ? (
+        <img
+          src={cap.data_url}
+          alt=""
+          decoding="sync"
+          onLoad={reveal}
+          onError={reveal}
+          className="qt-sc-img pointer-events-none fixed inset-0 h-full w-full select-none object-cover"
+        />
+      ) : null}
 
       {/* Top/Left/Right/Bottom masks creating bright selection window */}
       {!hasSel ? (

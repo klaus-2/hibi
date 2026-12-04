@@ -22,9 +22,27 @@ import {
   type SingleInstanceEventPayload,
 } from "@/lib/singleInstance/singleInstanceEngine";
 import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleInstanceCoordinator";
+import {
+  getWindowHydrationProfile,
+  readCachedBootstrapPayload,
+  writeCachedBootstrapPayload,
+} from "@/lib/runtime/windowPerformance";
 import { applyHibiThemeToDocument, readInitialHibiTheme } from "@/theme/hibiTheme";
 import { useHibiStore } from "@/store/useHibiStore";
 import { useI18n } from "@/lib/i18n/useI18n";
+
+function scheduleIdleWork(task: () => void, timeoutMs = 1200): () => void {
+  const win = window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  if (typeof win.requestIdleCallback === "function") {
+    const id = win.requestIdleCallback(task, { timeout: timeoutMs });
+    return () => win.cancelIdleCallback?.(id);
+  }
+  const timer = window.setTimeout(task, Math.min(timeoutMs, 180));
+  return () => window.clearTimeout(timer);
+}
 
 function HibiToastHost() {
   const { t } = useI18n();
@@ -45,9 +63,7 @@ function HibiToastHost() {
       {toastMsg ? (
         <div className="pointer-events-auto flex w-full items-center gap-3 rounded-2xl border border-[var(--hibi-border-strong)] bg-[var(--hibi-elevated)] px-3.5 py-2.5 text-[var(--hibi-text)] shadow-lg">
           {toastVariant === "success" ? (
-            <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-400/45"
-            >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-400/45">
               <Check className="h-3.5 w-3.5 stroke-[2.6]" />
             </span>
           ) : toastVariant === "error" ? (
@@ -92,11 +108,24 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    const isMainWindow = getWindowLabel() === "main";
+    const windowLabel = getWindowLabel();
+    const profile = getWindowHydrationProfile(windowLabel);
+    const isMainWindow = profile.tier === "full";
+    const cancelIdleHandles: (() => void)[] = [];
+
     applyHibiThemeToDocument(useHibiStore.getState().hibiTheme ?? readInitialHibiTheme());
 
+    // Instant Frame-0 hydration from warm localStorage snapshot so secondary windows
+    // (options, about, popup, screen-capture, etc.) render populated UI immediately before IPC resolves.
+    if (profile.hydrateFromCacheFirst && !useHibiStore.getState().initialized) {
+      const cached = readCachedBootstrapPayload();
+      if (cached) {
+        useHibiStore.getState().hydrateBootstrap(cached);
+      }
+    }
+
     let unregisterWebUi: (() => void) | null = null;
-    if (!isTauriRuntime()) {
+    if (!isTauriRuntime() && isMainWindow) {
       unregisterWebUi = registerWebRuntimeUiHandlers({
         openOcrWorkspace: () => {
           if (!alive) return;
@@ -109,7 +138,7 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
       });
     }
 
-    if (isMainWindow && !isTauriRuntime()) {
+    if (profile.runSingleInstance && !isTauriRuntime()) {
       browserSingleInstanceCoordinator.start({
         onActivation: (payload) => {
           if (!alive) return;
@@ -128,27 +157,45 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (!alive) return;
         useHibiStore.getState().hydrateBootstrap(data);
-        void useHibiStore
-          .getState()
-          .refreshUpdateStatus()
-          .then(() => {
-            if (!alive || !isMainWindow) return;
-            const installErr = useHibiStore.getState().updateStatus.last_install_error;
-            if (installErr) {
-              useHibiStore.getState().showToast(
-                translateNow(
-                  "ui_updates.install_error_banner_title",
-                  undefined,
-                  "A última instalação da atualização falhou"
-                ),
-                localizeInstallErrorRecord(installErr),
-                "error"
-              );
-            }
-          });
-        void useHibiStore.getState().fetchSystemHealth({ silent: true });
+        writeCachedBootstrapPayload(data);
 
-        if (isMainWindow) {
+        const runSecondaryChecks = () => {
+          if (!alive) return;
+          if (profile.runUpdateStatusCheck) {
+            void useHibiStore
+              .getState()
+              .refreshUpdateStatus()
+              .then(() => {
+                if (!alive || !isMainWindow) return;
+                const installErr = useHibiStore.getState().updateStatus.last_install_error;
+                if (installErr) {
+                  useHibiStore.getState().showToast(
+                    translateNow(
+                      "ui_updates.install_error_banner_title",
+                      undefined,
+                      "A última instalação da atualização falhou"
+                    ),
+                    localizeInstallErrorRecord(installErr),
+                    "error"
+                  );
+                }
+              });
+          }
+
+          if (profile.runHealthCheck) {
+            void useHibiStore.getState().fetchSystemHealth({ silent: true });
+          }
+        };
+
+        if (profile.runUpdateStatusCheck || profile.runHealthCheck) {
+          if (profile.deferBackgroundChecks) {
+            cancelIdleHandles.push(scheduleIdleWork(runSecondaryChecks, 900));
+          } else {
+            runSecondaryChecks();
+          }
+        }
+
+        if (profile.runSingleInstance) {
           void invoke<SingleInstanceEventPayload[]>("consume_pending_single_instance")
             .then((pending) => {
               if (!alive) return;
@@ -182,6 +229,7 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
     void listen<BootstrapPayload>("hibi://options-updated", (p) => {
       if (!p) return;
       useHibiStore.getState().applyOptionsUpdate(p);
+      writeCachedBootstrapPayload(p);
     }).then((fn) => unsubs.push(fn));
 
     void listen<HibiThemeConfig>("hibi://theme-updated", (t) => {
@@ -189,20 +237,24 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
       useHibiStore.getState().setHibiThemeFromRemote(t);
     }).then((fn) => unsubs.push(fn));
 
-    void listen<AppUpdateStatus>("hibi://update-status", (st) => {
-      if (!st) return;
-      useHibiStore.getState().setUpdateStatusFromRemote(st);
-    }).then((fn) => unsubs.push(fn));
+    if (profile.runUpdateStatusCheck) {
+      void listen<AppUpdateStatus>("hibi://update-status", (st) => {
+        if (!st) return;
+        useHibiStore.getState().setUpdateStatusFromRemote(st);
+      }).then((fn) => unsubs.push(fn));
+    }
 
-    void listen<boolean>("hibi://mouse-mode-changed", (on) => {
-      useHibiStore.getState().setMouseModeOn(Boolean(on));
-    }).then((fn) => unsubs.push(fn));
+    if (profile.listenNavigationEvents) {
+      void listen<boolean>("hibi://mouse-mode-changed", (on) => {
+        useHibiStore.getState().setMouseModeOn(Boolean(on));
+      }).then((fn) => unsubs.push(fn));
 
-    void listen<{ tab?: HibiNavTab }>("hibi://navigate", (payload) => {
-      if (payload?.tab) useHibiStore.getState().setActiveTab(payload.tab);
-    }).then((fn) => unsubs.push(fn));
+      void listen<{ tab?: HibiNavTab }>("hibi://navigate", (payload) => {
+        if (payload?.tab) useHibiStore.getState().setActiveTab(payload.tab);
+      }).then((fn) => unsubs.push(fn));
+    }
 
-    if (isMainWindow) {
+    if (profile.runSingleInstance) {
       void listen<SingleInstanceEventPayload>(SINGLE_INSTANCE_EVENT_NAME, (payload) => {
         if (!payload) return;
         useHibiStore.getState().applySingleInstanceEvent(payload);
@@ -225,12 +277,14 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
       }
     }).then((fn) => unsubs.push(fn));
 
-    void listen<unknown>("hibi://native-voice-ended", () => {
-      if (useHibiStore.getState().activeSpeakingVoiceId !== null) {
-        useHibiStore.setState({ activeSpeakingVoiceId: null });
-      }
-      window.dispatchEvent(new CustomEvent("hibi:tts-ended"));
-    }).then((fn) => unsubs.push(fn));
+    if (profile.tier !== "minimal") {
+      void listen<unknown>("hibi://native-voice-ended", () => {
+        if (useHibiStore.getState().activeSpeakingVoiceId !== null) {
+          useHibiStore.setState({ activeSpeakingVoiceId: null });
+        }
+        window.dispatchEvent(new CustomEvent("hibi:tts-ended"));
+      }).then((fn) => unsubs.push(fn));
+    }
 
     const onStorage = (ev: StorageEvent) => {
       if (
@@ -245,10 +299,11 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
 
     return () => {
       alive = false;
+      for (const cancel of cancelIdleHandles) cancel();
       window.removeEventListener("storage", onStorage);
       unregisterWebUi?.();
       for (const fn of unsubs) fn();
-      if (isMainWindow && !isTauriRuntime()) {
+      if (profile.runSingleInstance && !isTauriRuntime()) {
         browserSingleInstanceCoordinator.stop();
       }
     };

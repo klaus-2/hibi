@@ -1,4 +1,5 @@
 use crate::config::{ExceptionsOptions, HotKeysOptions};
+use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageBuffer, ImageEncoder, ImageFormat, Rgba};
 use serde::{Deserialize, Serialize};
@@ -959,6 +960,27 @@ pub fn encode_rgba_to_fast_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, S
     Ok(png_bytes)
 }
 
+pub fn encode_rgba_to_fast_jpeg(
+    rgba: &[u8],
+    w: u32,
+    h: u32,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
+    let pixel_count = (w as usize).saturating_mul(h as usize);
+    let mut rgb = Vec::with_capacity(pixel_count.saturating_mul(3));
+    for px in rgba.chunks_exact(4) {
+        rgb.push(px[0]);
+        rgb.push(px[1]);
+        rgb.push(px[2]);
+    }
+    let mut out = Vec::with_capacity(pixel_count / 4);
+    let encoder = JpegEncoder::new_with_quality(&mut out, quality);
+    encoder
+        .write_image(&rgb, w, h, image::ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 pub fn encode_rgba_for_extension(
     rgba: &[u8],
     w: u32,
@@ -1049,6 +1071,20 @@ pub fn capture_virtual_screen_raw() -> Result<(Vec<u8>, Vec<u8>, i32, i32, i32, 
     let rgba_img = dyn_img.to_rgba8();
     let (w, h) = rgba_img.dimensions();
     Ok((rgba_img.into_raw(), png_bytes, 0, 0, w as i32, h as i32))
+}
+
+#[cfg(target_os = "windows")]
+pub fn capture_virtual_screen_fast() -> Result<(Vec<u8>, Vec<u8>, String, i32, i32, i32, i32), String> {
+    let (x, y, w, h) = get_virtual_screen_rect();
+    let rgba = capture_screen_region_rgba(x, y, w, h)?;
+    let preview = encode_rgba_to_fast_jpeg(&rgba, w as u32, h as u32, 88)?;
+    Ok((rgba, preview, "image/jpeg".to_string(), x, y, w, h))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn capture_virtual_screen_fast() -> Result<(Vec<u8>, Vec<u8>, String, i32, i32, i32, i32), String> {
+    let (rgba, png_bytes, x, y, w, h) = capture_virtual_screen_raw()?;
+    Ok((rgba, png_bytes, "image/png".to_string(), x, y, w, h))
 }
 
 pub fn capture_virtual_screen_png() -> Result<(Vec<u8>, i32, i32, i32, i32), String> {

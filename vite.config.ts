@@ -44,5 +44,41 @@ export default defineConfig({
     minify: !tauriDebug,
     sourcemap: tauriDebug,
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) {
+            return "vendor-react";
+          }
+          if (id.includes("/zustand/")) return "vendor-zustand";
+          if (id.includes("/remotion/") || id.includes("/@remotion/")) {
+            return "vendor-remotion";
+          }
+          if (
+            id.includes("/pdfjs-dist/") ||
+            id.includes("/pdf-lib/") ||
+            id.includes("/@pdf-lib/") ||
+            id.includes("/jszip/")
+          ) {
+            return "vendor-pdf";
+          }
+          if (id.includes("/tesseract.js/")) return "vendor-ocr";
+          if (id.includes("/motion/") || id.includes("/framer-motion/")) {
+            return "vendor-motion";
+          }
+          if (
+            id.includes("/radix-ui/") ||
+            id.includes("/@radix-ui/") ||
+            id.includes("/@base-ui/") ||
+            id.includes("/@ark-ui/")
+          ) {
+            return "vendor-ui";
+          }
+          if (id.includes("/lucide-react/")) return "vendor-icons";
+          return undefined;
+        },
+      },
+    },
   },
 });

@@ -23,7 +23,7 @@ import {
   selectOrderedTranslators,
   useHibiStore,
 } from "@/store/useHibiStore";
-import { emit, invoke, isTauriRuntime, windowControls } from "@/lib/tauri";
+import { emit, invoke, isTauriRuntime, listen, windowControls } from "@/lib/tauri";
 import {
   buildOcrProviderOptions,
   computeAverageConfidence,
@@ -373,50 +373,65 @@ export function OcrWorkspace({ mode, initialSession, onClose }: OcrWorkspaceProp
     }
 
     if (mode === "window" && isTauriRuntime()) {
-      void invoke<OcrWorkspaceSession | null>("get_ocr_workspace_payload")
-        .then((payload) => {
-          if (payload && payload.imageDataUrl) {
-            setSession(payload);
-            const pid = payload.providerId || resolveInitialOcrProviderId(options);
-            const lid = payload.ocrLangId || options?.Ocr?.OcrLanguage || 17;
-            setProviderId(pid);
-            setOcrLangId(lid);
-            if (payload.initialResult) {
-              hydrateStructuredResult(payload.initialResult, {
-                ocrLangId: lid,
-                providerId: pid,
-                sourceKind: payload.sourceKind === "capture" ? "screen" : payload.sourceKind,
-              });
-            } else {
-              void executeOcr(payload, pid, lid);
+      const pullNativePayload = (fallbackToFixture: boolean) => {
+        void invoke<OcrWorkspaceSession | null>("get_ocr_workspace_payload")
+          .then((payload) => {
+            if (payload && payload.imageDataUrl) {
+              setSession(payload);
+              const pid = payload.providerId || resolveInitialOcrProviderId(options);
+              const lid = payload.ocrLangId || options?.Ocr?.OcrLanguage || 17;
+              setProviderId(pid);
+              setOcrLangId(lid);
+              setTranslatedText("");
+              setTranslateError(null);
+              if (payload.initialResult) {
+                hydrateStructuredResult(payload.initialResult, {
+                  ocrLangId: lid,
+                  providerId: pid,
+                  sourceKind: payload.sourceKind === "capture" ? "screen" : payload.sourceKind,
+                });
+              } else {
+                void executeOcr(payload, pid, lid);
+              }
+            } else if (fallbackToFixture) {
+              const pid = resolveInitialOcrProviderId(options);
+              const fixture = createOcrUiFixtureSession("en-release", pid);
+              setSession(fixture);
+              setOcrLangId(fixture.ocrLangId);
+              if (fixture.initialResult) {
+                hydrateStructuredResult(fixture.initialResult, {
+                  ocrLangId: fixture.ocrLangId,
+                  providerId: pid,
+                  sourceKind: "sample",
+                });
+              }
             }
-          } else {
-            const pid = resolveInitialOcrProviderId(options);
-            const fixture = createOcrUiFixtureSession("en-release", pid);
+          })
+          .catch(() => {
+            if (!fallbackToFixture) return;
+            const fixture = createOcrUiFixtureSession("en-release", "native");
             setSession(fixture);
             setOcrLangId(fixture.ocrLangId);
             if (fixture.initialResult) {
               hydrateStructuredResult(fixture.initialResult, {
                 ocrLangId: fixture.ocrLangId,
-                providerId: pid,
+                providerId: "native",
                 sourceKind: "sample",
               });
             }
-          }
-        })
-        .catch(() => {
-          const fixture = createOcrUiFixtureSession("en-release", "native");
-          setSession(fixture);
-          setOcrLangId(fixture.ocrLangId);
-          if (fixture.initialResult) {
-            hydrateStructuredResult(fixture.initialResult, {
-              ocrLangId: fixture.ocrLangId,
-              providerId: "native",
-              sourceKind: "sample",
-            });
-          }
-        });
-      return;
+          });
+      };
+
+      pullNativePayload(true);
+      let unsubQuery: (() => void) | null = null;
+      void listen<string>("hibi://window-query", () => {
+        pullNativePayload(false);
+      }).then((fn) => {
+        unsubQuery = fn;
+      });
+      return () => {
+        unsubQuery?.();
+      };
     }
 
     // Default immediate ready state when opened directly without a file

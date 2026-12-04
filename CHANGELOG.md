@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
+### Fixed
+- The auto-updater now downloads the installer that matches how Hibi was installed. A per-machine installation (MSI, `C:\Program Files`) is updated with the MSI, and a current-user installation (NSIS) keeps using the NSIS installer. The NSIS installer always removes a previous MSI installation, so updating a per-machine install with it left the machine without a usable app.
+- A failed installer run is no longer swallowed. The installer's exit code is recorded and shown in the update panel the next time Hibi starts.
+
 ## [1.0.1] - 2026-12-04
 
 ### Fixed
@@ -25,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS-backed secret storage (Windows DPAPI, macOS Keychain, Linux Secret Service) and owner-only config file permissions.
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
-[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/klaus-2/hibi/releases/tag/v1.0.2
 [1.0.1]: https://github.com/klaus-2/hibi/releases/tag/v1.0.1
 [1.0.0]: https://github.com/klaus-2/hibi/releases/tag/v1.0.0

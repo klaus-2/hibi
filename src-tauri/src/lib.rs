@@ -74,8 +74,8 @@ use crate::token_fetcher::TokenManager;
 use crate::updater::{
     check_github_updates, download_update_installer, fetch_github_releases,
     launch_installer_and_relaunch, normalize_github_repo, sanitize_interval_minutes,
-    spawn_background_updater, AppUpdateStatus, GitHubReleaseEntry, UpdateCheckResult,
-    UpdaterRuntime, APP_VERSION,
+    spawn_background_updater, take_pending_install_error, AppUpdateStatus, GitHubReleaseEntry,
+    UpdateCheckResult, UpdaterRuntime, APP_VERSION, ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX,
 };
 use crate::win32_hooks::{
     bring_window_to_foreground, capture_screen_region_rgba, capture_selected_text,
@@ -484,8 +484,6 @@ fn resolve_language_id_by_code(languages: &[LanguageInfo], raw_code: &str) -> Op
         .map(|l| l.id)
 }
 
-/// Detects the source language via Microsoft Edge Cognitive API (falling back to legacy Bing #5)
-/// whenever Google Translate Free is bypassed or blocked.
 async fn try_bing_detect_language(
     st: &AppState,
     options: &Options,
@@ -562,7 +560,6 @@ async fn detect_language_with(
     let Some(meta) = meta else { return 0 };
     let ui_code = current_ui_lang_code(options, &st.languages);
 
-    // Proactive Google Free -> Bing bypass for language detection
     if meta.id == 1
         && st
             .health
@@ -600,7 +597,6 @@ async fn detect_language_with(
         return primary;
     }
 
-    // Reactive failover for Google Free detection failures
     if meta.id == 1 {
         if let Some(detected) = try_bing_detect_language(st, options, text, &ui_code).await {
             return detected;
@@ -609,9 +605,6 @@ async fn detect_language_with(
     primary
 }
 
-/// Translates `text` honoring Hibi's auto-detection rules: services without an auto-detect
-/// source language get a detected one, and when the detected source equals the target the
-/// "First/Second language" pair swaps the target automatically.
 async fn smart_translate(
     st: &AppState,
     service_id: i32,
@@ -694,10 +687,8 @@ async fn smart_translate(
         }
     }
 
-    // Track whether this translation was transparently served by Bing (#5) due to Google Free bypass
     let mut bypassed_to_bing_reason: Option<String> = None;
 
-    // Proactive Google Free -> Bing bypass: consult SystemHealthManager::should_bypass_google_free
     if service_id == 1 {
         let g_decision = st
             .health
@@ -814,7 +805,6 @@ async fn smart_translate(
             Ok(res) if !res.translation.trim().is_empty() => res,
             primary_outcome => {
                 if service_id == 1 {
-                    // Reactive failover: Google failed/CAPTCHA-blocked on this call -> immediately fall back to Bing Edge / Bing (#5)
                     let reason = match &primary_outcome {
                         Err(e) => e.to_string(),
                         Ok(_) => "resposta vazia do Google Free".to_string(),
@@ -1164,9 +1154,6 @@ async fn try_bing_edge_translate(
     })
 }
 
-/// Executes a transparent fallback translation via Microsoft Edge Cognitive API (primary)
-/// and legacy Microsoft/Bing Translator script (secondary, service ID 5) whenever Google
-/// Translate Free is bypassed (manual cooldown, CAPTCHA, or HTTP 429/503).
 #[allow(clippy::too_many_arguments)]
 async fn try_bing_bypass_translate(
     st: &AppState,
@@ -1185,7 +1172,6 @@ async fn try_bing_bypass_translate(
     };
     let google_link = format!("https://translate.google.{domain}/");
 
-    // Primary bypass path: native Bing Edge JWT API v3 (fast, JSON-native, auto re-auth on 401/403)
     if let Some(edge_out) = try_bing_edge_translate(
         st,
         options,
@@ -1201,7 +1187,6 @@ async fn try_bing_bypass_translate(
         return Some(edge_out);
     }
 
-    // Secondary fallback: legacy Microsoft Translator/Service.js (service ID 5)
     let bing_meta = st.service_metas.iter().find(|m| m.id == 5)?.clone();
     let bing_desc = st
         .services
@@ -1321,7 +1306,6 @@ async fn detect_language(
     let options = state.options.read().map_err(|e| e.to_string())?.clone();
     let ui_code = current_ui_lang_code(&options, &state.languages);
 
-    // Proactive Google Free -> Bing bypass for explicit language detection command
     if service_id == 1
         && state
             .health
@@ -1467,7 +1451,6 @@ async fn listen_tts(
     .await
 }
 
-/// Stops playback when audio is already playing, otherwise synthesizes and plays `text`.
 async fn toggle_speak(
     st: &AppState,
     service_id: i32,
@@ -1539,7 +1522,6 @@ async fn toggle_speak_with_native(
         })
     };
 
-    // Prefer native Rust OS SAPI/OneCore playback whenever a native voice preference is provided
     let base_rate = rate.unwrap_or(1.0);
     let effective_rate = if slower {
         (base_rate * 0.78).max(0.5)
@@ -1613,7 +1595,6 @@ async fn toggle_speak_with_native(
         }
     }
 
-    // Offline / native fallback via Rust SAPI 5 / OneCore / AVSpeech / eSpeak-NG
     let native_res = st
         .native_voices
         .speak(
@@ -1825,7 +1806,6 @@ async fn spellcheck_add_word(lang_code: String, word: String) -> Result<bool, St
     Ok(true)
 }
 
-/// Result of a summarization / rewriting request.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformOutputDto {
@@ -1834,9 +1814,6 @@ pub struct TransformOutputDto {
     pub is_ai: bool,
 }
 
-/// Summarizes or rewrites text through an AI service.
-/// The offline ("local") engine lives in the frontend (`src/lib/textTransform.ts`)
-/// and never reaches this command.
 #[tauri::command]
 async fn transform_text(
     state: State<'_, AppState>,
@@ -2771,7 +2748,15 @@ async fn check_updates(
 
 #[tauri::command]
 fn get_update_status(state: State<'_, AppState>) -> AppUpdateStatus {
-    state.updater.snapshot()
+    let mut status = state.updater.snapshot();
+    if status.error.is_none() {
+        if let Some(detail) = take_pending_install_error() {
+            status.error = Some(format!(
+                "{ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX} {detail}"
+            ));
+        }
+    }
+    status
 }
 
 #[tauri::command]
@@ -2862,7 +2847,6 @@ fn install_update(
         silent.unwrap_or(false),
     )?;
 
-    // Exit cleanly so the installer can replace files without file locks, then relaunch Hibi
     let app_clone = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(250));
@@ -3027,10 +3011,6 @@ fn save_window_placement(
     state.paths.save_options(&g).map_err(|e| e.to_string())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Locale helpers
-// ---------------------------------------------------------------------------------------------
-
 fn clean_mnemonic(s: &str) -> String {
     s.replace("&&", "\u{0}").replace('&', "").replace('\u{0}', "&")
 }
@@ -3065,10 +3045,6 @@ fn menu_label(loc: &Option<LoadedLocale>, menu_id: i32, item_id: i32, fallback: 
         .unwrap_or_else(|| fallback.to_string())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Windows
-// ---------------------------------------------------------------------------------------------
-
 fn clamp_to_virtual_screen(x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
     let (vx, vy, vw, vh) = get_virtual_screen_rect();
     let (vx, vy, vw, vh) = (vx as f64, vy as f64, vw as f64, vh as f64);
@@ -3088,8 +3064,6 @@ fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
-/// Computes the exact native WebView2 background Color matching `resolveThemeCanvasHex`
-/// so newly opened windows never flash white or default dark before CSS/React mount.
 fn theme_bg_color(theme: &HibiThemeConfig) -> Color {
     let clean = theme.clone().sanitized();
     if let Some((r, g, b)) = parse_hex_rgb(&clean.custom_bg_hex) {
@@ -3103,8 +3077,6 @@ fn theme_bg_color(theme: &HibiThemeConfig) -> Color {
     }
 }
 
-/// Generates an initialization script that synchronously injects the active HibiThemeConfig
-/// into `window.__HIBI_INITIAL_THEME__` before any page script or CSS runs.
 fn theme_init_script(theme: &HibiThemeConfig) -> String {
     let clean = theme.clone().sanitized();
     let json = serde_json::to_string(&clean).unwrap_or_else(|_| "null".to_string());
@@ -3138,9 +3110,6 @@ fn monitor_scale_at(app: &AppHandle, px: i32, py: i32) -> f64 {
         .unwrap_or(1.0)
 }
 
-/// Taskbar-aware, multi-monitor-aware smart popup placement in physical pixels.
-/// Returns `(x, y, eff_width, eff_height)` strictly inside the active monitor's work area.
-/// Mirrors `computeSmartPopupPosition` in `src/lib/popupPlacement.ts` 1:1.
 fn compute_smart_popup_position(
     anchor_x: f64,
     anchor_y: f64,
@@ -3177,7 +3146,6 @@ fn compute_smart_popup_position(
     let min_y = work_y + edge_margin;
     let max_y = (work_bottom - edge_margin - eff_h).max(min_y);
 
-    // Vertical placement: smart below <-> above flip
     let below_y = anchor_y + gap_below;
     let above_y = anchor_y - gap_above - eff_h;
     let space_below = (work_bottom - edge_margin) - below_y;
@@ -3204,7 +3172,6 @@ fn compute_smart_popup_position(
     };
     let clamped_y = raw_y.round().clamp(min_y, max_y);
 
-    // Horizontal placement: start-align near selection, flip to end-align near right edge
     let start_x = anchor_x - horizontal_lead;
     let end_x = anchor_x + horizontal_lead - eff_w;
     let raw_x = if start_x >= min_x && start_x <= max_x {
@@ -3219,8 +3186,6 @@ fn compute_smart_popup_position(
     (clamped_x, clamped_y, eff_w.round(), eff_h.round())
 }
 
-/// Creates (or re-uses) a secondary window. Must never run on the UI thread: WebView2 controller
-/// creation deadlocks there, so callers are async commands or `spawn_open_dialog_window`.
 pub fn open_dialog_window_impl(app: &AppHandle, args: WindowOpenArgs) -> Result<(), String> {
     let mut popup_auto_focus = false;
     if let Some(state) = app.try_state::<AppState>() {
@@ -3358,7 +3323,6 @@ pub fn open_dialog_window_impl(app: &AppHandle, args: WindowOpenArgs) -> Result<
     }
 
     if defer_visible {
-        // Safety fallback: reveal window after 220ms if React hasn't already called `reveal_window`.
         let app_clone = app.clone();
         let label_clone = args.label.clone();
         tauri::async_runtime::spawn(async move {
@@ -3797,14 +3761,6 @@ async fn fetch_ai_models(
         .map_err(|e| e.to_string())
 }
 
-// ---------------------------------------------------------------------------------------------
-// Native popup menus
-// ---------------------------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------------------------
-// Options mutations driven from Rust (tray, hotkeys)
-// ---------------------------------------------------------------------------------------------
-
 fn emit_options_updated(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(payload) = get_bootstrap_state(state) {
@@ -3938,10 +3894,6 @@ fn apply_autostart(enabled: bool) {
         let _ = fs::write(&desktop, content);
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Tray
-// ---------------------------------------------------------------------------------------------
 
 fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let state = app.state::<AppState>();
@@ -4112,7 +4064,6 @@ fn flyout_grace_elapsed() -> bool {
         .unwrap_or(true)
 }
 
-/// Computes the physical top-left position of the flyout anchored above the taskbar.
 fn flyout_position(click_x: Option<f64>, scale: f64, logical_height: f64) -> (i32, i32) {
     let (wx, wy, ww, wh) = get_work_area_rect();
     let pw = (FLYOUT_WIDTH * scale).round() as i32;
@@ -4189,8 +4140,6 @@ fn toggle_tray_flyout_impl(
     Ok(())
 }
 
-/// Shows or hides the tray flyout. Always runs on an async task (WebView2 creation must never
-/// happen synchronously inside the tray callback).
 fn toggle_tray_flyout_internal(app: &AppHandle, click_x: Option<f64>, _click_y: Option<f64>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -4373,10 +4322,6 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
         _ => {}
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Global hotkeys and mouse mode (executed natively, no round trip through the main webview)
-// ---------------------------------------------------------------------------------------------
 
 async fn capture_selection_async(app: &AppHandle) -> String {
     let copy_action = app
@@ -4637,8 +4582,6 @@ pub fn run() {
     let single_instance_rt = Arc::new(SingleInstanceRuntime::new());
     let mut builder = tauri::Builder::default();
 
-    // Tauri 2 requirement: register `tauri-plugin-single-instance` FIRST so duplicate launches
-    // forward CLI args/cwd to the primary instance and exit immediately before heavy AppState setup.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let si_cb_rt = single_instance_rt.clone();
@@ -4936,9 +4879,6 @@ mod tests {
         let st = AppState::initialize(paths).expect("AppState init");
         let opts = st.options.read().unwrap().clone();
 
-        // Google's anti-bot routinely blocks datacenter/host IPs for the free
-        // endpoint (HTTP 302 -> google.com/sorry/index). Probe the mirrors first
-        // and skip instead of failing when every mirror is blocked.
         let preferred_domain = if opts.advanced.preferred_domain.trim().is_empty() {
             "com".to_string()
         } else {
@@ -4964,7 +4904,6 @@ mod tests {
             }
         }
 
-        // Live test Google Translate (ID 1): English (17) -> Portuguese (44)
         let g_meta = st.service_metas.iter().find(|m| m.id == 1).unwrap();
         let g_desc = st
             .services
@@ -4988,9 +4927,6 @@ mod tests {
         {
             Ok(tr) => tr,
             Err(err) => {
-                // The public endpoint can rate-limit (HTTP 429) this host even when
-                // the mirror probe succeeded — the probe uses a different URL shape
-                // than the real request. Treat that as an environment condition.
                 let reason = err.to_string();
                 if reason.contains("429") || reason.contains("rate limit") {
                     eprintln!(
@@ -5008,7 +4944,6 @@ mod tests {
             tr.translation
         );
 
-        // Live test Wikipedia Dictionary (ID 14): lookup "Rust"
         let w_meta = st.service_metas.iter().find(|m| m.id == 14).unwrap();
         let w_desc = st
             .services
@@ -5036,7 +4971,6 @@ mod tests {
             dict.service_link
         );
 
-        // Live test WordReference Dictionary (ID 19): English (17) -> Spanish (50) "hello"
         if let Some(wr_meta) = st.service_metas.iter().find(|m| m.id == 19) {
             let wr_desc = st
                 .services
@@ -5124,19 +5058,16 @@ mod tests {
     #[test]
     fn smart_popup_position_flips_above_near_taskbar_and_clamps_corners() {
         let work = (0, 0, 1920, 1032);
-        // Bottom selection near taskbar -> flips above selection, never clipped behind taskbar
         let (x, y, w, h) = compute_smart_popup_position(620.0, 900.0, 440.0, 270.0, work, 1.0, false);
         assert_eq!(y, 900.0 - 24.0 - 270.0);
         assert!(y >= 12.0 && y + h <= 1032.0 - 12.0);
         assert!(x >= 12.0 && x + w <= 1920.0 - 12.0);
 
-        // Bottom-right corner -> flips above and shifts left inside work area
         let (rx, ry, rw, rh) =
             compute_smart_popup_position(1890.0, 1010.0, 440.0, 270.0, work, 1.0, false);
         assert!(rx >= 12.0 && rx + rw <= 1920.0 - 12.0);
         assert!(ry >= 12.0 && ry + rh <= 1032.0 - 12.0);
 
-        // Popup icons near top edge -> flips below cursor
         let (ix, iy, iw, ih) =
             compute_smart_popup_position(400.0, 18.0, 200.0, 38.0, work, 1.0, true);
         assert!(ix >= 12.0 && ix + iw <= 1920.0 - 12.0);

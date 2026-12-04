@@ -20,6 +20,54 @@ use tokio::sync::Notify;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_GITHUB_REPO: &str = "klaus-2/hibi";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsInstallMode {
+    CurrentUser,
+    PerMachine,
+}
+
+pub fn detect_windows_install_mode() -> WindowsInstallMode {
+    match std::env::current_exe() {
+        Ok(exe) => windows_install_mode_for_path(&exe),
+        Err(_) => WindowsInstallMode::CurrentUser,
+    }
+}
+
+pub fn windows_install_mode_for_path(exe: &Path) -> WindowsInstallMode {
+    let mut current = exe.parent();
+    while let Some(dir) = current {
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase());
+        if matches!(
+            name.as_deref(),
+            Some("program files") | Some("program files (x86)")
+        ) {
+            return WindowsInstallMode::PerMachine;
+        }
+        current = dir.parent();
+    }
+    WindowsInstallMode::CurrentUser
+}
+
+pub fn install_error_log_path() -> PathBuf {
+    std::env::temp_dir()
+        .join("hibi-updates")
+        .join("hibi-update-error.log")
+}
+
+pub fn take_pending_install_error() -> Option<String> {
+    let path = install_error_log_path();
+    let content = fs::read_to_string(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    let trimmed = content.trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
 const LEGACY_GITHUB_REPO_ALIASES: &[(&str, &str)] = &[
     ("hibi-app/hibi", DEFAULT_GITHUB_REPO),
     ("hibi-translator/hibi", DEFAULT_GITHUB_REPO),
@@ -472,7 +520,7 @@ pub fn is_newer_version(candidate: &str, current: &str) -> bool {
     compare_semver(candidate, current) == Ordering::Greater
 }
 
-fn score_windows_installer(asset: &GitHubReleaseAsset) -> i32 {
+fn score_windows_installer(asset: &GitHubReleaseAsset, mode: WindowsInstallMode) -> i32 {
     if !is_allowed_github_download_url(&asset.download_url) {
         return -1;
     }
@@ -490,19 +538,39 @@ fn score_windows_installer(asset: &GitHubReleaseAsset) -> i32 {
         return -1;
     }
 
-    let mut score = if name.ends_with("-setup.exe") || (name.ends_with(".exe") && name.contains("setup"))
-    {
-        100
-    } else if name.ends_with(".msi") {
-        90
-    } else if name.ends_with(".exe") {
-        75
-    } else if name.ends_with(".zip")
-        && (name.contains("win") || name.contains("x64") || name.contains("hibi"))
-    {
-        40
-    } else {
-        return -1;
+    let is_setup_exe =
+        name.ends_with("-setup.exe") || (name.ends_with(".exe") && name.contains("setup"));
+    let is_msi = name.ends_with(".msi");
+    let is_zip = name.ends_with(".zip")
+        && (name.contains("win") || name.contains("x64") || name.contains("hibi"));
+
+    let mut score = match mode {
+        WindowsInstallMode::PerMachine => {
+            if is_msi {
+                100
+            } else if is_setup_exe {
+                90
+            } else if name.ends_with(".exe") {
+                75
+            } else if is_zip {
+                40
+            } else {
+                return -1;
+            }
+        }
+        WindowsInstallMode::CurrentUser => {
+            if is_setup_exe {
+                100
+            } else if is_msi {
+                90
+            } else if name.ends_with(".exe") {
+                75
+            } else if is_zip {
+                40
+            } else {
+                return -1;
+            }
+        }
     };
 
     if cfg!(target_arch = "aarch64") {
@@ -519,11 +587,14 @@ fn score_windows_installer(asset: &GitHubReleaseAsset) -> i32 {
     score
 }
 
-pub fn select_windows_installer_asset(assets: &[GitHubReleaseAsset]) -> Option<GitHubReleaseAsset> {
+pub fn select_windows_installer_asset(
+    assets: &[GitHubReleaseAsset],
+    mode: WindowsInstallMode,
+) -> Option<GitHubReleaseAsset> {
     assets
         .iter()
         .filter_map(|a| {
-            let sc = score_windows_installer(a);
+            let sc = score_windows_installer(a, mode);
             if sc >= 0 {
                 Some((sc, a.clone()))
             } else {
@@ -1021,7 +1092,7 @@ pub async fn fetch_github_releases(
             });
         }
 
-        let installer_asset = select_windows_installer_asset(&assets);
+        let installer_asset = select_windows_installer_asset(&assets, detect_windows_install_mode());
         let checksum_asset =
             find_checksum_asset(&assets, installer_asset.as_ref().map(|a| a.name.as_str()));
         let signature_asset = find_signature_asset(&assets);
@@ -1758,27 +1829,33 @@ pub fn launch_installer_and_relaunch(
   [string]$InstallerPath,
   [string]$RelaunchExe,
   [string]$Kind,
-  [int]$SilentMode
+  [int]$SilentMode,
+  [string]$ErrorLog
 )
 $ErrorActionPreference = 'SilentlyContinue'
 if ($AppPid -gt 0) {
   try { Wait-Process -Id $AppPid -Timeout 15 -ErrorAction SilentlyContinue } catch {}
 }
 Start-Sleep -Milliseconds 600
+$proc = $null
 if ($Kind -eq 'msi') {
   $msiArgs = if ($SilentMode -eq 1) { @('/i', $InstallerPath, '/passive', '/norestart') } else { @('/i', $InstallerPath) }
-  Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait
+  $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -PassThru
 } elseif ($Kind -eq 'exe') {
   if ($SilentMode -eq 1) {
-    Start-Process -FilePath $InstallerPath -ArgumentList @('/S') -Wait
+    $proc = Start-Process -FilePath $InstallerPath -ArgumentList @('/S') -Wait -PassThru
   } else {
-    Start-Process -FilePath $InstallerPath -Wait
+    $proc = Start-Process -FilePath $InstallerPath -Wait -PassThru
   }
 } elseif ($Kind -eq 'zip') {
   $targetDir = Split-Path -Parent $RelaunchExe
   if ($targetDir -and (Test-Path $targetDir)) {
     Expand-Archive -LiteralPath $InstallerPath -DestinationPath $targetDir -Force
   }
+}
+$exitCode = if ($proc) { $proc.ExitCode } else { 0 }
+if ($exitCode -ne 0 -and $exitCode -ne 1641 -and $exitCode -ne 3010 -and $ErrorLog) {
+  Set-Content -LiteralPath $ErrorLog -Value ("installer={0}; exit={1}" -f $InstallerPath, $exitCode) -Encoding UTF8
 }
 Start-Sleep -Milliseconds 500
 if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
@@ -1814,6 +1891,8 @@ if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
                 "-SilentMode",
                 if silent { "1" } else { "0" },
             ])
+            .arg("-ErrorLog")
+            .arg(install_error_log_path())
             .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
             .spawn()
             .map_err(|e| {
@@ -1885,6 +1964,69 @@ pub fn spawn_background_updater(
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn install_mode_follows_the_location_of_the_running_executable() {
+        assert_eq!(
+            windows_install_mode_for_path(Path::new(
+                r"C:\Program Files\Hibi\hibi.exe"
+            )),
+            WindowsInstallMode::PerMachine
+        );
+        assert_eq!(
+            windows_install_mode_for_path(Path::new(
+                r"C:\Program Files (x86)\Hibi\hibi.exe"
+            )),
+            WindowsInstallMode::PerMachine
+        );
+        assert_eq!(
+            windows_install_mode_for_path(Path::new(
+                r"C:\Users\klaus\AppData\Local\Hibi\hibi.exe"
+            )),
+            WindowsInstallMode::CurrentUser
+        );
+        assert_eq!(
+            windows_install_mode_for_path(Path::new(r"D:\Apps\Hibi\hibi.exe")),
+            WindowsInstallMode::CurrentUser
+        );
+    }
+
+    #[test]
+    fn installer_asset_follows_the_install_mode() {
+        let assets = vec![
+            GitHubReleaseAsset {
+                name: "Hibi_1.2.0_x64-setup.exe".to_string(),
+                download_url:
+                    "https://github.com/klaus-2/hibi/releases/download/v1.2.0/Hibi_1.2.0_x64-setup.exe"
+                        .to_string(),
+                size: 10,
+                content_type: "application/octet-stream".to_string(),
+            },
+            GitHubReleaseAsset {
+                name: "Hibi_1.2.0_x64_en-US.msi".to_string(),
+                download_url:
+                    "https://github.com/klaus-2/hibi/releases/download/v1.2.0/Hibi_1.2.0_x64_en-US.msi"
+                        .to_string(),
+                size: 10,
+                content_type: "application/octet-stream".to_string(),
+            },
+        ];
+
+        assert_eq!(
+            select_windows_installer_asset(&assets, WindowsInstallMode::CurrentUser)
+                .map(|a| a.name)
+                .as_deref(),
+            Some("Hibi_1.2.0_x64-setup.exe"),
+            "a current-user install must be updated with the NSIS installer"
+        );
+        assert_eq!(
+            select_windows_installer_asset(&assets, WindowsInstallMode::PerMachine)
+                .map(|a| a.name)
+                .as_deref(),
+            Some("Hibi_1.2.0_x64_en-US.msi"),
+            "a per-machine install must be updated with the MSI, otherwise the NSIS installer tears down the MSI installation"
+        );
+    }
 
     #[test]
     fn semver_ordering_handles_stable_and_prerelease() {

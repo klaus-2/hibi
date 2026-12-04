@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <path id="stamp-arc-hydrated-hero" d="M 33 100 A 67 67 0 1 1 167 100" />
+    <clipPath id="stamp-clip-hydrated-hero">
+      <circle cx="100" cy="100" r="59" />
+    </clipPath>
+    <filter id="stamp-shadow-hydrated-hero" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#2A2338" flood-opacity="0.18" />
+    </filter>
+  </defs>
+
+  <!-- Die-cut stamp sticker base -->
+  <circle cx="100" cy="100" r="90" fill="#FFFFFF" filter="url(#stamp-shadow-hydrated-hero)" />
+  <circle cx="100" cy="100" r="82" fill="#BAE6FD" stroke="#38BDF8" stroke-width="5" />
+  <circle cx="100" cy="100" r="59" fill="#FFFFFF" fill-opacity="0.55" stroke="#2A2338" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3.5 4.5" />
+
+  <g clip-path="url(#stamp-clip-hydrated-hero)">
+    <g transform="translate(37 42) scale(0.49)">
+  <defs>
+    <clipPath id="stp-hydrated-hero-clip">
+      <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" />
+    </clipPath>
+    <filter id="stp-hydrated-hero-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4.5" flood-color="#2A2338" flood-opacity="0.22" />
+    </filter>
+  </defs>
+  
+  
+      <ellipse cx="128" cy="216" rx="48" ry="7.5" fill="#2A2338" opacity="0.12" />
+      <g class="hibi-body-breathe">
+        <ellipse cx="94" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+        <ellipse cx="162" cy="204" rx="12" ry="7.2" fill="#F3ECE1" stroke="#2A2338" stroke-width="5.5" />
+        
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="#FFFDF7" />
+    <g clip-path="url(#stp-hydrated-hero-clip)">
+      <path d="M 52 175 Q 128 193 204 175 L 204 214 L 52 214 Z" fill="#EFE7DC" opacity="0.92" />
+      <ellipse cx="98" cy="94" rx="15" ry="7" transform="rotate(-20 98 94)" fill="#FFFFFF" opacity="0.72" />
+    </g>
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="none" stroke="#2A2338" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  
+        
+    <ellipse cx="93" cy="74" rx="6.2" ry="6.8" transform="rotate(-14 93 74)" fill="#F9E2E8" />
+    <ellipse cx="163" cy="74" rx="6.2" ry="6.8" transform="rotate(14 163 74)" fill="#F9E2E8" />
+  
+        
+    <ellipse cx="77" cy="153" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.5" />
+    <ellipse cx="179" cy="153" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.5" />
+  
+        
+    <g class="hibi-eyes">
+      <ellipse cx="98" cy="140" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="95.3" cy="136.4" r="3.2" fill="#FFFFFF" />
+      <circle cx="100.8" cy="144.1" r="1.45" fill="#FFFFFF" opacity="0.95" />
+      <ellipse cx="158" cy="140" rx="8.8" ry="10.6" fill="#2A2338" />
+      <circle cx="155.3" cy="136.4" r="3.2" fill="#FFFFFF" />
+      <circle cx="160.8" cy="144.1" r="1.45" fill="#FFFFFF" opacity="0.95" />
+    </g>
+  
+        <path d="M 122 148 Q 128 154 134 148" fill="none" stroke="#2A2338" stroke-width="3.3" stroke-linecap="round" />
+        
+      <g class="hibi-acc-cup">
+        <!-- Striped straw -->
+        <path d="M 142 164 L 151 140 L 160 137" fill="none" stroke="#2A2338" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M 142 164 L 151 140 L 160 137" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M 146 154 L 149 147" fill="none" stroke="#38BDF8" stroke-width="4.2" />
+        <!-- Cup rim & tapered body -->
+        <path d="M 103 163 L 153 163 L 146 206 Q 128 210 110 206 Z" fill="#BAE6FD" stroke="#2A2338" stroke-width="4.8" stroke-linejoin="round" />
+        <path d="M 107 177 Q 128 171 149 177 L 145 204 Q 128 208 111 204 Z" fill="#38BDF8" />
+        <rect x="100" y="160" width="56" height="8" rx="4" fill="#FFFFFF" stroke="#2A2338" stroke-width="4.2" />
+        <circle cx="120" cy="189" r="3" fill="#FFFFFF" opacity="0.8" />
+        <circle cx="136" cy="195" r="2.2" fill="#FFFFFF" opacity="0.8" />
+      </g>
+    
+        
+      <path d="M 73 166 C 89 162 101 170 96 179 C 91 187 77 183 73 176" fill="#FFFDF7" stroke="#2A2338" stroke-width="4.8" stroke-linecap="round" />
+      <path d="M 183 166 C 167 162 155 170 160 179 C 165 187 179 183 183 176" fill="#FFFDF7" stroke="#2A2338" stroke-width="4.8" stroke-linecap="round" />
+    
+      </g>
+      
+      <g class="hibi-acc-float">
+        <path d="M 52 106 C 52 106 43 118 43 124 A 9 9 0 0 0 61 124 C 61 118 52 106 52 106 Z" fill="#38BDF8" stroke="#2A2338" stroke-width="3.6" stroke-linejoin="round" />
+        <circle cx="49" cy="122" r="2" fill="#FFFFFF" />
+        <path d="M 204 94 C 204 94 197 104 197 109 A 7 7 0 0 0 211 109 C 211 104 204 94 204 94 Z" fill="#BAE6FD" stroke="#2A2338" stroke-width="3.2" stroke-linejoin="round" />
+      </g>
+    
+    
+</g>
+  </g>
+
+  <!-- Top curved stamp title in clean circular band (r=67, clear of both rings) -->
+  <text font-family="'Segoe UI', 'Yu Gothic', 'Meiryo', sans-serif" font-size="10.5" font-weight="800" fill="#2A2338" letter-spacing="1.4">
+    <textPath href="#stamp-arc-hydrated-hero" startOffset="50%" text-anchor="middle">HYDRATED HERO</textPath>
+  </text>
+
+  <!-- Bottom Hanko Red/Coral Seal Pill -->
+  <rect x="64" y="155" width="72" height="24" rx="12" fill="#38BDF8" stroke="#2A2338" stroke-width="2.8" />
+  <text x="100" y="171" text-anchor="middle" font-family="'Yu Gothic', 'Meiryo', sans-serif" font-size="11.5" font-weight="800" fill="#FFFFFF">水分補給</text>
+</svg>

@@ -1,0 +1,88 @@
+:root {
+  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100vh;
+}
+
+.studio-shell {
+  min-height: 100vh;
+  transition: background 240ms ease, color 200ms ease;
+}
+
+.studio-shell[data-bg="dark"] {
+  background: radial-gradient(circle at 12% 10%, rgba(139, 124, 255, 0.16), transparent 45%),
+    radial-gradient(circle at 86% 18%, rgba(255, 92, 138, 0.12), transparent 45%),
+    #12111a;
+  color: #fffdf7;
+}
+
+.studio-shell[data-bg="light"] {
+  background: radial-gradient(circle at 15% 12%, rgba(221, 214, 254, 0.65), transparent 48%),
+    radial-gradient(circle at 88% 20%, rgba(186, 230, 253, 0.6), transparent 48%),
+    #fff9f5;
+  color: #2a2338;
+}
+
+.studio-shell[data-bg="wallpaper"] {
+  background:
+    radial-gradient(circle at 18% 20%, rgba(255, 92, 138, 0.42), transparent 46%),
+    radial-gradient(circle at 80% 18%, rgba(56, 189, 248, 0.45), transparent 45%),
+    radial-gradient(circle at 52% 82%, rgba(139, 124, 255, 0.5), transparent 52%),
+    linear-gradient(135deg, #1b1730 0%, #261b3a 45%, #16263d 100%);
+  color: #fffdf7;
+}
+
+.studio-card {
+  border-radius: 24px;
+  border: 1.5px solid rgba(139, 124, 255, 0.24);
+  backdrop-filter: blur(18px);
+  padding: 20px;
+}
+
+.studio-shell[data-bg="light"] .studio-card {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(42, 35, 56, 0.12);
+  box-shadow: 0 12px 32px rgba(42, 35, 56, 0.06);
+}
+
+.studio-shell[data-bg="dark"] .studio-card,
+.studio-shell[data-bg="wallpaper"] .studio-card {
+  background: rgba(27, 25, 38, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+}
+
+.studio-btn {
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.studio-btn:hover {
+  transform: translateY(-1px);
+}
+
+.studio-btn[data-active="true"] {
+  background: #8b7cff;
+  border-color: #2a2338;
+  color: #ffffff;
+}
+
+.pixel-preview {
+  image-rendering: pixelated;
+}

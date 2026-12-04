@@ -1,0 +1,527 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Pin, Volume2, Wand2, X } from "lucide-react";
+import {
+  selectEnabledLanguages,
+  selectOrderedTranslators,
+  useHibiStore,
+} from "@/store/useHibiStore";
+import { invoke, listen, windowControls } from "@/lib/tauri";
+import { partitionDockServices } from "@/lib/aiRouting";
+import { ServiceBadgeIcon } from "@/components/services/ServiceDockBar";
+import { SingleWordLookupCard } from "@/components/translate/SingleWordLookupCard";
+import { useSingleWordAutoLookup } from "@/lib/useSingleWordAutoLookup";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
+import { Popover } from "@/components/ui/Popover";
+import { useI18n } from "@/lib/i18n/useI18n";
+import type { TranslationOutput } from "@/types/hibi";
+
+function shortEngineLabel(name: string): string {
+  const low = name.toLowerCase();
+  if (low.includes("google")) return "Google";
+  if (low.includes("microsoft") || low.includes("bing")) return "Microsoft";
+  if (low.includes("papago")) return "Papago";
+  if (low.includes("deepl")) return "DeepL";
+  if (low.includes("mymemory")) return "MyMemory";
+  if (low.includes("libretranslate")) return "LibreTranslate";
+  return name.split(" ")[0] || name;
+}
+
+const POPUP_MIN_HEIGHT = 212;
+const POPUP_MAX_HEIGHT = 440;
+
+export function PopupWindow({
+  initialQuery,
+  onRequestClose,
+}: {
+  initialQuery: string;
+  onRequestClose?: () => void;
+}) {
+  const { t } = useI18n();
+  const boot = useHibiStore((s) => s.boot);
+  const options = useHibiStore((s) => s.options);
+  const initialized = useHibiStore((s) => s.initialized);
+  const showToast = useHibiStore((s) => s.showToast);
+  const openDictionaryWithWord = useHibiStore((s) => s.openDictionaryWithWord);
+
+  const translators = useMemo(() => selectOrderedTranslators(boot, options), [boot, options]);
+  const toLangs = useMemo(() => selectEnabledLanguages(boot, options, false), [boot, options]);
+
+  const [srcText, setSrcText] = useState("");
+  const [resultText, setResultText] = useState(() => t("translate.translating"));
+  const [serviceId, setServiceId] = useState<number>(
+    options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1
+  );
+  const [toLang, setToLang] = useState<number>(options?.General?.LanguageTo ?? 17);
+  const [loading, setLoading] = useState(true);
+  const [pinned, setPinned] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [popupTriggerSeq, setPopupTriggerSeq] = useState(0);
+
+  const singleWordLookup = useSingleWordAutoLookup({
+    text: srcText,
+    surface: "popup",
+    fromLang: options?.General?.LanguageFrom ?? 1,
+    toLang,
+    translateTriggerSeq: popupTriggerSeq,
+  });
+
+  const hideTimerRef = useRef<number | null>(null);
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const sourceRowRef = useRef<HTMLDivElement | null>(null);
+  const resultContentRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const lastReportedHeightRef = useRef<number>(0);
+  const revealedRef = useRef(false);
+  const initialQueryRanRef = useRef(false);
+
+  const closePopup = useCallback(() => {
+    if (onRequestClose) {
+      onRequestClose();
+      return;
+    }
+    void windowControls.closeSelf("popup", false);
+  }, [onRequestClose]);
+
+  const scheduleHide = useCallback(
+    (isPinned: boolean) => {
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+      if (onRequestClose) return;
+      const sec = Number(options?.Appearance?.PopupTimeout ?? 5);
+      if (sec > 0 && !isPinned) {
+        hideTimerRef.current = window.setTimeout(() => {
+          void windowControls.closeSelf("popup", false);
+        }, sec * 1000);
+      }
+    },
+    [onRequestClose, options?.Appearance?.PopupTimeout]
+  );
+
+  const translateNow = useCallback(
+    async (text: string, svcId: number, targetLang: number, autoRead = false) => {
+      if (!text.trim()) {
+        setResultText("");
+        setLoading(false);
+        return;
+      }
+      setPopupTriggerSeq((n) => n + 1);
+      setLoading(true);
+      setResultText(t("translate.translating"));
+      try {
+        const res = await invoke<TranslationOutput>("translate_text", {
+          serviceId: svcId,
+          text,
+          fromLang: options?.General?.LanguageFrom ?? 1,
+          toLang: targetLang,
+        });
+        const out = res.translation || res.error || "";
+        setResultText(out);
+        if (res.target_language > 1) {
+          setToLang(res.target_language);
+        }
+        if (autoRead && res.translation) {
+          void invoke("listen_tts", {
+            serviceId: svcId,
+            text: res.translation,
+            langId: res.target_language || targetLang,
+            slower: false,
+          });
+        }
+        scheduleHide(pinnedRef.current);
+      } catch (err: unknown) {
+        setResultText(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [options?.General?.LanguageFrom, scheduleHide, t]
+  );
+
+  const runForQuery = useCallback(
+    async (rawQ: string) => {
+      const p = new URLSearchParams(rawQ.startsWith("?") ? rawQ : "?" + rawQ);
+      const txt = p.get("text") || "";
+      const autoRead = p.get("read") === "1";
+      setSrcText(txt);
+      const svcId = options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
+      const targetLang = options?.General?.LanguageTo ?? 17;
+      setServiceId(svcId);
+      setToLang(targetLang);
+      await translateNow(txt, svcId, targetLang, autoRead);
+    },
+    [options?.General?.ActiveServices, options?.General?.LanguageTo, translateNow, translators]
+  );
+
+  // Reveal native Tauri popup only AFTER active theme & initial React layout are painted.
+  useEffect(() => {
+    if (revealedRef.current) return;
+    const reveal = () => {
+      if (revealedRef.current) return;
+      revealedRef.current = true;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          void invoke("reveal_window", { label: "popup" }).catch(() => {});
+        });
+      });
+    };
+    if (initialized) {
+      reveal();
+      return;
+    }
+    const safety = window.setTimeout(reveal, 120);
+    return () => window.clearTimeout(safety);
+  }, [initialized]);
+
+  // Run initial query once options are hydrated (or immediately if options already ready)
+  useEffect(() => {
+    if (!initialized || initialQueryRanRef.current) return;
+    initialQueryRanRef.current = true;
+    void runForQuery(initialQuery || window.location.search);
+  }, [initialized, initialQuery, runForQuery]);
+
+  useEffect(() => {
+    const unsub = listen<string>("hibi://window-query", (q) => {
+      void runForQuery(String(q || ""));
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closePopup();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      void unsub.then((fn) => fn());
+    };
+  }, [closePopup, runForQuery]);
+
+  // Smart auto-height: resize popup smoothly and let Rust re-clamp/re-anchor inside the monitor work area.
+  useEffect(() => {
+    if (options?.Appearance?.PopupAutoSize === false) return;
+    const raf = requestAnimationFrame(() => {
+      const headerH = headerRef.current?.offsetHeight ?? 40;
+      const sourceH = sourceRowRef.current?.offsetHeight ?? 32;
+      const resultH = resultContentRef.current?.scrollHeight ?? 48;
+      const footerH = footerRef.current?.offsetHeight ?? 44;
+      const verticalPadding = 30;
+      const desired = Math.min(
+        POPUP_MAX_HEIGHT,
+        Math.max(POPUP_MIN_HEIGHT, Math.ceil(headerH + sourceH + resultH + footerH + verticalPadding))
+      );
+      if (Math.abs(desired - lastReportedHeightRef.current) >= 12) {
+        lastReportedHeightRef.current = desired;
+        void invoke("resize_popup_smart", { height: desired }).catch(() => {});
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [
+    loading,
+    options?.Appearance?.PopupAutoSize,
+    resultText,
+    singleWordLookup.active,
+    singleWordLookup.status,
+    srcText,
+  ]);
+
+  const { primaryEngines, secondaryEngines } = useMemo(() => {
+    const { primary, overflow } = partitionDockServices(translators, serviceId, 3);
+    return { primaryEngines: primary, secondaryEngines: overflow };
+  }, [serviceId, translators]);
+
+  const handleCopy = () => {
+    const clean = resultText.trim();
+    if (!clean) return;
+    void invoke("set_clipboard", { text: clean });
+    setCopied(true);
+    showToast(t("common.copied"), clean, "success");
+    window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div
+      data-popup-window="true"
+      onMouseEnter={() => {
+        if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+      }}
+      onMouseLeave={() => scheduleHide(pinned)}
+      className="hibi-floating-shell relative flex h-full w-full flex-col overflow-hidden"
+    >
+      {loading ? <div className="h-0.5 w-full shrink-0 bg-[var(--hibi-accent)]" /> : null}
+
+      {/* Top Draggable Engine Strip & Window Actions */}
+      <div
+        ref={headerRef}
+        onMouseDown={(e) => {
+          if (e.button === 0 && !(e.target as HTMLElement).closest("button")) {
+            if (options?.Appearance?.PopupPinWhenDragging) setPinned(true);
+            void windowControls.startDrag();
+          }
+        }}
+        className="flex items-center justify-between gap-1.5 border-b border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-2.5 py-1.5 select-none"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="hibi-no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
+            {primaryEngines.map((svc) => {
+              const active = svc.id === serviceId;
+              return (
+                <button
+                  key={svc.id}
+                  type="button"
+                  title={svc.name}
+                  onClick={() => {
+                    setServiceId(svc.id);
+                    void translateNow(srcText, svc.id, toLang);
+                  }}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-text)]"
+                      : "border-transparent text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                  }`}
+                >
+                  <ServiceBadgeIcon svc={svc} size="sm" />
+                  <span className="max-w-[78px] truncate">
+                    {svc.is_ai ? svc.name : shortEngineLabel(svc.name)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {secondaryEngines.length > 0 ? (
+            <Popover
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={t("translate.more_translators", { count: secondaryEngines.length })}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-lg border border-[var(--hibi-border)] px-1.5 py-1 text-[10.5px] font-medium text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                >
+                  <span>+{secondaryEngines.length}</span>
+                  <ChevronDown className="h-2.5 w-2.5" />
+                </button>
+              }
+              className="w-48 p-1"
+            >
+              <div className="hibi-scroll max-h-44 space-y-0.5">
+                {secondaryEngines.map((svc) => {
+                  const active = svc.id === serviceId;
+                  return (
+                    <button
+                      key={svc.id}
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setServiceId(svc.id);
+                        void translateNow(srcText, svc.id, toLang);
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
+                        active
+                          ? "bg-[var(--hibi-accent-pill-bg)] font-medium text-[var(--hibi-text)]"
+                          : "text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <ServiceBadgeIcon svc={svc} size="sm" />
+                        <span className="truncate">{svc.name}</span>
+                      </span>
+                      {active ? (
+                        <Check className="h-3 w-3 shrink-0 text-[var(--hibi-accent-text)]" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </Popover>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title={t("translate.listen")}
+            aria-label={t("translate.listen_target")}
+            onClick={() =>
+              void invoke("listen_tts", {
+                serviceId,
+                text: resultText || srcText,
+                langId: toLang,
+                slower: false,
+              })
+            }
+            className="cursor-pointer rounded-lg p-1 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t("windows.tray_open_hibi")}
+            aria-label={t("windows.tray_open_hibi")}
+            onClick={async () => {
+              await invoke("show_main_window_cmd", { tab: "translate" }).catch(() => {});
+              closePopup();
+            }}
+            className="cursor-pointer rounded-lg p-1 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+          >
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t("titlebar.always_on_top")}
+            aria-label={t("titlebar.always_on_top")}
+            aria-pressed={pinned}
+            onClick={() => setPinned((p) => !p)}
+            className={`cursor-pointer rounded-lg p-1 transition-colors ${
+              pinned
+                ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                : "text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+            }`}
+          >
+            <Pin className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t("common.close")}
+            aria-label={t("common.close")}
+            data-testid="floating-popup-close"
+            onClick={closePopup}
+            className="cursor-pointer rounded-lg p-1 text-[var(--hibi-text-muted)] transition-colors hover:bg-rose-500/15 hover:text-[var(--hibi-danger)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Center Body */}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-2 px-3.5 py-2.5">
+        <div ref={sourceRowRef}>
+          {srcText ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2.5 py-1 text-[11px] text-[var(--hibi-text-muted)]">
+              <span className="truncate">{srcText}</span>
+              <button
+                type="button"
+                title={t("translate.clear_text")}
+                aria-label={t("translate.clear_text")}
+                onClick={() => {
+                  setSrcText("");
+                  setResultText("");
+                }}
+                className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ) : (
+            <input
+              value={srcText}
+              onChange={(e) => setSrcText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void translateNow(srcText, serviceId, toLang);
+                }
+              }}
+              placeholder={t("windows.popup_placeholder")}
+              className="h-7 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2.5 text-xs text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
+            />
+          )}
+        </div>
+
+        <div className="hibi-scroll min-h-0 flex-1">
+          <div ref={resultContentRef}>
+            <div
+              className={`whitespace-pre-wrap text-[13.5px] leading-relaxed ${
+                loading ? "text-[var(--hibi-text-muted)]" : "text-[var(--hibi-text)]"
+              }`}
+            >
+              {resultText}
+            </div>
+            <SingleWordLookupCard
+              lookup={singleWordLookup}
+              compact
+              onSpeakWord={(w) =>
+                void invoke("listen_tts", {
+                  serviceId,
+                  text: w,
+                  langId: options?.General?.LanguageFrom ?? 1,
+                  slower: false,
+                })
+              }
+              onCopyDefinition={(txt) => {
+                void invoke("set_clipboard", { text: txt }).catch(() => {});
+                showToast(t("ui_translate.definicao_copiada"), txt.slice(0, 72), "success");
+              }}
+              onOpenInDictionary={(w, mode) => {
+                if (onRequestClose) {
+                  openDictionaryWithWord(w, mode);
+                  return;
+                }
+                void invoke("open_dialog_window", {
+                  args: {
+                    label: "dictionary",
+                    window_kind: "dictionary",
+                    title: `Hibi — ${t("nav.dictionary")}`,
+                    width: 680,
+                    height: 480,
+                    x: null,
+                    y: null,
+                    resizable: true,
+                    always_on_top: false,
+                    query: "word=" + encodeURIComponent(w),
+                  },
+                });
+                closePopup();
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Action Footer */}
+      <div
+        ref={footerRef}
+        className="flex items-center justify-between gap-2 border-t border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-3 py-2"
+      >
+        <Select
+          aria-label={t("translate.target_lang_aria")}
+          value={String(toLang)}
+          onValueChange={(v) => {
+            const nextLang = Number(v);
+            setToLang(nextLang);
+            void translateNow(srcText, serviceId, nextLang);
+          }}
+          options={toLangs.map((l) => ({ value: String(l.id), label: l.name }))}
+          className="h-7 max-w-[160px] rounded-lg text-[11px]"
+        />
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={copied ? "accentSoft" : "secondary"}
+            disabled={!resultText.trim() || loading}
+            onClick={handleCopy}
+            className="h-7 rounded-lg px-2.5 text-[11px]"
+          >
+            {copied ? (
+              <Check className="h-3 w-3 text-[var(--hibi-success)]" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+            <span>{copied ? t("common.copied") : t("translate.copy")}</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={loading || !srcText.trim()}
+            onClick={() => void translateNow(srcText, serviceId, toLang)}
+            className="h-7 rounded-lg px-3 text-[11px]"
+          >
+            <Wand2 className="h-3 w-3" />
+            <span>{t("translate.translate_action")}</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

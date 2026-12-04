@@ -1,0 +1,233 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(65% 60% at 78% 18%, rgba(244, 114, 182, 0.2), transparent 70%),
+        radial-gradient(60% 55% at 20% 80%, rgba(192, 132, 252, 0.18), transparent 70%),
+        #120d1f;
+      font-family: "Inter", "Noto Sans JP", sans-serif;
+      color: #faf5ff;
+    }
+    .loop-stage {
+      width: 960px;
+      height: 540px;
+      padding: 36px 44px;
+      display: grid;
+      grid-template-columns: 1.28fr 0.72fr;
+      align-items: center;
+      gap: 24px;
+    }
+    .popup-box {
+      border-radius: 22px;
+      border: 1.5px solid rgba(244, 169, 255, 0.34);
+      background: rgba(28, 20, 48, 0.9);
+      box-shadow: 0 24px 60px rgba(5, 2, 16, 0.72);
+      overflow: hidden;
+    }
+    .pb-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(244, 169, 255, 0.16);
+      background: rgba(22, 16, 38, 0.9);
+    }
+    .pb-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .pb-tab {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #c4b3db;
+    }
+    .pb-tab.active {
+      background: rgba(192, 132, 252, 0.22);
+      border: 1px solid rgba(244, 169, 255, 0.42);
+      color: #ffffff;
+    }
+    .pb-body {
+      padding: 18px 20px;
+    }
+    .pb-src {
+      border-radius: 12px;
+      border: 1px solid rgba(244, 169, 255, 0.18);
+      background: rgba(18, 13, 31, 0.78);
+      padding: 10px 14px;
+      font-size: 17px;
+      color: #e4d4f7;
+      margin-bottom: 14px;
+    }
+    .pb-out {
+      font-size: 24px;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.38;
+      min-height: 64px;
+    }
+    .pb-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-top: 1px solid rgba(244, 169, 255, 0.16);
+      background: rgba(22, 16, 38, 0.75);
+    }
+    .pb-lang {
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 169, 255, 0.24);
+      font-size: 13px;
+      font-weight: 600;
+      color: #faf5ff;
+    }
+    .pb-btns {
+      display: flex;
+      gap: 8px;
+    }
+    .pb-btn-copy {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 169, 255, 0.28);
+      background: rgba(44, 30, 74, 0.9);
+      font-size: 13px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .pb-btn-tr {
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #8b47d6, #be3685);
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .toast-card {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(244, 169, 255, 0.34);
+      background: rgba(38, 28, 64, 0.94);
+      box-shadow: 0 14px 36px rgba(5, 2, 16, 0.65);
+    }
+    .toast-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.2);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #6ee7b7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .toast-h {
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .toast-p {
+      font-size: 13px;
+      color: #d4c4ea;
+      margin-top: 2px;
+    }
+    .mascot-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .mascot-loop-img {
+      width: 280px;
+      height: 280px;
+      object-fit: contain;
+      filter: drop-shadow(0 18px 30px rgba(8, 3, 20, 0.65));
+    }
+    .tag-pill {
+      margin-bottom: 10px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 169, 255, 0.36);
+      background: rgba(192, 132, 252, 0.2);
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+  </style>
+
+  <div id="root" data-composition-id="popup-scene" data-width="960" data-height="540">
+    <div id="loop-stage-wrap" class="clip" data-start="0" data-duration="6" data-track-index="0">
+      <div class="loop-stage">
+        <div>
+          <div class="popup-box">
+            <div class="pb-top" data-layout-ignore>
+              <div class="pb-tabs">
+                <span class="pb-tab active">Google</span>
+                <span class="pb-tab">Microsoft</span>
+                <span class="pb-tab">Papago</span>
+                <span class="pb-tab">DeepL</span>
+                <span class="pb-tab">+5</span>
+              </div>
+              <span style="font-size: 13px; color: #c4b3db;">✕</span>
+            </div>
+            <div class="pb-body">
+              <div id="lp-src" class="pb-src">今日もいい日になるよ！</div>
+              <div id="lp-out" class="pb-out">Today is going to be a great day!</div>
+            </div>
+            <div class="pb-foot" data-layout-ignore>
+              <span class="pb-lang">English ▾</span>
+              <div class="pb-btns">
+                <span id="lp-copy" class="pb-btn-copy">Copy</span>
+                <span id="lp-tr" class="pb-btn-tr">✦ Translate</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="lp-toast" class="toast-card">
+            <div class="toast-icon" data-layout-ignore>✓</div>
+            <div>
+              <div class="toast-h">Translation copied!</div>
+              <div class="toast-p" data-layout-ignore>Today is going to be a great day!</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mascot-col">
+          <div id="lp-tag" class="tag-pill">All set! ♥</div>
+          <img id="lp-mascot" src="assets/mascot/ready.png" alt="Hibi-chan" class="mascot-loop-img" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#lp-src", { opacity: 0.35 }, { opacity: 1, duration: 0.45, ease: "power2.out" }, 0.15)
+      .to("#lp-tr", { scale: 0.93, duration: 0.1, ease: "power2.in" }, 0.7)
+      .to("#lp-tr", { scale: 1, duration: 0.22, ease: "back.out(2)" }, 0.8)
+      .fromTo("#lp-out", { opacity: 0, filter: "blur(6px)", y: 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.48, ease: "power4.out" }, 0.85)
+      .to("#lp-copy", { scale: 0.93, duration: 0.1, ease: "power2.in" }, 1.95)
+      .to("#lp-copy", { scale: 1, duration: 0.22, ease: "back.out(2)" }, 2.05)
+      .fromTo("#lp-toast", { opacity: 0, y: 18, scale: 0.95 }, { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: "back.out(1.4)" }, 2.1)
+      .fromTo("#lp-tag", { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 2.2)
+      .fromTo("#lp-mascot", { y: 0 }, { y: -12, duration: 1.5, ease: "sine.inOut" }, 0)
+      .to("#lp-mascot", { y: 0, duration: 1.5, ease: "sine.inOut" }, 1.5)
+      .to("#lp-mascot", { y: -10, duration: 1.5, ease: "sine.inOut" }, 3.0)
+      .to("#lp-mascot", { y: 0, duration: 1.5, ease: "sine.inOut" }, 4.5)
+      .to("#lp-toast", { opacity: 0, y: 14, duration: 0.35, ease: "power2.in" }, 5.35)
+      .to("#lp-tag", { opacity: 0, scale: 0.85, duration: 0.3, ease: "power2.in" }, 5.4)
+      .to("#lp-out", { opacity: 0, duration: 0.35, ease: "power2.in" }, 5.45)
+      .to("#lp-src", { opacity: 0.35, duration: 0.35, ease: "power2.inOut" }, 5.5);
+    window.__timelines["popup-scene"] = tl;
+  </script>
+</template>

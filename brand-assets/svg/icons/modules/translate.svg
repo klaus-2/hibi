@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  
+      <path d="M 7 11 C 7 7.7 9.7 5 13 5 L 35 5 C 38.3 5 41 7.7 41 11 L 41 27 C 41 30.3 38.3 33 35 33 L 19 33 L 10 41 L 12 33 C 9 32.4 7 30 7 27 Z" fill="#DDD6FE" stroke="#2A2338" stroke-width="3.2" stroke-linejoin="round" />
+      <!-- Bold vector 'あ' centered in bubble -->
+      <g stroke="#8B7CFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M 18 14 L 30 13" />
+        <path d="M 23.5 10.5 L 22.5 27.5" />
+        <path d="M 28.5 18 C 25.5 27.5 16.5 28 17.5 21.5 C 18.5 16 30.5 16.5 31 23 C 31.3 26.5 28 28.5 24.5 28" />
+      </g>
+    
+</svg>

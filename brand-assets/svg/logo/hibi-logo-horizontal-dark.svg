@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" fill="none">
+  <g transform="translate(10 10) scale(0.296)">
+    <rect x="14" y="14" width="228" height="228" rx="56" fill="#1B1926" stroke="#8B7CFF" stroke-width="8" />
+    <path d="M 107 77 Q 128 73 149 77 C 150 56 175 55 177 80 C 192 98 198 126 196 150 C 194 184 172 206 128 206 C 84 206 62 184 60 150 C 58 126 64 98 79 80 C 81 55 106 56 107 77 Z" fill="#FFFDF7" stroke="#2A2338" stroke-width="7.5" stroke-linejoin="round" />
+    <ellipse cx="93" cy="74" rx="6.2" ry="6.8" transform="rotate(-14 93 74)" fill="#F9E2E8" />
+    <ellipse cx="163" cy="74" rx="6.2" ry="6.8" transform="rotate(14 163 74)" fill="#F9E2E8" />
+    <ellipse cx="77" cy="158" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.52" />
+    <ellipse cx="179" cy="158" rx="12.5" ry="7.2" fill="#FF8FAB" opacity="0.52" />
+    <ellipse cx="98" cy="144" rx="9" ry="10.8" fill="#2A2338" />
+    <circle cx="95" cy="140" r="3.2" fill="#FFFFFF" />
+    <circle cx="101" cy="148" r="1.4" fill="#FFFFFF" />
+    <ellipse cx="158" cy="144" rx="9" ry="10.8" fill="#2A2338" />
+    <circle cx="155" cy="140" r="3.2" fill="#FFFFFF" />
+    <circle cx="161" cy="148" r="1.4" fill="#FFFFFF" />
+    <path d="M 122 152 Q 125 157 128 153 Q 131 157 134 152" stroke="#2A2338" stroke-width="3.6" stroke-linecap="round" fill="none" />
+  </g>
+  <g transform="translate(102 15)">
+    <!-- Rounded pop lowercase "hibi" -->
+    <g stroke="#FFFDF7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <!-- h -->
+      <path d="M 10 12 L 10 56" />
+      <path d="M 10 34 C 12 24 28 24 28 36 L 28 56" />
+      <!-- i -->
+      <path d="M 44 29 L 44 56" />
+      <!-- b -->
+      <path d="M 62 12 L 62 56" />
+      <path d="M 62 34 C 66 24 84 26 84 41 C 84 55 66 58 62 49" />
+      <!-- i -->
+      <path d="M 100 29 L 100 56" />
+    </g>
+    <!-- Cute sakura & ramune pastel dots on the two i's -->
+    <circle cx="44" cy="14" r="5.2" fill="#FF5C8A" stroke="#FFFDF7" stroke-width="2.4" />
+    <circle cx="100" cy="14" r="5.2" fill="#38BDF8" stroke="#FFFDF7" stroke-width="2.4" />
+  </g>
+  
+    <g transform="translate(236 30) scale(1.0588235294117647)">
+      <rect x="0" y="0" width="34" height="34" rx="9" fill="#FF5C8A" stroke="#2A2338" stroke-width="2.4" />
+      <!-- crisp vector 日々 inside hanko stamp -->
+      <g stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <!-- upper 日 -->
+        <rect x="7" y="5.5" width="20" height="10" rx="2" />
+        <line x1="7" y1="10.5" x2="27" y2="10.5" />
+        <!-- lower 々 (cursive repeater mark) -->
+        <path d="M 13 19 L 10 25" />
+        <path d="M 12.5 21.5 L 22.5 21 L 17.5 29" />
+        <path d="M 15.5 25 L 21 29.5" />
+      </g>
+    </g>
+  
+</svg>

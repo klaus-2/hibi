@@ -1,0 +1,47 @@
+name: Feature Request
+description: Propose a new feature, workflow improvement, or plugin capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea that would make Hibi better? Tell us about the use case and what you would like to see.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Translation Engines & Services
+        - Floating Popup & Hotkeys
+        - Screen OCR / Manga Vision / PDF
+        - Offline Dictionaries & Spellcheck
+        - Plugin SDK & Registry
+        - Themes & UI/UX
+        - Platform / Packaging (Windows, macOS, Linux)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow friction or missing capability does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, UI, or API you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds, plugins, or alternative designs you considered.

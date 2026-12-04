@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "tesseractVersion": "7.0.0",
+  "coreVersion": "7.0.0",
+  "modelVersion": "4.0.0_best_int",
+  "workerFile": "worker.min.js",
+  "coreFiles": [
+    "tesseract-core-lstm.wasm.js",
+    "tesseract-core-simd-lstm.wasm.js",
+    "tesseract-core-relaxedsimd-lstm.wasm.js"
+  ],
+  "bundledLanguages": [
+    "eng",
+    "por",
+    "spa"
+  ],
+  "models": {
+    "eng": {
+      "code": "eng",
+      "file": "eng.traineddata.gz",
+      "gzipBytes": 2952873,
+      "sha256": "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+      "version": "4.0.0_best_int"
+    },
+    "por": {
+      "code": "por",
+      "file": "por.traineddata.gz",
+      "gzipBytes": 1392239,
+      "sha256": "dacebc1386ddaaf8389f81094236cca0d690897cde693d48cbdaa881c86e2b4c",
+      "version": "4.0.0_best_int"
+    },
+    "spa": {
+      "code": "spa",
+      "file": "spa.traineddata.gz",
+      "gzipBytes": 2100190,
+      "sha256": "40be52f97b5d4eb7460073dc1f94cd546b27150333c0bf854ed7e7132db6bceb",
+      "version": "4.0.0_best_int"
+    }
+  }
+}

@@ -28,7 +28,7 @@ roxmltree = "0.21"
 base64 = "0.22"
 urlencoding = "2"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "ico"] }
-rodio = { version = "0.20", features = ["mp3", "wav"] }
+rodio = { version = "0.23", features = ["mp3", "wav"] }
 dirs-next = "2"
 thiserror = "2"
 once_cell = "1"

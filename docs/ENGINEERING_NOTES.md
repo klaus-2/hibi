@@ -17,7 +17,7 @@ This document records deliberate engineering boundaries so audits, contributors,
 
 - Rust backend commands (`src-tauri/src/*.rs`) remain independent of frontend TOML catalogs so backend logs stay self-contained and compile-time simple.
 - User-visible Rust errors that surface directly in the UI cross the IPC boundary using a structured machine-readable prefix `[HIBI_ERR:<CODE>] <fallback log text>`, decoded and localized on the frontend:
-  - 100% of user-reachable errors in `src-tauri/src/updater.rs` emit one of 50 `[HIBI_ERR:UPDATE_*]` codes (including `[HIBI_ERR:UPDATE_DOWNLOAD_CANCELLED]`, `[HIBI_ERR:UPDATE_DOWNLOAD_FAILED]`, `[HIBI_ERR:UPDATE_HTTP_STATUS]`, GitHub API/network errors, temp-dir/disk I/O errors, redirect allowlist enforcement, SHA-256 & Ed25519 signature verification, and installer launch).
+  - 100% of user-reachable errors in `src-tauri/src/updater.rs` emit one of 53 `[HIBI_ERR:UPDATE_*]` codes (including `[HIBI_ERR:UPDATE_DOWNLOAD_CANCELLED]`, `[HIBI_ERR:UPDATE_DOWNLOAD_FAILED]`, `[HIBI_ERR:UPDATE_HTTP_STATUS]`, GitHub API/network errors, temp-dir/disk I/O errors, redirect allowlist enforcement, SHA-256 & Ed25519 signature verification, and installer launch).
   - `src/lib/githubUpdater.ts` (`RUST_UPDATER_ERROR_CODES` / `localizeRustUpdaterError` / `parseRustUpdaterErrorCode` / `isRustUpdaterCancelledError`) decodes every code (plus legacy unprefixed strings), extracts structured parameters, and translates them via `ui_errors.update_*` across all 20 locales, enforced by a 1:1 Rust↔TS bijection contract test in `src/lib/runtime/packageManagerContract.test.ts`.
 
 ## 3. Cross-Platform Secret Storage & Live Keyring Testing

@@ -101,14 +101,12 @@ test("package.json pins Bun via packageManager and enforces a single canonical l
     `packageManager must be pinned to an exact Bun SemVer (e.g. bun@1.4.5), got: ${String(pkg.packageManager)}`
   );
 
-  // Canonical lockfile must exist
   assert.equal(
     fs.existsSync(path.join(REPO_ROOT, "bun.lock")),
     true,
     "Canonical lockfile bun.lock must exist at repository root"
   );
 
-  // Competing lockfiles must NOT exist ANYWHERE in the repository (root, brand-assets/, etc.)
   const scan = walkRepoForPackagesAndLockfiles(REPO_ROOT);
   assert.deepEqual(
     scan.competingLockfiles,
@@ -116,8 +114,6 @@ test("package.json pins Bun via packageManager and enforces a single canonical l
     `Competing lockfile(s) must not exist anywhere in the repository: ${scan.competingLockfiles.join(", ")}`
   );
 
-  // Sub-packages declaring dependencies/devDependencies (such as brand-assets/package.json)
-  // must pin the same Bun packageManager and include a local .npmrc disabling package-lock creation.
   assert.ok(
     scan.subPackages.includes("brand-assets/package.json"),
     "Expected brand-assets/package.json to be discovered by repo-wide sub-package audit"
@@ -150,7 +146,6 @@ test("package.json pins Bun via packageManager and enforces a single canonical l
     );
   }
 
-  // .gitignore and root .npmrc must prevent accidental recreation of package-lock.json
   const gitignore = fs.readFileSync(path.join(REPO_ROOT, ".gitignore"), "utf-8");
   assert.match(gitignore, /^package-lock\.json$/m, ".gitignore must ignore package-lock.json");
   assert.match(gitignore, /^npm-shrinkwrap\.json$/m, ".gitignore must ignore npm-shrinkwrap.json");
@@ -185,7 +180,6 @@ test("bun.lock stays in exact parity with package.json dependencies and devDepen
     "bun.lock workspaces[''].devDependencies must match package.json devDependencies exactly"
   );
 
-  // Verify every declared dependency has a resolved entry in bun.lock.packages
   const allDeclared = [...Object.keys(pkgDeps), ...Object.keys(pkgDevDeps)];
   for (const depName of allDeclared) {
     assert.equal(
@@ -219,10 +213,6 @@ test("GitHub Actions release workflow installs and tests with Bun (--frozen-lock
   assert.doesNotMatch(releaseYml, /\bnpm ci\b/, "release.yml must not invoke npm ci");
   assert.doesNotMatch(releaseYml, /cache:\s*npm\b/, "release.yml must not enable setup-node npm lockfile cache");
 
-  // Each platform runs its own live keyring verification inside the same job
-  // that builds its installer: the test still gates that platform's build, but
-  // a runner shortage on one platform (macOS arm64 capacity) can no longer
-  // block the builds of the other platforms.
   assert.match(
     releaseYml,
     /Run macOS live Apple Keychain & Rust runtime tests/,
@@ -307,7 +297,6 @@ test("live bun install --frozen-lockfile --dry-run --offline validates full depe
     return;
   }
 
-  // 1. Positive verification: real repo package.json + bun.lock must resolve cleanly offline with zero drift
   const clean = runIsolatedFrozenDryRun();
   assert.equal(
     clean.error,
@@ -320,7 +309,6 @@ test("live bun install --frozen-lockfile --dry-run --offline validates full depe
     `bun install --frozen-lockfile --dry-run --offline failed (lockfile drift or corrupted bun.lock):\n${clean.stderr || clean.stdout}`
   );
 
-  // 2. Negative calibration A: incompatible dependency bump in package.json must fail frozen resolution
   const depBumpDrift = runIsolatedFrozenDryRun((tmpDir) => {
     const pkgPath = path.join(tmpDir, "package.json");
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as PackageJsonContract;
@@ -333,7 +321,6 @@ test("live bun install --frozen-lockfile --dry-run --offline validates full depe
     "Calibration failed: bun --frozen-lockfile --dry-run must reject an un-locked dependency bump"
   );
 
-  // 3. Negative calibration B: missing transitive package in bun.lock must fail frozen resolution
   const missingTransitiveDrift = runIsolatedFrozenDryRun((tmpDir) => {
     const lockPath = path.join(tmpDir, "bun.lock");
     const raw = fs.readFileSync(lockPath, "utf-8");
@@ -376,7 +363,6 @@ test("brand-assets stays an isolated standalone package (documented in BRAND_KIT
     fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf-8")
   ) as FullPackageJsonContract;
 
-  // Root intentionally does NOT pull brand-assets into a Bun workspace
   if (Array.isArray(rootPkg.workspaces)) {
     assert.equal(
       rootPkg.workspaces.includes("brand-assets"),
@@ -468,14 +454,13 @@ test("Cross-platform Rust CI matrix enforces live DPAPI (Windows), Apple Keychai
   assert.match(notes, /HIBI_ERR:UPDATE_DOWNLOAD_CANCELLED/, "ENGINEERING_NOTES.md must document the Rust × i18n structured error-code boundary");
   assert.match(notes, /HIBI_ERR:UPDATE_DOWNLOAD_FAILED/, "ENGINEERING_NOTES.md must document HIBI_ERR:UPDATE_DOWNLOAD_FAILED");
   assert.match(notes, /HIBI_ERR:UPDATE_HTTP_STATUS/, "ENGINEERING_NOTES.md must document HIBI_ERR:UPDATE_HTTP_STATUS");
-  assert.match(notes, /50 `\[HIBI_ERR:UPDATE_\*\]`/, "ENGINEERING_NOTES.md must document all 50 Rust updater error codes");
+  assert.match(notes, /53 `\[HIBI_ERR:UPDATE_\*\]`/, "ENGINEERING_NOTES.md must document all 53 Rust updater error codes");
   assert.doesNotMatch(
     notes,
     /offline fallback release notes \(`githubUpdater\.ts`\)/,
     "ENGINEERING_NOTES.md must no longer classify githubUpdater.ts offline release notes as functional-linguistic-data"
   );
 
-  // Verify 1:1 bijection between all [HIBI_ERR:UPDATE_*] codes in Rust updater.rs and TS RUST_UPDATER_ERROR_CODES
   const updaterRs = fs.readFileSync(path.join(REPO_ROOT, "src-tauri/src/updater.rs"), "utf-8");
   const prodUpdaterRs = updaterRs.split(/#\[cfg\(test\)\]/)[0] ?? updaterRs;
   const rustCodes = Array.from(
@@ -488,14 +473,13 @@ test("Cross-platform Rust CI matrix enforces live DPAPI (Windows), Apple Keychai
   ).sort();
   const tsCodes = Array.from(new Set(Object.values(RUST_UPDATER_ERROR_CODES))).sort();
 
-  assert.equal(rustCodes.length, 50, `Expected 50 [HIBI_ERR:UPDATE_*] constants in updater.rs, found ${rustCodes.length}`);
+  assert.equal(rustCodes.length, 53, `Expected 53 [HIBI_ERR:UPDATE_*] constants in updater.rs, found ${rustCodes.length}`);
   assert.deepEqual(
     rustCodes,
     tsCodes,
     "1:1 bijection violated between Rust updater.rs ERR_UPDATE_* codes and TS RUST_UPDATER_ERROR_CODES"
   );
 
-  // Ensure zero unprefixed accented Portuguese user-facing error strings remain in production updater.rs
   const withoutInternalSpkiDecoder = prodUpdaterRs.replace(
     /fn\s+decode_ed25519_spki_base64[\s\S]*?\n\}/,
     ""
@@ -552,5 +536,4 @@ test("brand-assets standalone package manifest and isolated node_modules integri
     );
   }
 });
-
 

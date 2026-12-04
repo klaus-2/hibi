@@ -11,7 +11,7 @@ import {
   Eraser,
   ExternalLink,
   Eye,
-  Film,
+  Compass,
   ImagePlus,
   Languages,
   LayoutPanelTop,
@@ -2754,14 +2754,6 @@ export function TranslateView({
                       >
                         <ImagePlus className="h-3 w-3 text-[var(--hibi-accent)]" />
                         {t("ui_translate.ler_imagem")} </button>
-                      <button
-                        type="button"
-                        onClick={() => openProductTour("tour")}
-                        data-testid="mascot-open-studio-btn"
-                        className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--hibi-text-muted)] transition-colors hover:border-[var(--hibi-accent)]/50 hover:text-[var(--hibi-text)]"
-                      >
-                        <Film className="h-3 w-3 text-[var(--hibi-accent)]" />
-                        {t("ui_translate.animacao_assets")} </button>
                     </div>
                   ) : null}
                 </div>
@@ -2806,9 +2798,7 @@ export function TranslateView({
                     sourceLangCode={sourceLangCode}
                     targetLangCode={targetLangCode}
                     celebrateSeq={mascotCelebrateSeq}
-                    onClick={() => openProductTour("studio")}
-                    alt={t("ui_translate.abrir_estudio_de_animacao_assets_do_hibi")}
-                    title={t("ui_translate.abrir_estudio_de_animacao_assets_do_hibi")}
+                    alt={getLocalizedMascotMoodLabel(mascotMood)}
                     className="shrink-0"
                   />
                 ) : null}
@@ -2974,10 +2964,10 @@ export function TranslateView({
             <button
               type="button"
               data-testid="status-product-tour-btn"
-              onClick={() => openProductTour("tour")}
+              onClick={() => openProductTour()}
               className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-[11px] font-medium text-[var(--hibi-accent-text)] hover:text-[var(--hibi-text)]"
             >
-              <Film className="h-3 w-3" />
+              <Compass className="h-3 w-3" />
               <span>{t("ui_tour.launch_btn")}</span>
             </button>
             <button

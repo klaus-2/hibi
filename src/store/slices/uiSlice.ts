@@ -5,7 +5,6 @@ import type { HibiNavTab } from "@/types/hibi";
 import type {
   HibiStoreState,
   PendingMainTranslate,
-  ProductTourTab,
   ToastVariant,
   UiSlice,
 } from "@/store/types";
@@ -36,7 +35,6 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   topmost: false,
   onboardingOpen: false,
   productTourOpen: false,
-  productTourTab: "tour",
   comparisonMode: loadComparisonModeInitial(),
   extraOutputMode: null,
   ocrWorkspaceOpen: false,
@@ -82,8 +80,7 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
 
   setOnboardingOpen: (open: boolean) => set({ onboardingOpen: open }),
 
-  openProductTour: (tab: ProductTourTab = "tour") =>
-    set({ productTourOpen: true, productTourTab: tab }),
+  openProductTour: () => set({ productTourOpen: true }),
 
   closeProductTour: () => set({ productTourOpen: false }),
 

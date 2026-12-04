@@ -66,9 +66,7 @@ export function MainWindow() {
   const options = useHibiStore((s) => s.options);
   const onboardingOpen = useHibiStore((s) => s.onboardingOpen);
   const productTourOpen = useHibiStore((s) => s.productTourOpen);
-  const productTourTab = useHibiStore((s) => s.productTourTab);
   const closeProductTour = useHibiStore((s) => s.closeProductTour);
-  const activeTranslatorContext = useHibiStore((s) => s.activeTranslatorContext);
   const layoutConfig = useHibiStore((s) => s.layoutConfig);
   const updateLayoutConfig = useHibiStore((s) => s.updateLayoutConfig);
   const toggleToolbarVisible = useHibiStore((s) => s.toggleToolbarVisible);
@@ -363,13 +361,7 @@ export function MainWindow() {
       />
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <HibiMascotStudioModal
-        open={productTourOpen}
-        onClose={closeProductTour}
-        initialTab={productTourTab}
-        sourceLangCode={activeTranslatorContext.sourceLangCode || "auto"}
-        targetLangCode={activeTranslatorContext.targetLangCode || "en"}
-      />
+      <HibiMascotStudioModal open={productTourOpen} onClose={closeProductTour} />
       <WhatsNewModal />
       <OcrWorkspaceOverlay />
       <FloatingPopupPreview />

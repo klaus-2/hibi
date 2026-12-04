@@ -310,7 +310,7 @@ export function OnboardingView() {
                   size="sm"
                   variant="secondary"
                   data-testid="onboarding-product-tour-btn"
-                  onClick={() => openProductTour("tour")}
+                  onClick={() => openProductTour()}
                 >
                   <Compass className="h-3.5 w-3.5 text-[var(--hibi-accent-text)]" />
                   <span>{t("ui_tour.try_onboarding_cta")}</span>

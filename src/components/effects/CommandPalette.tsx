@@ -315,7 +315,7 @@ export function CommandPalette({
         group: t("palette.group_quick"),
         keywords: "tour promo demo remotion preview",
         icon: <Compass className="h-4 w-4" />,
-        run: () => openProductTour("tour"),
+        run: () => openProductTour(),
       },
       {
         id: "act-onboarding",

@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "亞毫秒查詢本機詞典，並透過 Ed25519 驗
 chapter_craft_title = "實色質感主題與 20 種語言"
 chapter_craft_summary = "在 Cozy Dark、OLED、石墨與淺色間切換，兼具 OKLCH AA 對比度與完整 RTL 支援。"
 try_onboarding_cta = "觀看 15 秒產品導覽"
+
+[tray_menu]
+tooltip = "Hibi — 日常翻譯助手"
+text_recognition = "文字辨識"
+enable_global_hotkeys = "啟用全域快捷鍵"
+mouse_mode = "滑鼠選字模式"
+mouse_enabled = "已啟用"
+mouse_show_icon = "顯示圖示"
+mouse_show_translation = "顯示翻譯"
+mouse_show_translation_and_read = "顯示翻譯並朗讀"
+options = "選項"
+about_hibi = "關於 Hibi"

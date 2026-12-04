@@ -4,6 +4,7 @@ import {
   ACCENT_PRESETS,
   SURFACE_PRESETS,
   computeHibiPalette,
+  normalizeSurface,
   resolveThemeCanvasHex,
 } from "@/theme/hibiTheme";
 import { contrastRatio } from "@/lib/utils";
@@ -21,6 +22,14 @@ function hexLuminance(hex: string): number {
 const DARK_SURFACES: SurfaceMode[] = ["cozy-dark", "oled", "graphite"];
 
 describe("hibiTheme — dark surface palettes, elevation & WCAG contrast", () => {
+  it("uses graphite (#181A20) as the default and fallback surface instead of cozy-dark", () => {
+    assert.equal(DEFAULT_HIBI_THEME.surface, "graphite");
+    assert.equal(normalizeSurface(undefined), "graphite");
+    assert.equal(normalizeSurface("unknown-legacy-surface"), "graphite");
+    assert.equal(normalizeSurface("cozy-dark"), "cozy-dark");
+    assert.equal(resolveThemeCanvasHex(DEFAULT_HIBI_THEME), "#181A20");
+  });
+
   it("keeps computeHibiPalette bgHex, resolveThemeCanvasHex, and SURFACE_PRESETS previewBg in exact sync", () => {
     for (const preset of SURFACE_PRESETS) {
       const theme = { ...DEFAULT_HIBI_THEME, surface: preset.id };

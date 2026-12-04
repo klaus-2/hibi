@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Шукайте в локальних словник
 chapter_craft_title = "Цільні поверхні та 20 мов"
 chapter_craft_summary = "Перемикайте Cozy Dark, OLED, Графіт і Світлу з контрастом OKLCH AA та підтримкою RTL."
 try_onboarding_cta = "Дивитись 15-сек. тур"
+
+[tray_menu]
+tooltip = "Hibi — Щоденний помічник"
+text_recognition = "Розпізнавання тексту"
+enable_global_hotkeys = "Увімкнути глобальні гарячі клавіші"
+mouse_mode = "Режим миші"
+mouse_enabled = "Увімкнено"
+mouse_show_icon = "Показувати значок"
+mouse_show_translation = "Показувати переклад"
+mouse_show_translation_and_read = "Показувати переклад і озвучувати"
+options = "Параметри"
+about_hibi = "Про Hibi"

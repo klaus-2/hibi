@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "ابحث في القواميس المحلية بأ�
 chapter_craft_title = "أسطح صلبة و20 لغة"
 chapter_craft_summary = "بدّل بين Cozy Dark وOLED وGraphite والفاتح بتباين OKLCH AA ودعم RTL أصلي."
 try_onboarding_cta = "شاهد جولة 15 ثانية"
+
+[tray_menu]
+tooltip = "Hibi — رفيقك اليومي"
+text_recognition = "التعرف على النص"
+enable_global_hotkeys = "تفعيل الاختصارات العامة"
+mouse_mode = "وضع الفأرة"
+mouse_enabled = "مفعّل"
+mouse_show_icon = "إظهار الأيقونة"
+mouse_show_translation = "إظهار الترجمة"
+mouse_show_translation_and_read = "إظهار الترجمة والقراءة"
+options = "الخيارات"
+about_hibi = "حول Hibi"

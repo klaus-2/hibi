@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Yerel sözlükleri 1 ms altında sorgulayın ve Ed2
 chapter_craft_title = "Katı Yüzeyler ve 20 Dil"
 chapter_craft_summary = "Cozy Dark, OLED, Grafit ve Açık arasında AA OKLCH kontrastı ve tam RTL desteğiyle geçiş yapın."
 try_onboarding_cta = "15 sn Ürün Turunu İzle"
+
+[tray_menu]
+tooltip = "Hibi — Günlük Yardımcı"
+text_recognition = "Metin tanıma"
+enable_global_hotkeys = "Genel kısayolları etkinleştir"
+mouse_mode = "Fare modu"
+mouse_enabled = "Etkin"
+mouse_show_icon = "Simgeyi göster"
+mouse_show_translation = "Çeviriyi göster"
+mouse_show_translation_and_read = "Çeviriyi göster ve sesli oku"
+options = "Seçenekler"
+about_hibi = "Hibi Hakkında"

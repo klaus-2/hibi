@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Sök i lokala ordböcker under 1 ms och bygg ut med
 chapter_craft_title = "Solida ytor & 20 språk"
 chapter_craft_summary = "Växla mellan Cozy Dark, OLED, Grafit och Ljust med AA OKLCH-kontrast och fullt RTL-stöd."
 try_onboarding_cta = "Se 15s produkttur"
+
+[tray_menu]
+tooltip = "Hibi — Daglig följeslagare"
+text_recognition = "Textigenkänning"
+enable_global_hotkeys = "Aktivera globala kortkommandon"
+mouse_mode = "Musläge"
+mouse_enabled = "Aktiverat"
+mouse_show_icon = "Visa ikon"
+mouse_show_translation = "Visa översättning"
+mouse_show_translation_and_read = "Visa översättning och läs upp"
+options = "Alternativ"
+about_hibi = "Om Hibi"

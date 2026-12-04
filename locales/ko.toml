@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "1ms 미만으로 로컬 사전을 조회하고 Ed25
 chapter_craft_title = "솔리드 서피스 및 20개 언어"
 chapter_craft_summary = "Cozy Dark, OLED, Graphite, Light를 전환하며 OKLCH AA 대비와 RTL을 완벽 지원합니다."
 try_onboarding_cta = "15초 제품 투어 보기"
+
+[tray_menu]
+tooltip = "Hibi — 데일리 컴패니언"
+text_recognition = "텍스트 인식"
+enable_global_hotkeys = "전역 단축키 사용"
+mouse_mode = "마우스 모드"
+mouse_enabled = "사용 중"
+mouse_show_icon = "아이콘 표시"
+mouse_show_translation = "번역 표시"
+mouse_show_translation_and_read = "번역 표시 및 읽기"
+options = "옵션"
+about_hibi = "Hibi 정보"

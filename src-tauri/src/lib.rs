@@ -159,6 +159,26 @@ pub struct OcrWorkspacePayloadDto {
     pub initial_result: Option<OcrStructuredResultDto>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayMenuLabels {
+    pub tooltip: String,
+    pub open_hibi: String,
+    pub text_recognition: String,
+    pub dictionary: String,
+    pub history: String,
+    pub keyboard: String,
+    pub enable_global_hotkeys: String,
+    pub mouse_mode: String,
+    pub mouse_enabled: String,
+    pub mouse_show_icon: String,
+    pub mouse_show_translation: String,
+    pub mouse_show_translation_and_read: String,
+    pub options: String,
+    pub about_hibi: String,
+    pub exit: String,
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub options: Arc<RwLock<Options>>,
@@ -179,6 +199,7 @@ pub struct AppState {
     pub available_themes: Vec<String>,
     pub initial_locale: LoadedLocale,
     pub cached_locale: Arc<RwLock<LoadedLocale>>,
+    pub tray_labels: Arc<RwLock<Option<TrayMenuLabels>>>,
     pub available_locales: Vec<String>,
     pub window_queries: Arc<Mutex<BTreeMap<String, String>>>,
     pub popup_anchor: Arc<Mutex<Option<(f64, f64)>>>,
@@ -246,6 +267,11 @@ impl AppState {
             options.advanced.enable_mouse_mode_on_ctrl,
         );
 
+        let initial_tray_labels: Option<TrayMenuLabels> =
+            fs::read_to_string(paths.data_dir.join("tray_labels.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<TrayMenuLabels>(&raw).ok());
+
         Ok(Self {
             paths,
             options: Arc::new(RwLock::new(options)),
@@ -265,6 +291,7 @@ impl AppState {
             initial_theme,
             available_themes,
             cached_locale: Arc::new(RwLock::new(initial_locale.clone())),
+            tray_labels: Arc::new(RwLock::new(initial_tray_labels)),
             initial_locale,
             available_locales,
             window_queries: Arc::new(Mutex::new(BTreeMap::new())),
@@ -3228,9 +3255,9 @@ fn theme_bg_color(theme: &HibiThemeConfig) -> Color {
     }
     match clean.surface.as_str() {
         "oled" => Color(0, 0, 0, 255),
-        "graphite" => Color(24, 26, 32, 255),
+        "cozy-dark" => Color(19, 17, 27, 255),
         "light" => Color(250, 248, 252, 255),
-        _ => Color(19, 17, 27, 255),
+        _ => Color(24, 26, 32, 255),
     }
 }
 
@@ -4147,6 +4174,14 @@ fn apply_autostart(enabled: bool) {
     }
 }
 
+fn resolve_tray_tooltip(app: &AppHandle) -> String {
+    app.try_state::<AppState>()
+        .and_then(|s| s.tray_labels.read().ok().and_then(|g| g.clone()))
+        .map(|l| l.tooltip.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Hibi — Daily Companion".to_string())
+}
+
 fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let state = app.state::<AppState>();
     let (hotkeys_on, mouse_on, mouse_mode) = match state.options.read() {
@@ -4157,44 +4192,146 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         ),
         Err(_) => (true, false, 0),
     };
+    let custom = state.tray_labels.read().ok().and_then(|g| g.clone());
     let loc = locale_for(app);
-    let t = |id: i32, fallback: &str| menu_label(&loc, 5, id, fallback);
+    let pick = |custom_val: Option<&str>, legacy_id: Option<i32>, fallback: &str| -> String {
+        if let Some(s) = custom_val.map(str::trim).filter(|s| !s.is_empty()) {
+            return s.to_string();
+        }
+        if let Some(id) = legacy_id {
+            return menu_label(&loc, 5, id, fallback);
+        }
+        fallback.to_string()
+    };
 
-    let show_main = MenuItemBuilder::with_id("tray_show_main", "Open Hibi").build(app)?;
+    let show_main = MenuItemBuilder::with_id(
+        "tray_show_main",
+        pick(custom.as_ref().map(|c| c.open_hibi.as_str()), None, "Open Hibi"),
+    )
+    .build(app)?;
     let sep0 = PredefinedMenuItem::separator(app)?;
-    let ocr = MenuItemBuilder::with_id("tray_ocr", t(5, "Text recognition")).build(app)?;
-    let dictionary = MenuItemBuilder::with_id("tray_dictionary", t(10, "Dictionary")).build(app)?;
-    let history = MenuItemBuilder::with_id("tray_history", t(20, "History")).build(app)?;
-    let keyboard = MenuItemBuilder::with_id("tray_keyboard", t(30, "Keyboard")).build(app)?;
-    let hotkeys = CheckMenuItemBuilder::with_id("tray_toggle_hotkeys", t(36, "Enable global hotkeys"))
-        .checked(hotkeys_on)
-        .build(app)?;
-    let m_enabled = CheckMenuItemBuilder::with_id("tray_mouse_enabled", t(50, "Enabled"))
-        .checked(mouse_on)
-        .build(app)?;
-    let m_icon = CheckMenuItemBuilder::with_id("tray_mouse_mode_0", t(60, "Show icon"))
-        .checked(mouse_mode == 0)
-        .build(app)?;
-    let m_translation =
-        CheckMenuItemBuilder::with_id("tray_mouse_mode_1", t(70, "Show translation"))
-            .checked(mouse_mode == 1)
-            .build(app)?;
+    let ocr = MenuItemBuilder::with_id(
+        "tray_ocr",
+        pick(
+            custom.as_ref().map(|c| c.text_recognition.as_str()),
+            Some(5),
+            "Text recognition",
+        ),
+    )
+    .build(app)?;
+    let dictionary = MenuItemBuilder::with_id(
+        "tray_dictionary",
+        pick(
+            custom.as_ref().map(|c| c.dictionary.as_str()),
+            Some(10),
+            "Dictionary",
+        ),
+    )
+    .build(app)?;
+    let history = MenuItemBuilder::with_id(
+        "tray_history",
+        pick(
+            custom.as_ref().map(|c| c.history.as_str()),
+            Some(20),
+            "History",
+        ),
+    )
+    .build(app)?;
+    let keyboard = MenuItemBuilder::with_id(
+        "tray_keyboard",
+        pick(
+            custom.as_ref().map(|c| c.keyboard.as_str()),
+            Some(30),
+            "Keyboard",
+        ),
+    )
+    .build(app)?;
+    let hotkeys = CheckMenuItemBuilder::with_id(
+        "tray_toggle_hotkeys",
+        pick(
+            custom.as_ref().map(|c| c.enable_global_hotkeys.as_str()),
+            Some(36),
+            "Enable global hotkeys",
+        ),
+    )
+    .checked(hotkeys_on)
+    .build(app)?;
+    let m_enabled = CheckMenuItemBuilder::with_id(
+        "tray_mouse_enabled",
+        pick(
+            custom.as_ref().map(|c| c.mouse_enabled.as_str()),
+            Some(50),
+            "Enabled",
+        ),
+    )
+    .checked(mouse_on)
+    .build(app)?;
+    let m_icon = CheckMenuItemBuilder::with_id(
+        "tray_mouse_mode_0",
+        pick(
+            custom.as_ref().map(|c| c.mouse_show_icon.as_str()),
+            Some(60),
+            "Show icon",
+        ),
+    )
+    .checked(mouse_mode == 0)
+    .build(app)?;
+    let m_translation = CheckMenuItemBuilder::with_id(
+        "tray_mouse_mode_1",
+        pick(
+            custom.as_ref().map(|c| c.mouse_show_translation.as_str()),
+            Some(70),
+            "Show translation",
+        ),
+    )
+    .checked(mouse_mode == 1)
+    .build(app)?;
     let m_read = CheckMenuItemBuilder::with_id(
         "tray_mouse_mode_2",
-        t(71, "Show translation and read"),
+        pick(
+            custom
+                .as_ref()
+                .map(|c| c.mouse_show_translation_and_read.as_str()),
+            Some(71),
+            "Show translation and read",
+        ),
     )
     .checked(mouse_mode == 2)
     .build(app)?;
     let sep_mouse = PredefinedMenuItem::separator(app)?;
     let mouse_sub = Submenu::with_items(
         app,
-        t(40, "Mouse mode"),
+        pick(
+            custom.as_ref().map(|c| c.mouse_mode.as_str()),
+            Some(40),
+            "Mouse mode",
+        ),
         true,
         &[&m_enabled, &sep_mouse, &m_icon, &m_translation, &m_read],
     )?;
-    let options = MenuItemBuilder::with_id("tray_options", t(80, "Options")).build(app)?;
-    let about = MenuItemBuilder::with_id("tray_about", "About Hibi").build(app)?;
-    let exit = MenuItemBuilder::with_id("tray_exit", t(100, "Exit")).build(app)?;
+    let options = MenuItemBuilder::with_id(
+        "tray_options",
+        pick(
+            custom.as_ref().map(|c| c.options.as_str()),
+            Some(80),
+            "Options",
+        ),
+    )
+    .build(app)?;
+    let about = MenuItemBuilder::with_id(
+        "tray_about",
+        pick(
+            custom.as_ref().map(|c| c.about_hibi.as_str()),
+            None,
+            "About Hibi",
+        ),
+    )
+    .build(app)?;
+    let exit = MenuItemBuilder::with_id(
+        "tray_exit",
+        pick(custom.as_ref().map(|c| c.exit.as_str()), Some(100), "Exit"),
+    )
+    .build(app)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let sep3 = PredefinedMenuItem::separator(app)?;
@@ -4225,7 +4362,30 @@ fn refresh_tray_menu(app: &AppHandle) {
         if let Ok(menu) = build_tray_menu(app) {
             let _ = tray.set_menu(Some(menu));
         }
+        let tooltip = resolve_tray_tooltip(app);
+        let _ = tray.set_tooltip(Some(&tooltip));
     }
+}
+
+#[tauri::command]
+fn sync_tray_menu_labels(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    labels: TrayMenuLabels,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.tray_labels.write() {
+        *guard = Some(labels.clone());
+    }
+    if let Ok(serialized) = serde_json::to_string(&labels) {
+        let _ = fs::create_dir_all(&state.paths.data_dir);
+        let target = state.paths.data_dir.join("tray_labels.json");
+        let tmp = state.paths.data_dir.join("tray_labels.json.tmp");
+        if fs::write(&tmp, serialized).is_ok() {
+            let _ = fs::rename(&tmp, &target);
+        }
+    }
+    refresh_tray_menu(&app);
+    Ok(())
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -4236,6 +4396,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .map(|o| o.general.mouse_mode_on)
         .unwrap_or(false);
     let menu = build_tray_menu(app)?;
+    let tooltip = resolve_tray_tooltip(app);
 
     let icon_name = if mouse_on { "tray_mouse_active.png" } else { "tray_default.png" };
     let icon_path = state.paths.assets_dir.join("hibi").join(icon_name);
@@ -4250,7 +4411,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("main-tray")
         .icon(icon)
-        .tooltip("Hibi — Daily Companion")
+        .tooltip(&tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| match event {
@@ -5081,6 +5242,7 @@ pub fn run() {
             toggle_tray_flyout,
             hide_tray_flyout,
             set_tray_flyout_height,
+            sync_tray_menu_labels,
             show_main_window_cmd,
             save_hibi_theme,
             get_single_instance_status,

@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Raadpleeg lokale woordenboeken onder 1 ms en breid 
 chapter_craft_title = "Solide thema’s & 20 talen"
 chapter_craft_summary = "Wissel tussen Cozy Dark, OLED, Grafiet en Licht met AA OKLCH-contrast en volledige RTL-ondersteuning."
 try_onboarding_cta = "Bekijk 15s producttour"
+
+[tray_menu]
+tooltip = "Hibi — Dagelijkse metgezel"
+text_recognition = "Tekstherkenning"
+enable_global_hotkeys = "Globale sneltoetsen inschakelen"
+mouse_mode = "Muismodus"
+mouse_enabled = "Ingeschakeld"
+mouse_show_icon = "Pictogram tonen"
+mouse_show_translation = "Vertaling tonen"
+mouse_show_translation_and_read = "Vertaling tonen en voorlezen"
+options = "Opties"
+about_hibi = "Over Hibi"

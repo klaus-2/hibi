@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Przeszukuj lokalne słowniki poniżej 1 ms i korzys
 chapter_craft_title = "Jednolite motywy i 20 języków"
 chapter_craft_summary = "Przełączaj Cozy Dark, OLED, Grafit i Jasny z kontrastem OKLCH AA i pełną obsługą RTL."
 try_onboarding_cta = "Zobacz 15-sek. prezentację"
+
+[tray_menu]
+tooltip = "Hibi — Codzienny asystent"
+text_recognition = "Rozpoznawanie tekstu"
+enable_global_hotkeys = "Włącz globalne skróty klawiszowe"
+mouse_mode = "Tryb myszy"
+mouse_enabled = "Włączony"
+mouse_show_icon = "Pokaż ikonę"
+mouse_show_translation = "Pokaż tłumaczenie"
+mouse_show_translation_and_read = "Pokaż tłumaczenie i przeczytaj"
+options = "Opcje"
+about_hibi = "O programie Hibi"

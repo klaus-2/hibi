@@ -244,7 +244,7 @@ export interface ComputedHibiPalette {
 export function normalizeSurface(raw: string | undefined): SurfaceMode {
   if (raw === "sakura-day" || raw === "light") return "light";
   if (raw === "oled" || raw === "graphite" || raw === "cozy-dark") return raw;
-  return "cozy-dark";
+  return "graphite";
 }
 
 export function normalizeHibiTheme(theme: Partial<HibiThemeConfig> | undefined): HibiThemeConfig {

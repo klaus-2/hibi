@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "1 ms से कम में स्थानीय 
 chapter_craft_title = "सॉलिड सरफेस और 20 भाषाएँ"
 chapter_craft_summary = "AA OKLCH कॉन्ट्रास्ट और पूर्ण RTL समर्थन के साथ Cozy Dark, OLED, Graphite व Light के बीच स्विच करें।"
 try_onboarding_cta = "15 सेकंड का टूर देखें"
+
+[tray_menu]
+tooltip = "Hibi — दैनिक साथी"
+text_recognition = "टेक्स्ट पहचान"
+enable_global_hotkeys = "ग्लोबल हॉटकी सक्षम करें"
+mouse_mode = "माउस मोड"
+mouse_enabled = "सक्रिय"
+mouse_show_icon = "आइकन दिखाएँ"
+mouse_show_translation = "अनुवाद दिखाएँ"
+mouse_show_translation_and_read = "अनुवाद दिखाएँ और पढ़ें"
+options = "विकल्प"
+about_hibi = "Hibi के बारे में"

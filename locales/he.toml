@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "חפש במילונים מקומיים בפחות �
 chapter_craft_title = "משטחים מוצקים ו-20 שפות"
 chapter_craft_summary = "עבור בין Cozy Dark, OLED, Graphite ובהיר עם ניגודיות OKLCH AA ותמיכת RTL מלאה."
 try_onboarding_cta = "צפה בסיור של 15 שניות"
+
+[tray_menu]
+tooltip = "Hibi — מלווה יומיומי"
+text_recognition = "זיהוי טקסט"
+enable_global_hotkeys = "הפעל קיצורי מקשים גלובליים"
+mouse_mode = "מצב עכבר"
+mouse_enabled = "מופעל"
+mouse_show_icon = "הצג סמל"
+mouse_show_translation = "הצג תרגום"
+mouse_show_translation_and_read = "הצג תרגום והקרא"
+options = "אפשרויות"
+about_hibi = "אודות Hibi"

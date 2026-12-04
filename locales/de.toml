@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Durchsuche lokale Wörterbücher unter 1 ms und nut
 chapter_craft_title = "Solide Flächen & 20 Sprachen"
 chapter_craft_summary = "Wechsle zwischen Cozy Dark, OLED, Graphit und Hell mit AA-OKLCH-Kontrast und voller RTL-Unterstützung."
 try_onboarding_cta = "15s-Produkttour ansehen"
+
+[tray_menu]
+tooltip = "Hibi — Täglicher Begleiter"
+text_recognition = "Texterkennung"
+enable_global_hotkeys = "Globale Tastenkürzel aktivieren"
+mouse_mode = "Mausmodus"
+mouse_enabled = "Aktiviert"
+mouse_show_icon = "Symbol anzeigen"
+mouse_show_translation = "Übersetzung anzeigen"
+mouse_show_translation_and_read = "Übersetzung anzeigen und vorlesen"
+options = "Optionen"
+about_hibi = "Über Hibi"

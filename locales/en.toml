@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Query local dictionaries in under 1 ms and extend w
 chapter_craft_title = "Solid Surfaces & 20 Locales"
 chapter_craft_summary = "Switch between Cozy Dark, OLED, Graphite, and Light with AA OKLCH contrast and full RTL support."
 try_onboarding_cta = "Watch 15s Product Tour"
+
+[tray_menu]
+tooltip = "Hibi — Daily Companion"
+text_recognition = "Text recognition"
+enable_global_hotkeys = "Enable global hotkeys"
+mouse_mode = "Mouse mode"
+mouse_enabled = "Enabled"
+mouse_show_icon = "Show icon"
+mouse_show_translation = "Show translation"
+mouse_show_translation_and_read = "Show translation and read"
+options = "Options"
+about_hibi = "About Hibi"

@@ -27,7 +27,7 @@ export interface HibiThemeConfig {
 }
 
 export const DEFAULT_HIBI_THEME: HibiThemeConfig = {
-  surface: "cozy-dark",
+  surface: "graphite",
   accentHue: 268,
   accentChroma: 0.175,
   customBgHex: "",

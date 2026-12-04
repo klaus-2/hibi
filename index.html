@@ -43,8 +43,22 @@
             var raw = window.localStorage.getItem("hibi:active-theme:v1");
             if (raw) t = JSON.parse(raw);
           }
-          if (!t || typeof t !== "object") return;
-          var s = t.surface === "sakura-day" ? "light" : t.surface;
+          if (!t || typeof t !== "object") {
+            var r0 = document.documentElement;
+            r0.dataset.surface = "graphite";
+            r0.classList.add("dark");
+            r0.style.colorScheme = "dark";
+            r0.style.backgroundColor = "#181A20";
+            r0.style.setProperty("--hibi-bg", "#181A20");
+            r0.style.setProperty("--hibi-bg-canvas", "#181A20");
+            return;
+          }
+          var s =
+            t.surface === "sakura-day" || t.surface === "light"
+              ? "light"
+              : t.surface === "oled" || t.surface === "cozy-dark" || t.surface === "graphite"
+                ? t.surface
+                : "graphite";
           var bg =
             t.customBgHex && /^#[0-9a-fA-F]{6}$/.test(t.customBgHex)
               ? t.customBgHex
@@ -52,12 +66,12 @@
                 ? "#FAF8FC"
                 : s === "oled"
                   ? "#000000"
-                  : s === "graphite"
-                    ? "#181A20"
-                    : "#13111B";
+                  : s === "cozy-dark"
+                    ? "#13111B"
+                    : "#181A20";
           var isDark = s !== "light";
           var r = document.documentElement;
-          r.dataset.surface = s || "cozy-dark";
+          r.dataset.surface = s;
           r.classList.toggle("dark", isDark);
           r.style.colorScheme = isDark ? "dark" : "light";
           r.style.backgroundColor = bg;

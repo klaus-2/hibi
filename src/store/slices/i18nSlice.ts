@@ -20,8 +20,10 @@ import {
 import {
   computeLocaleCoverage,
   DEFAULT_REFERENCE_LOCALE,
+  translateFromCatalog,
   translateNow,
 } from "@/lib/i18n/i18nEngine";
+import { syncNativeTrayMenuLabels } from "@/lib/i18n/trayMenuI18n";
 import {
   STORAGE_DIR_PREFERENCE_KEY,
   STORAGE_RESOLVED_DIR_KEY,
@@ -163,6 +165,16 @@ function isLazyStubLocale(locale: ParsedTomlLocale | undefined): boolean {
   );
 }
 
+function syncTrayMenuForCatalog(
+  locales: Record<string, ParsedTomlLocale>,
+  activeCode: string
+): void {
+  if (isLazyStubLocale(locales[activeCode])) return;
+  void syncNativeTrayMenuLabels((key, params, fallback) =>
+    translateFromCatalog(locales, activeCode, key, params, fallback)
+  );
+}
+
 const INITIAL_BUNDLED_LOCALES = loadBundledTomlLocales();
 
 function buildInitialCatalog(): {
@@ -240,6 +252,9 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
       if (!isLazyStubLocale(cur)) return;
       const nextLocales = { ...get().uiLocales, [loaded.meta.code]: loaded };
       set({ uiLocales: nextLocales });
+      if (get().activeUiLocale === loaded.meta.code) {
+        syncTrayMenuForCatalog(nextLocales, loaded.meta.code);
+      }
     });
   };
 
@@ -249,7 +264,11 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
       if (!loaded) return;
       const cur = get().uiLocales[loaded.meta.code];
       if (!isLazyStubLocale(cur)) return;
-      set({ uiLocales: { ...get().uiLocales, [loaded.meta.code]: loaded } });
+      const nextLocales = { ...get().uiLocales, [loaded.meta.code]: loaded };
+      set({ uiLocales: nextLocales });
+      if (get().activeUiLocale === loaded.meta.code) {
+        syncTrayMenuForCatalog(nextLocales, loaded.meta.code);
+      }
     });
   }
 
@@ -273,6 +292,7 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
       );
       set({ activeUiLocale: code, resolvedUiDirection });
       hydrateLocaleChunkIfNeeded(code);
+      syncTrayMenuForCatalog(get().uiLocales, code);
     },
 
     setUiDirectionPreference: (preference) => {
@@ -348,6 +368,9 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
         uiLocales: nextLocales,
         uiCoverageMap: buildCoverageMap(nextLocales),
       });
+      if (get().activeUiLocale === code) {
+        syncTrayMenuForCatalog(nextLocales, code);
+      }
     },
 
     saveRawTomlLocale: async (code, rawToml) => {
@@ -396,6 +419,9 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
         uiCoverageMap: buildCoverageMap(nextLocales),
         resolvedUiDirection: nextResolvedDir,
       });
+      if (get().activeUiLocale === targetCode) {
+        syncTrayMenuForCatalog(nextLocales, targetCode);
+      }
 
       await persistLocaleToServer(targetCode, rawToml);
       return existing ? finalLocale : finalLocale;
@@ -494,6 +520,7 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
         uiLocales: nextLocales,
         uiCoverageMap: buildCoverageMap(nextLocales),
       });
+      syncTrayMenuForCatalog(nextLocales, nextActive);
 
       await deleteLocaleOverrideOnServer(code);
     },
@@ -543,6 +570,7 @@ export const createI18nSlice: StateCreator<HibiStoreState, [], [], I18nSlice> = 
         uiLocales: currentLocales,
         uiCoverageMap: buildCoverageMap(currentLocales),
       });
+      syncTrayMenuForCatalog(currentLocales, get().activeUiLocale);
     },
   };
 };

@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "Tra từ điển cục bộ dưới 1 ms và mở r
 chapter_craft_title = "Bề mặt đặc & 20 ngôn ngữ"
 chapter_craft_summary = "Chuyển đổi giữa Cozy Dark, OLED, Graphite và Sáng với độ tương phản OKLCH AA và hỗ trợ RTL."
 try_onboarding_cta = "Xem tour sản phẩm 15 giây"
+
+[tray_menu]
+tooltip = "Hibi — Trợ lý hằng ngày"
+text_recognition = "Nhận dạng văn bản"
+enable_global_hotkeys = "Bật phím tắt toàn cục"
+mouse_mode = "Chế độ chuột"
+mouse_enabled = "Đã bật"
+mouse_show_icon = "Hiển thị biểu tượng"
+mouse_show_translation = "Hiển thị bản dịch"
+mouse_show_translation_and_read = "Hiển thị bản dịch và đọc"
+options = "Tùy chọn"
+about_hibi = "Giới thiệu về Hibi"

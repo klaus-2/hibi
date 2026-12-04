@@ -587,7 +587,7 @@ pub struct HibiThemeConfig {
 impl Default for HibiThemeConfig {
     fn default() -> Self {
         Self {
-            surface: "cozy-dark".to_string(),
+            surface: "graphite".to_string(),
             accent_hue: 268.0,
             accent_chroma: 0.175,
             custom_bg_hex: String::new(),
@@ -611,7 +611,7 @@ impl HibiThemeConfig {
         if self.surface == "sakura-day" {
             self.surface = "light".to_string();
         } else if !["cozy-dark", "oled", "graphite", "light"].contains(&self.surface.as_str()) {
-            self.surface = "cozy-dark".to_string();
+            self.surface = "graphite".to_string();
         }
         if !["compact", "comfortable", "spacious"].contains(&self.density.as_str()) {
             self.density = "comfortable".to_string();
@@ -1161,7 +1161,7 @@ mod tests {
     #[test]
     fn hibi_theme_defaults_roundtrip_and_sanitize() {
         let opts = Options::default();
-        assert_eq!(opts.hibi_theme.surface, "cozy-dark");
+        assert_eq!(opts.hibi_theme.surface, "graphite");
         assert!(!opts.hibi_theme.light_mode);
         assert!(!opts.application.onboarding_completed);
         assert!(!opts.advanced.switch_mouse_mode_on_tray_click);
@@ -1188,7 +1188,7 @@ mod tests {
             ..HibiThemeConfig::default()
         }
         .sanitized();
-        assert_eq!(dirty.surface, "cozy-dark");
+        assert_eq!(dirty.surface, "graphite");
         assert_eq!(dirty.accent_hue, 360.0);
         assert_eq!(dirty.accent_chroma, 0.28);
         assert_eq!(dirty.font_scale, 0.85);
@@ -1209,7 +1209,7 @@ mod tests {
             ..HibiThemeConfig::default()
         }
         .sanitized();
-        assert_eq!(legacy_glass.surface, "cozy-dark");
+        assert_eq!(legacy_glass.surface, "graphite");
     }
 
     #[test]

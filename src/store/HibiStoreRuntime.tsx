@@ -14,7 +14,8 @@ import {
   localizeInstallErrorRecord,
   normalizeUpdateOptions,
 } from "@/lib/githubUpdater";
-import { translateNow } from "@/lib/i18n/i18nEngine";
+import { translateFromCatalog, translateNow } from "@/lib/i18n/i18nEngine";
+import { syncNativeTrayMenuLabels } from "@/lib/i18n/trayMenuI18n";
 import { normalizeInternetOptions } from "@/lib/resilience/resilienceConfig";
 import {
   SINGLE_INSTANCE_EVENT_NAME,
@@ -114,6 +115,16 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
     const cancelIdleHandles: (() => void)[] = [];
 
     applyHibiThemeToDocument(useHibiStore.getState().hibiTheme ?? readInitialHibiTheme());
+
+    if (isMainWindow) {
+      const i18nState = useHibiStore.getState();
+      const activeLoc = i18nState.uiLocales[i18nState.activeUiLocale];
+      if (activeLoc && Object.keys(activeLoc.messages).length > 0) {
+        void syncNativeTrayMenuLabels((key, params, fallback) =>
+          translateFromCatalog(i18nState.uiLocales, i18nState.activeUiLocale, key, params, fallback)
+        );
+      }
+    }
 
     // Instant Frame-0 hydration from warm localStorage snapshot so secondary windows
     // (options, about, popup, screen-capture, etc.) render populated UI immediately before IPC resolves.

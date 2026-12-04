@@ -3108,3 +3108,15 @@ chapter_ecosystem_summary = "ローカル辞書を 1ms 未満で検索し、Ed25
 chapter_craft_title = "ソリッドテーマ & 20言語対応"
 chapter_craft_summary = "Cozy Dark・OLED・Graphite・Light を切り替え、OKLCH AA コントラストと RTL に完全対応します。"
 try_onboarding_cta = "15秒製品ツアーを見る"
+
+[tray_menu]
+tooltip = "Hibi — デイリーコンパニオン"
+text_recognition = "テキスト認識"
+enable_global_hotkeys = "グローバルショートカットを有効にする"
+mouse_mode = "マウスモード"
+mouse_enabled = "有効"
+mouse_show_icon = "アイコンを表示"
+mouse_show_translation = "翻訳を表示"
+mouse_show_translation_and_read = "翻訳を表示して読み上げる"
+options = "オプション"
+about_hibi = "Hibi について"

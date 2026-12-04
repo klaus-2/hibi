@@ -23,30 +23,30 @@
 }
 
 :root {
-  --hibi-bg: #13111b;
-  --hibi-bg-canvas: #13111b;
-  --hibi-sidebar: #181523;
-  --hibi-surface: #1d1a2a;
-  --hibi-surface-solid: #1d1a2a;
-  --hibi-elevated: #272338;
-  --hibi-input-bg: #151220;
-  --hibi-text: #f3effa;
-  --hibi-text-muted: #a9a0bc;
-  --hibi-border: rgba(232, 222, 255, 0.085);
-  --hibi-border-strong: rgba(232, 222, 255, 0.17);
+  --hibi-bg: #181a20;
+  --hibi-bg-canvas: #181a20;
+  --hibi-sidebar: #14161b;
+  --hibi-surface: #21242c;
+  --hibi-surface-solid: #21242c;
+  --hibi-elevated: #2b2f3a;
+  --hibi-input-bg: #16181e;
+  --hibi-text: #f1f3f7;
+  --hibi-text-muted: #98a0b0;
+  --hibi-border: rgba(226, 232, 246, 0.095);
+  --hibi-border-strong: rgba(226, 232, 246, 0.185);
   --hibi-accent: #7363f8;
   --hibi-accent-text: #c2b6ff;
   --hibi-accent-btn-top: #7f70ff;
   --hibi-accent-btn-bottom: #6656ea;
   --hibi-accent-glow: transparent;
-  --hibi-accent-pill-bg: #221d38;
-  --hibi-accent-pill-border: #6051a8;
-  --hibi-accent-soft: #221d38;
-  --hibi-accent-border: #6051a8;
+  --hibi-accent-pill-bg: #272535;
+  --hibi-accent-pill-border: #665ea8;
+  --hibi-accent-soft: #272535;
+  --hibi-accent-border: #665ea8;
   --hibi-accent-fg: #ffffff;
   --hibi-accent-hue: 268;
-  --hibi-keycap-bg: #262136;
-  --hibi-keycap-border: rgba(232, 222, 255, 0.16);
+  --hibi-keycap-bg: #282c36;
+  --hibi-keycap-border: rgba(226, 232, 246, 0.17);
   --hibi-success: #34d399;
   --hibi-warning: #fbbf24;
   --hibi-danger: #f87171;

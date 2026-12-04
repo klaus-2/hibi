@@ -391,6 +391,7 @@ export function TrayFlyoutWindow() {
                 key={a.id}
                 type="button"
                 title={a.name}
+                aria-label={a.name}
                 onClick={() => updateHibiTheme({ accentHue: a.hue, accentChroma: a.chroma })}
                 className={`h-4 w-4 cursor-pointer rounded-full border ${
                   active ? "border-white" : "border-transparent"

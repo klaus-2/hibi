@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "簽章版本（'{actual}'）與預期（'{expected}'
 sig_err_webcrypto_unavailable = "目前執行環境無法使用 Web Crypto API (crypto.subtle)。"
 sig_ok_artifact = "已驗證安裝程式的 Ed25519 簽章與 SHA-256 完整性。"
 sig_ok_manifest = "已驗證發行資訊清單的 Ed25519 簽章。"
+install_error_banner_title = "上次更新安裝失敗"
+install_error_elevation_hint = "如果 Windows 系統管理員提示（UAC）被取消或封鎖，請開啟安裝程式資料夾並以系統管理員身分手動執行。"
+install_error_open_installer = "開啟安裝程式資料夾"
+install_error_open_log = "開啟診斷日誌"
+install_error_dismiss = "關閉"
+install_error_exit_code = "代碼 {code}"
 
 [ui_voices]
 atualizar = "重新整理"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt 摘要與 Ed25519 簽署清單�
 update_manifest_artifact_missing = "安裝程式 '{artifact}' 不在 Ed25519 簽署清單中。"
 update_manifest_size_mismatch = "安裝程式大小與簽署清單不符（{actual} 對 {expected}）。"
 update_manifest_sha256_mismatch = "安裝程式 SHA-256 與 Ed25519 簽署清單不符。"
+update_install_elevation_cancelled = "已取消系統管理員權限提升（UAC）。請從更新資料夾手動執行安裝程式。"
+update_installer_not_started = "無法啟動 Hibi 安裝程式：{detail}"
+update_installer_exit_failed = "更新安裝失敗：{detail}"
 
 [xdxf_wizard]
 col_definition = "釋義"

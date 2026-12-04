@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ChangelogRenderer } from "@/components/updates/ChangelogRenderer";
+import { InstallErrorBanner } from "@/components/updates/InstallErrorBanner";
 import { useI18n } from "@/lib/i18n/useI18n";
 
 interface UpdateSettingsSectionProps {
@@ -87,7 +88,10 @@ export function UpdateSettingsSection({
           {t("ui_updates.atualizacoes_automaticas_diretamente_via_g")} </p>
       </div>
 
-      {/* Auto-restart countdown banner */}
+      {updateStatus.last_install_error ? (
+        <InstallErrorBanner record={updateStatus.last_install_error} />
+      ) : null}
+
       {autoRestartSeconds !== null ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] px-4 py-3 text-xs">
           <div className="flex items-center gap-2 font-medium text-[var(--hibi-text)]">
@@ -106,7 +110,6 @@ export function UpdateSettingsSection({
         </div>
       ) : null}
 
-      {/* Live GitHub Release Status & Actions Card */}
       <div className={`space-y-3 rounded-2xl border p-4 transition-colors ${statusTone}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
@@ -246,9 +249,7 @@ export function UpdateSettingsSection({
         ) : null}
       </div>
 
-      {/* Automatic Updates Configuration */}
       <div className="divide-y divide-[var(--hibi-border)] rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)]">
-        {/* 1. Automatic updates (checks for a newer update) OFF / ON */}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--hibi-text)]">
@@ -267,7 +268,6 @@ export function UpdateSettingsSection({
           />
         </div>
 
-        {/* 2. Auto-check interval: 30 min / 1h / 6h / 24h */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--hibi-text)]">
@@ -293,7 +293,6 @@ export function UpdateSettingsSection({
           </div>
         </div>
 
-        {/* 3. Download updates automatically OFF / ON */}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--hibi-text)]">
@@ -312,7 +311,6 @@ export function UpdateSettingsSection({
           />
         </div>
 
-        {/* 4. Restart automatically OFF / ON */}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--hibi-text)]">
@@ -331,7 +329,6 @@ export function UpdateSettingsSection({
           />
         </div>
 
-        {/* 5. Include pre-releases */}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--hibi-text)]">
@@ -350,7 +347,6 @@ export function UpdateSettingsSection({
           />
         </div>
 
-        {/* 5b. Require Ed25519 Release Signature (fail-closed) */}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--hibi-text)]">
@@ -373,7 +369,6 @@ export function UpdateSettingsSection({
           />
         </div>
 
-        {/* 6. GitHub Repository Source */}
         <div className="space-y-2 px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
@@ -421,7 +416,6 @@ export function UpdateSettingsSection({
         </div>
       </div>
 
-      {/* Inline Formatted What's New Preview */}
       {latestRelease ? (
         <div className="space-y-3 rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hibi-border)] pb-2.5">
@@ -451,7 +445,6 @@ export function UpdateSettingsSection({
         </div>
       ) : null}
 
-      {/* License Box */}
       <div className="hibi-scroll max-h-36 rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-4 text-[11px] leading-relaxed whitespace-pre-wrap text-[var(--hibi-text-muted)]">
         {licenseText || "Hibi Desktop Companion"}
       </div>

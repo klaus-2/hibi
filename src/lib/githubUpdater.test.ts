@@ -4,19 +4,23 @@ import {
   APP_VERSION,
   compareSemver,
   evaluateUpdateCheck,
+  extractArtifactFileName,
   findChecksumAsset,
   formatReleaseDate,
   getLocalFallbackReleases,
   isAllowedGithubDownloadUrl,
+  isElevationCancelledInstallError,
   isLocalFallbackRelease,
   isNewerVersion,
   isRustUpdaterCancelledError,
   isSafeExternalHref,
   isValidGithubRepo,
+  localizeInstallErrorRecord,
   localizeRustUpdaterError,
   migrateLegacyGithubRepo,
   normalizeGithubRepo,
   normalizeGithubRelease,
+  normalizeInstallErrorRecord,
   normalizeUpdateOptions,
   parseChangelogMarkdown,
   parseInlineMarkdown,
@@ -319,10 +323,10 @@ describe("githubUpdater — locale-aware date formatting & offline fallback rele
   });
 });
 
-describe("githubUpdater — Rust updater structured error-code boundary (all 50 codes)", () => {
-  it("decodes, extracts parameters, and localizes all 50 [HIBI_ERR:UPDATE_*] codes and legacy strings", () => {
+describe("githubUpdater — Rust updater structured error-code boundary (all 53 codes)", () => {
+  it("decodes, extracts parameters, and localizes all 53 [HIBI_ERR:UPDATE_*] codes and legacy strings", () => {
     const allCodes = Object.values(RUST_UPDATER_ERROR_CODES);
-    assert.equal(allCodes.length, 50, "Expected exactly 50 structured Rust updater error codes");
+    assert.equal(allCodes.length, 53, "Expected exactly 53 structured Rust updater error codes");
 
     const samples: Record<(typeof allCodes)[number], { body: string; expectedParams?: Record<string, string> }> = {
       UPDATE_DOWNLOAD_CANCELLED: { body: "Download cancelado pelo usuário." },
@@ -375,6 +379,9 @@ describe("githubUpdater — Rust updater structured error-code boundary (all 50 
       UPDATE_MANIFEST_ARTIFACT_MISSING: { body: "Instalador 'Hibi_1.1.0_x64-setup.exe' não consta no manifesto assinado.", expectedParams: { artifact: "Hibi_1.1.0_x64-setup.exe" } },
       UPDATE_MANIFEST_SIZE_MISMATCH: { body: "Tamanho do instalador diverge do manifesto assinado (100 vs 200 bytes).", expectedParams: { actual: "100", expected: "200" } },
       UPDATE_MANIFEST_SHA256_MISMATCH: { body: "SHA-256 do instalador diverge do manifesto assinado." },
+      UPDATE_INSTALL_ELEVATION_CANCELLED: { body: "Elevação de administrador (UAC) cancelada." },
+      UPDATE_INSTALLER_NOT_STARTED: { body: "Instalador do Hibi não pôde ser iniciado: Start-Process returned null", expectedParams: { detail: "Start-Process returned null" } },
+      UPDATE_INSTALLER_EXIT_FAILED: { body: "Instalador do Hibi falhou: msiexec exited with code 1603", expectedParams: { detail: "msiexec exited with code 1603" } },
     };
 
     for (const code of allCodes) {
@@ -413,5 +420,63 @@ describe("githubUpdater — Rust updater structured error-code boundary (all 50 
       "Unexpected failure"
     );
   });
+
+  it("normalizes and localizes persistent InstallErrorRecord payloads cleanly", () => {
+    assert.equal(normalizeInstallErrorRecord(null), null);
+    assert.equal(normalizeInstallErrorRecord({}), null);
+
+    const uac = normalizeInstallErrorRecord({
+      code: "UPDATE_INSTALL_ELEVATION_CANCELLED",
+      exitCode: 1223,
+      message: "The operation was canceled by the user.",
+      installerPath: "C:\\Users\\Admin\\AppData\\Local\\Temp\\hibi-updates\\v1.0.4\\Hibi_1.0.4_x64_en-US.msi",
+      traceLogPath: "C:\\Users\\Admin\\AppData\\Local\\Temp\\hibi-updates\\hibi-update-trace.log",
+      msiLogPath: "C:\\Users\\Admin\\AppData\\Local\\Temp\\hibi-updates\\hibi-msi-install.log",
+      installMode: "per_machine",
+      kind: "msi",
+      targetVersion: "1.0.4",
+    });
+    assert.ok(uac);
+    assert.equal(isElevationCancelledInstallError(uac), true);
+    assert.equal(
+      extractArtifactFileName(uac.installerPath),
+      "Hibi_1.0.4_x64_en-US.msi"
+    );
+    assert.equal(
+      localizeInstallErrorRecord(uac, (k) => `KEY:${k}`),
+      "KEY:ui_errors.update_install_elevation_cancelled"
+    );
+
+    const inferredMsiCancel = normalizeInstallErrorRecord({
+      exitCode: 1602,
+      message: "User cancelled installation",
+    });
+    assert.ok(inferredMsiCancel);
+    assert.equal(inferredMsiCancel.code, RUST_UPDATER_ERROR_CODES.INSTALL_ELEVATION_CANCELLED);
+    assert.equal(isElevationCancelledInstallError(inferredMsiCancel), true);
+
+    const notStarted = normalizeInstallErrorRecord({
+      exitCode: -1,
+      message: "Start-Process returned null",
+    });
+    assert.ok(notStarted);
+    assert.equal(notStarted.code, RUST_UPDATER_ERROR_CODES.INSTALLER_NOT_STARTED);
+    assert.equal(
+      localizeInstallErrorRecord(notStarted, (k, p) => `${k}|${String(p?.detail ?? "")}`),
+      "ui_errors.update_installer_not_started|Start-Process returned null"
+    );
+
+    const exitFailed = normalizeInstallErrorRecord({
+      code: "UPDATE_INSTALLER_EXIT_FAILED",
+      exitCode: 1603,
+      message: "msiexec exited with code 1603",
+    });
+    assert.ok(exitFailed);
+    assert.equal(
+      localizeInstallErrorRecord(exitFailed, (k, p) => `${k}|${String(p?.detail ?? "")}`),
+      "ui_errors.update_installer_exit_failed|msiexec exited with code 1603"
+    );
+  });
 });
+
 

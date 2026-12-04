@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Підписана версія ('{actual}') не з
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) недоступний у цьому середовищі виконання."
 sig_ok_artifact = "Підпис Ed25519 та цілісність SHA-256 інсталятора підтверджено."
 sig_ok_manifest = "Підпис Ed25519 маніфесту релізу підтверджено."
+install_error_banner_title = "Останнє встановлення оновлення не вдалося"
+install_error_elevation_hint = "Якщо запит адміністратора Windows (UAC) було скасовано або заблоковано, відкрийте папку інсталятора та запустіть його вручну від імені адміністратора."
+install_error_open_installer = "Відкрити папку інсталятора"
+install_error_open_log = "Відкрити журнал діагностики"
+install_error_dismiss = "Приховати"
+install_error_exit_code = "Код {code}"
 
 [ui_voices]
 atualizar = "Оновити"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "Дайджест SHA256SUMS.txt відрізн�
 update_manifest_artifact_missing = "Інсталятор '{artifact}' відсутній у підписаному Ed25519 маніфесті."
 update_manifest_size_mismatch = "Розмір інсталятора відрізняється від підписаного маніфесту ({actual} проти {expected})."
 update_manifest_sha256_mismatch = "SHA-256 інсталятора відрізняється від підписаного Ed25519 маніфесту."
+update_install_elevation_cancelled = "Підвищення прав адміністратора (UAC) скасовано. Запустіть інсталятор вручну з папки оновлень."
+update_installer_not_started = "Не вдалося запустити інсталятор Hibi: {detail}"
+update_installer_exit_failed = "Помилка встановлення оновлення: {detail}"
 
 [xdxf_wizard]
 col_definition = "Визначення"

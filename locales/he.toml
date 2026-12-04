@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "הגרסה החתומה ('{actual}') אינה תוא
 sig_err_webcrypto_unavailable = "ממשק Web Crypto API (crypto.subtle) אינו זמין בסביבת ריצה זו."
 sig_ok_artifact = "חתימת Ed25519 ושלמות SHA-256 של קובץ ההתקנה אומתו."
 sig_ok_manifest = "חתימת Ed25519 של מניפסט הגרסה אומתה."
+install_error_banner_title = "התקנת העדכון האחרונה נכשלה"
+install_error_elevation_hint = "אם בקשת המנהל של Windows (UAC) בוטלה או נחסמה, פתח את תיקיית ההתקנה והפעל את הקובץ ידנית כמנהל."
+install_error_open_installer = "פתח את תיקיית ההתקנה"
+install_error_open_log = "פתח יומן אבחון"
+install_error_dismiss = "סגור"
+install_error_exit_code = "קוד {code}"
 
 [ui_voices]
 atualizar = "רענון"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "גיבוב SHA256SUMS.txt אינו תואם ל�
 update_manifest_artifact_missing = "קובץ ההתקנה '{artifact}' חסר במניפסט החתום ב-Ed25519."
 update_manifest_size_mismatch = "גודל קובץ ההתקנה שונה מהמניפסט החתום ({actual} לעומת {expected})."
 update_manifest_sha256_mismatch = "SHA-256 של קובץ ההתקנה שונה מהמניפסט החתום ב-Ed25519."
+update_install_elevation_cancelled = "העלאת הרשאות מנהל (UAC) בוטלה. הפעל את תוכנית ההתקנה ידנית מתיקיית העדכונים."
+update_installer_not_started = "לא ניתן היה להפעיל את תוכנית ההתקנה של Hibi: {detail}"
+update_installer_exit_failed = "התקנת העדכון נכשלה: {detail}"
 
 [xdxf_wizard]
 col_definition = "הגדרה"

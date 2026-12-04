@@ -8,7 +8,13 @@ import {
 } from "@/types/hibi";
 import { getWindowLabel, invoke, isTauriRuntime, listen } from "@/lib/tauri";
 import { registerWebRuntimeUiHandlers } from "@/lib/webRuntime";
-import { APP_VERSION, isNewerVersion, normalizeUpdateOptions } from "@/lib/githubUpdater";
+import {
+  APP_VERSION,
+  isNewerVersion,
+  localizeInstallErrorRecord,
+  normalizeUpdateOptions,
+} from "@/lib/githubUpdater";
+import { translateNow } from "@/lib/i18n/i18nEngine";
 import { normalizeInternetOptions } from "@/lib/resilience/resilienceConfig";
 import {
   SINGLE_INSTANCE_EVENT_NAME,
@@ -79,9 +85,6 @@ function HibiToastHost() {
   );
 }
 
-/**
- * Mounts once at root to hydrate the Zustand store from Tauri bootstrap & keep cross-window events synced.
- */
 export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
   const updateOpts = useHibiStore((s) => s.options?.Update);
   const internetOpts = useHibiStore((s) => s.options?.Internet);
@@ -125,7 +128,24 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (!alive) return;
         useHibiStore.getState().hydrateBootstrap(data);
-        void useHibiStore.getState().refreshUpdateStatus();
+        void useHibiStore
+          .getState()
+          .refreshUpdateStatus()
+          .then(() => {
+            if (!alive || !isMainWindow) return;
+            const installErr = useHibiStore.getState().updateStatus.last_install_error;
+            if (installErr) {
+              useHibiStore.getState().showToast(
+                translateNow(
+                  "ui_updates.install_error_banner_title",
+                  undefined,
+                  "A última instalação da atualização falhou"
+                ),
+                localizeInstallErrorRecord(installErr),
+                "error"
+              );
+            }
+          });
         void useHibiStore.getState().fetchSystemHealth({ silent: true });
 
         if (isMainWindow) {
@@ -144,7 +164,6 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
             });
         }
 
-        // Automatically open "What's New" once right after upgrading to a newer Hibi version
         if (isMainWindow) {
           const upd = normalizeUpdateOptions(data.options?.Update);
           if (
@@ -235,7 +254,6 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Periodic background update check in main window (respects 30m / 1h / 6h / 24h interval)
   useEffect(() => {
     if (!initialized || getWindowLabel() !== "main") return;
     const upd = normalizeUpdateOptions(updateOpts);
@@ -255,7 +273,6 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
     updateOpts?.IncludePrereleases,
   ]);
 
-  // Periodic background health-check (only when enabled with a non-zero interval)
   useEffect(() => {
     if (!initialized || getWindowLabel() !== "main") return;
     const net = normalizeInternetOptions(internetOpts);

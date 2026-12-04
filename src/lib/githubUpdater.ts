@@ -2,6 +2,7 @@ import type {
   AppUpdateStatus,
   GitHubReleaseAsset,
   GitHubReleaseEntry,
+  InstallErrorRecord,
   UpdateCheckResult,
   UpdateIntervalMinutes,
   UpdateOptions,
@@ -77,6 +78,9 @@ export const RUST_UPDATER_ERROR_CODES = {
   MANIFEST_ARTIFACT_MISSING: "UPDATE_MANIFEST_ARTIFACT_MISSING",
   MANIFEST_SIZE_MISMATCH: "UPDATE_MANIFEST_SIZE_MISMATCH",
   MANIFEST_SHA256_MISMATCH: "UPDATE_MANIFEST_SHA256_MISMATCH",
+  INSTALL_ELEVATION_CANCELLED: "UPDATE_INSTALL_ELEVATION_CANCELLED",
+  INSTALLER_NOT_STARTED: "UPDATE_INSTALLER_NOT_STARTED",
+  INSTALLER_EXIT_FAILED: "UPDATE_INSTALLER_EXIT_FAILED",
 } as const;
 
 export type RustUpdaterErrorCode =
@@ -403,6 +407,23 @@ const RUST_UPDATER_ERROR_SPECS: readonly RustUpdaterErrorSpec[] = [
     i18nKey: "ui_errors.update_manifest_sha256_mismatch",
     legacyPattern: /SHA-256 do instalador diverge do manifesto assinado/i,
   },
+  {
+    code: RUST_UPDATER_ERROR_CODES.INSTALL_ELEVATION_CANCELLED,
+    i18nKey: "ui_errors.update_install_elevation_cancelled",
+    legacyPattern: /Eleva[cç][aã]o de administrador \(UAC\) cancelada/i,
+  },
+  {
+    code: RUST_UPDATER_ERROR_CODES.INSTALLER_NOT_STARTED,
+    i18nKey: "ui_errors.update_installer_not_started",
+    legacyPattern: /Instalador do Hibi n[aã]o p[oô]de ser iniciado:/i,
+    extractParams: extractColonDetail,
+  },
+  {
+    code: RUST_UPDATER_ERROR_CODES.INSTALLER_EXIT_FAILED,
+    i18nKey: "ui_errors.update_installer_exit_failed",
+    legacyPattern: /Instalador do Hibi falhou:/i,
+    extractParams: extractColonDetail,
+  },
 ];
 
 const RUST_UPDATER_ERROR_SPEC_BY_CODE = new Map<string, RustUpdaterErrorSpec>(
@@ -439,6 +460,93 @@ export function localizeRustUpdaterError(
   }
   const params = spec.extractParams ? spec.extractParams(stripped) : undefined;
   return t(spec.i18nKey, params, stripped || rawError);
+}
+
+function readOptionalTrimmedString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function normalizeInstallErrorRecord(raw: unknown): InstallErrorRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const code = readOptionalTrimmedString(rec.code);
+  const message = readOptionalTrimmedString(rec.message);
+  const rawExit = rec.exitCode;
+  const exitCode =
+    typeof rawExit === "number" && Number.isFinite(rawExit) ? Math.trunc(rawExit) : null;
+
+  if (!code && !message && exitCode === null) return null;
+
+  const resolvedCode =
+    code ??
+    (exitCode === 1223 || exitCode === 1602
+      ? RUST_UPDATER_ERROR_CODES.INSTALL_ELEVATION_CANCELLED
+      : exitCode === -1
+        ? RUST_UPDATER_ERROR_CODES.INSTALLER_NOT_STARTED
+        : RUST_UPDATER_ERROR_CODES.INSTALLER_EXIT_FAILED);
+
+  return {
+    code: resolvedCode,
+    exitCode,
+    message: message ?? (exitCode !== null ? `exit=${exitCode}` : resolvedCode),
+    installerPath: readOptionalTrimmedString(rec.installerPath),
+    traceLogPath: readOptionalTrimmedString(rec.traceLogPath),
+    msiLogPath: readOptionalTrimmedString(rec.msiLogPath),
+    installMode: readOptionalTrimmedString(rec.installMode),
+    kind: readOptionalTrimmedString(rec.kind),
+    targetVersion: readOptionalTrimmedString(rec.targetVersion),
+    timestamp: readOptionalTrimmedString(rec.timestamp),
+  };
+}
+
+export function isElevationCancelledInstallError(
+  record: InstallErrorRecord | null | undefined
+): boolean {
+  if (!record) return false;
+  return (
+    record.code === RUST_UPDATER_ERROR_CODES.INSTALL_ELEVATION_CANCELLED ||
+    record.exitCode === 1223 ||
+    record.exitCode === 1602
+  );
+}
+
+export function localizeInstallErrorRecord(
+  record: InstallErrorRecord,
+  t: ActiveTranslatorFn = translateNow
+): string {
+  if (isElevationCancelledInstallError(record)) {
+    return t(
+      "ui_errors.update_install_elevation_cancelled",
+      undefined,
+      "Elevação de administrador (UAC) cancelada. Execute o instalador manualmente na pasta de atualizações."
+    );
+  }
+  const detail =
+    record.message.trim() ||
+    (typeof record.exitCode === "number" ? String(record.exitCode) : record.code);
+  if (record.code === RUST_UPDATER_ERROR_CODES.INSTALLER_NOT_STARTED) {
+    return t(
+      "ui_errors.update_installer_not_started",
+      { detail },
+      "Instalador do Hibi não pôde ser iniciado: {detail}"
+    );
+  }
+  if (record.code === RUST_UPDATER_ERROR_CODES.INSTALLER_EXIT_FAILED) {
+    return t(
+      "ui_errors.update_installer_exit_failed",
+      { detail },
+      "Instalador do Hibi falhou: {detail}"
+    );
+  }
+  return localizeRustUpdaterError(`[HIBI_ERR:${record.code}] ${detail}`, t);
+}
+
+export function extractArtifactFileName(filePath: string | null | undefined): string {
+  if (!filePath) return "";
+  const parts = filePath.split(/[/\\]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? filePath;
 }
 
 export const UPDATE_INTERVAL_OPTIONS: { value: UpdateIntervalMinutes; label: string }[] = [
@@ -852,6 +960,7 @@ export function createInitialUpdateStatus(currentVersion = APP_VERSION): AppUpda
     signature_key_id: null,
     signature_status: "unverified",
     error: null,
+    last_install_error: null,
     last_checked_at: null,
     auto_restart_pending: false,
   };

@@ -72,10 +72,11 @@ use crate::spellcheck::{
 use crate::theme::{list_themes, load_theme, ResolvedTheme};
 use crate::token_fetcher::TokenManager;
 use crate::updater::{
-    check_github_updates, download_update_installer, fetch_github_releases,
-    launch_installer_and_relaunch, normalize_github_repo, sanitize_interval_minutes,
-    spawn_background_updater, take_pending_install_error, AppUpdateStatus, GitHubReleaseEntry,
-    UpdateCheckResult, UpdaterRuntime, APP_VERSION, ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX,
+    check_github_updates, clear_pending_install_error, download_update_installer,
+    fetch_github_releases, launch_installer_and_relaunch, normalize_github_repo,
+    read_pending_install_error, reveal_update_artifact, sanitize_interval_minutes,
+    spawn_background_updater, AppUpdateStatus, GitHubReleaseEntry, UpdateCheckResult,
+    UpdaterRuntime, APP_VERSION,
 };
 use crate::win32_hooks::{
     bring_window_to_foreground, capture_screen_region_rgba, capture_selected_text,
@@ -2749,14 +2750,28 @@ async fn check_updates(
 #[tauri::command]
 fn get_update_status(state: State<'_, AppState>) -> AppUpdateStatus {
     let mut status = state.updater.snapshot();
-    if status.error.is_none() {
-        if let Some(detail) = take_pending_install_error() {
-            status.error = Some(format!(
-                "{ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX} {detail}"
-            ));
+    if status.last_install_error.is_none() {
+        if let Some(record) = read_pending_install_error() {
+            status.last_install_error = Some(record.clone());
+            if let Ok(mut guard) = state.updater.status.lock() {
+                guard.last_install_error = Some(record);
+            }
         }
     }
     status
+}
+
+#[tauri::command]
+fn dismiss_update_install_error(app: AppHandle, state: State<'_, AppState>) -> AppUpdateStatus {
+    clear_pending_install_error();
+    state.updater.update_and_emit(&app, |st| {
+        st.last_install_error = None;
+    })
+}
+
+#[tauri::command]
+fn reveal_update_artifact_cmd(path: String) -> Result<(), String> {
+    reveal_update_artifact(std::path::Path::new(&path))
 }
 
 #[tauri::command]
@@ -2840,12 +2855,21 @@ fn install_update(
     state.updater.update_and_emit(&app, |st| {
         st.state = "installing".to_string();
         st.auto_restart_pending = false;
+        st.error = None;
+        st.last_install_error = None;
     });
 
-    launch_installer_and_relaunch(
+    if let Err(err) = launch_installer_and_relaunch(
         std::path::Path::new(installer_path),
         silent.unwrap_or(false),
-    )?;
+        status.latest_version.as_deref(),
+    ) {
+        state.updater.update_and_emit(&app, |st| {
+            st.state = "error".to_string();
+            st.error = Some(err.clone());
+        });
+        return Err(err);
+    }
 
     let app_clone = app.clone();
     std::thread::spawn(move || {
@@ -4774,6 +4798,8 @@ pub fn run() {
             screen_capture_edit_image,
             check_updates,
             get_update_status,
+            dismiss_update_install_error,
+            reveal_update_artifact_cmd,
             get_release_changelog,
             download_update,
             cancel_update_download,

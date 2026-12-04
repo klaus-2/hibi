@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Die signierte Version ('{actual}') stimmt nicht mit 
 sig_err_webcrypto_unavailable = "Die Web Crypto API (crypto.subtle) ist in dieser Laufzeit nicht verfügbar."
 sig_ok_artifact = "Ed25519-Signatur und SHA-256-Integrität des Installationsprogramms bestätigt."
 sig_ok_manifest = "Ed25519-Signatur des Release-Manifests bestätigt."
+install_error_banner_title = "Letzte Update-Installation fehlgeschlagen"
+install_error_elevation_hint = "Falls die Windows-UAC-Abfrage abgebrochen oder blockiert wurde, öffne den Installationsordner und führe die Datei manuell als Administrator aus."
+install_error_open_installer = "Installationsordner öffnen"
+install_error_open_log = "Diagnoseprotokoll öffnen"
+install_error_dismiss = "Schließen"
+install_error_exit_code = "Code {code}"
 
 [ui_voices]
 atualizar = "Aktualisieren"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "Prüfsumme von SHA256SUMS.txt weicht vom Ed2551
 update_manifest_artifact_missing = "Installer '{artifact}' fehlt im Ed25519-signierten Manifest."
 update_manifest_size_mismatch = "Installer-Größe weicht vom signierten Manifest ab ({actual} vs {expected})."
 update_manifest_sha256_mismatch = "Installer-SHA-256 weicht vom Ed25519-signierten Manifest ab."
+update_install_elevation_cancelled = "Administrator-Bestätigung (UAC) wurde abgebrochen. Starte das Installationsprogramm manuell im Update-Ordner."
+update_installer_not_started = "Hibi-Installationsprogramm konnte nicht gestartet werden: {detail}"
+update_installer_exit_failed = "Update-Installation fehlgeschlagen: {detail}"
 
 [xdxf_wizard]
 col_definition = "Definition"

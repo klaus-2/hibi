@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Signed version ('{actual}') does not match expected 
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) is unavailable in this runtime."
 sig_ok_artifact = "Installer Ed25519 signature and SHA-256 integrity verified."
 sig_ok_manifest = "Release manifest Ed25519 signature verified."
+install_error_banner_title = "Last update installation failed"
+install_error_elevation_hint = "If the Windows administrator prompt (UAC) was cancelled or blocked, open the installer folder and run it manually as administrator."
+install_error_open_installer = "Open installer folder"
+install_error_open_log = "Open diagnostic log"
+install_error_dismiss = "Dismiss"
+install_error_exit_code = "Code {code}"
 
 [ui_voices]
 atualizar = "Refresh"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt digest does not match the Ed2551
 update_manifest_artifact_missing = "Installer '{artifact}' is missing from the Ed25519-signed manifest."
 update_manifest_size_mismatch = "Installer size differs from the signed manifest ({actual} vs {expected})."
 update_manifest_sha256_mismatch = "Installer SHA-256 differs from the Ed25519-signed manifest."
+update_install_elevation_cancelled = "Administrator elevation (UAC) was cancelled. Run the installer manually from the updates folder."
+update_installer_not_started = "Could not start the Hibi installer: {detail}"
+update_installer_exit_failed = "Update installation failed: {detail}"
 
 [xdxf_wizard]
 col_definition = "Definition"

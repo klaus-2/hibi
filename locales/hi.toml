@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "हस्ताक्षरित संस्कर
 sig_err_webcrypto_unavailable = "इस रनटाइम में Web Crypto API (crypto.subtle) उपलब्ध नहीं है।"
 sig_ok_artifact = "इंस्टॉलर का Ed25519 हस्ताक्षर और SHA-256 अखंडता सत्यापित।"
 sig_ok_manifest = "रिलीज़ मेनिफ़ेस्ट का Ed25519 हस्ताक्षर सत्यापित।"
+install_error_banner_title = "पिछला अपडेट इंस्टॉलेशन विफल रहा"
+install_error_elevation_hint = "यदि Windows व्यवस्थापक संकेत (UAC) रद्द या अवरुद्ध हो गया था, तो इंस्टॉलर फ़ोल्डर खोलें और इसे व्यवस्थापक के रूप में मैन्युअल रूप से चलाएँ।"
+install_error_open_installer = "इंस्टॉलर फ़ोल्डर खोलें"
+install_error_open_log = "निदान लॉग खोलें"
+install_error_dismiss = "बंद करें"
+install_error_exit_code = "कोड {code}"
 
 [ui_voices]
 atualizar = "ताज़ा करें"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt डाइजेस्ट Ed25519
 update_manifest_artifact_missing = "इंस्टॉलर '{artifact}' Ed25519 हस्ताक्षरित मेनिफ़ेस्ट में नहीं है।"
 update_manifest_size_mismatch = "इंस्टॉलर का आकार हस्ताक्षरित मेनिफ़ेस्ट से भिन्न है ({actual} बनाम {expected})।"
 update_manifest_sha256_mismatch = "इंस्टॉलर का SHA-256 Ed25519 हस्ताक्षरित मेनिफ़ेस्ट से भिन्न है।"
+update_install_elevation_cancelled = "व्यवस्थापक अनुमति (UAC) रद्द कर दी गई। अपडेट फ़ोल्डर से इंस्टॉलर को मैन्युअल रूप से चलाएँ।"
+update_installer_not_started = "Hibi इंस्टॉलर प्रारंभ नहीं किया जा सका: {detail}"
+update_installer_exit_failed = "अपडेट इंस्टॉलेशन विफल रहा: {detail}"
 
 [xdxf_wizard]
 col_definition = "परिभाषा"

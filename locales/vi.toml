@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Phiên bản đã ký ('{actual}') không khớp v�
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) không khả dụng trong môi trường chạy này."
 sig_ok_artifact = "Đã xác minh chữ ký Ed25519 và tính toàn vẹn SHA-256 của trình cài đặt."
 sig_ok_manifest = "Đã xác minh chữ ký Ed25519 của tệp kê khai phát hành."
+install_error_banner_title = "Lần cài đặt bản cập nhật gần nhất đã thất bại"
+install_error_elevation_hint = "Nếu lời nhắc quản trị viên Windows (UAC) bị hủy hoặc chặn, hãy mở thư mục trình cài đặt và chạy thủ công với quyền quản trị viên."
+install_error_open_installer = "Mở thư mục trình cài đặt"
+install_error_open_log = "Mở nhật ký chẩn đoán"
+install_error_dismiss = "Bỏ qua"
+install_error_exit_code = "Mã {code}"
 
 [ui_voices]
 atualizar = "Làm mới"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "Mã băm SHA256SUMS.txt không khớp với t�
 update_manifest_artifact_missing = "Trình cài đặt '{artifact}' không có trong tệp kê khai đã ký Ed25519."
 update_manifest_size_mismatch = "Kích thước trình cài đặt khác với tệp kê khai đã ký ({actual} so với {expected})."
 update_manifest_sha256_mismatch = "SHA-256 của trình cài đặt khác với tệp kê khai đã ký Ed25519."
+update_install_elevation_cancelled = "Đã hủy cấp quyền quản trị viên (UAC). Hãy chạy trình cài đặt thủ công từ thư mục cập nhật."
+update_installer_not_started = "Không thể khởi chạy trình cài đặt Hibi: {detail}"
+update_installer_exit_failed = "Cài đặt bản cập nhật thất bại: {detail}"
 
 [xdxf_wizard]
 col_definition = "Định nghĩa"

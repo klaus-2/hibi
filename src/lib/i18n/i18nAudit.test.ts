@@ -406,7 +406,6 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
     const t = createTranslatorFromLocale(localeCode);
     const collected: Array<{ source: string; text: string }> = [];
 
-    // 1. aiCatalog.ts
     for (const cap of getLocalizedCapabilities(t)) {
       collected.push({ source: `aiCatalog.cap.${cap.id}.label`, text: cap.label });
       collected.push({ source: `aiCatalog.cap.${cap.id}.shortLabel`, text: cap.shortLabel });
@@ -423,7 +422,6 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
       collected.push({ source: `aiCatalog.preset.${preset.id}.desc`, text: preset.description });
     }
 
-    // 2. settingsPageDefaults.ts
     for (let p = 0; p <= 8; p++) {
       const meta = getSettingsPageResetMeta(p as SettingsPageId, t);
       collected.push({ source: `settingsReset.page_${p}.title`, text: meta.title });
@@ -431,7 +429,6 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
       collected.push({ source: `settingsReset.page_${p}.preserves`, text: meta.preservesNote });
     }
 
-    // 3. settingsSearchIndex.ts
     for (const item of buildSettingsSearchCatalog(undefined, t)) {
       collected.push({ source: `settingsSearch.${item.id}.pageTitle`, text: item.pageTitle });
       collected.push({ source: `settingsSearch.${item.id}.section`, text: item.section });
@@ -441,7 +438,6 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
     const hotkeyMatches = searchSettings("ctrl+q", { hotkeys: DEFAULT_HOTKEYS_OPTIONS, t });
     assert.ok(hotkeyMatches.length > 0, `${localeCode}: hotkey search should still match ctrl+q`);
 
-    // 4. fileDropClassifier.ts
     const targets: DropTargetActionId[] = [
       "translate_text",
       "documents",
@@ -496,7 +492,6 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
     collected.push({ source: "fileDrop.drag.headline", text: drag.headline });
     collected.push({ source: "fileDrop.drag.detail", text: drag.detail });
 
-    // 5. secretStorage.ts
     const backends: SecretStorageBackend[] = [
       "windows-dpapi",
       "macos-keychain",
@@ -527,14 +522,12 @@ test("All 5 src/lib UI-copy modules produce localized output with zero Portugues
       }
     }
 
-    // 6. pluginTypes.ts (granular permission labels & descriptions shown in PluginApprovalModal & PluginsView)
     for (const perm of ALL_PLUGIN_PERMISSIONS) {
       const meta = getLocalizedPluginPermissionMeta(perm, t);
       collected.push({ source: `pluginTypes.${perm}.label`, text: meta.label });
       collected.push({ source: `pluginTypes.${perm}.desc`, text: meta.description });
     }
 
-    // 7. githubUpdater.ts (Rust × i18n structured error-code decoder for all 3 codes)
     const rawRustCancel = `[HIBI_ERR:${RUST_UPDATER_ERROR_CODES.DOWNLOAD_CANCELLED}] Download cancelado pelo usuário.`;
     assert.equal(isRustUpdaterCancelledError(rawRustCancel), true);
     collected.push({
@@ -704,7 +697,6 @@ test("Runtime error modules (ocrModelStore, pluginCrypto, aiEngine, webRuntime) 
     try {
       const collected: Array<{ source: string; text: string }> = [];
 
-      // 1. ocrModelStore.ts
       const smallCheck = validateTraineddataBytes(new Uint8Array(10));
       assert.equal(smallCheck.valid, false);
       collected.push({ source: "ocr.tooSmall", text: smallCheck.reason ?? "" });
@@ -735,7 +727,6 @@ test("Runtime error modules (ocrModelStore, pluginCrypto, aiEngine, webRuntime) 
       );
       collected.push({ source: "ocr.shaComputeFailed", text: shaMissing.reason ?? "" });
 
-      // 2. pluginCrypto.ts
       const compat = checkPluginCompatibility({
         apiVersion: "^9.0.0",
         engines: { hibi: "^9.0.0" },
@@ -795,7 +786,6 @@ test("Runtime error modules (ocrModelStore, pluginCrypto, aiEngine, webRuntime) 
       const verifyReport = await verifyPluginPackage(dummyManifest, "console.log(1);");
       collected.push({ source: "plugin.verify", text: verifyReport.summary });
 
-      // 3. aiEngine.ts
       for (const status of [401, 403, 404, 429, 502, 418] as const) {
         const msg = formatHttpError(status, "detail");
         const statusMatch = msg.match(/\((\d{3})\)|HTTP (\d{3})/);
@@ -837,7 +827,6 @@ test("Runtime error modules (ocrModelStore, pluginCrypto, aiEngine, webRuntime) 
       assert.equal(test401.statusCode, 401);
       collected.push({ source: "ai.test401", text: test401.message });
 
-      // 4. webRuntime.ts (uses Vite ?raw .md imports so verify every referenced ui_errors.web_* key directly)
       const webRuntimeSrc = fs.readFileSync(path.join(SRC_DIR, "lib", "webRuntime.ts"), "utf8");
       const webErrorKeys = Array.from(
         new Set(
@@ -862,7 +851,6 @@ test("Runtime error modules (ocrModelStore, pluginCrypto, aiEngine, webRuntime) 
         collected.push({ source: webKey, text: rendered });
       }
 
-      // 5. aiRouting.ts (validateAiService & importAiServicesJson user-facing errors)
       const valInvalid = validateAiService({
         ...dummyAiService,
         name: "",
@@ -1048,7 +1036,6 @@ test("Zero orphan keys in locales/*.toml: every message key and [meta] key (incl
 
   const refs = collectReferencedI18nKeys(prodFiles, validKeys);
 
-  // Collect [meta] keys across all 20 locale files (prefixed as meta.<key>) alongside message keys
   const allMetaKeySet = new Set<string>();
   const localeFiles = fs
     .readdirSync(LOCALES_DIR)
@@ -1071,14 +1058,12 @@ test("Zero orphan keys in locales/*.toml: every message key and [meta] key (incl
     `Found ${orphans.length} orphan i18n key(s) in locales/*.toml unused in src/:\n${orphans.join("\n")}`
   );
 
-  // Self-test 1: meta.native_name resolves cleanly via TOML_META_FIELD_MAP -> meta.nativeName (no false positive)
   assert.deepEqual(
     findOrphanLocaleKeys(["meta.native_name"], refs),
     [],
     "meta.native_name must resolve via tomlCodec -> meta.nativeName without false-positive orphan flagging"
   );
 
-  // Self-test 2: unknown [meta] key and unused message key ARE caught as real orphans
   const syntheticMetaProbe = "meta.unused_legacy_field";
   const syntheticMsgProbe = "__audit_probe__.unused_orphan_key";
   assert.deepEqual(
@@ -1249,7 +1234,6 @@ test("Official 6 registry plugins localize name & description via frontend overl
       }
     }
 
-    // Custom/sideloaded plugins without an overlay fall back verbatim to manifest
     const customFallback = getLocalizedPluginMeta(
       {
         id: "community.custom-helper",
@@ -1355,13 +1339,9 @@ test("All 12 Modules Hub cards (including all 4 coming-soon modules), Theme Stud
 });
 
 type SrcLibLiteralCategory =
-  /** Static pt-BR fallback catalog whose localized runtime getter IS wired in UI and tested for 0 leaks */
   | "i18n-fallback-catalog"
-  /** Functional linguistic/domain data (stopwords, Unicode regexes, native names, CSV samples, SDK templates) */
   | "functional-linguistic-data"
-  /** Internal non-UI engine/protocol diagnostics and low-level error defaults */
   | "runtime-diagnostic-default"
-  /** Accepted untranslated UI copy debt (enforced to stay at 0 files) */
   | "ui-copy-untranslated";
 
 interface SrcLibAccentedPolicyEntry {
@@ -1370,18 +1350,6 @@ interface SrcLibAccentedPolicyEntry {
   readonly rationale: string;
 }
 
-/**
- * Exhaustive classification + anti-regression ratchet for accented Portuguese literals
- * outside `t(...)` / `translateNow(...)` across `src/lib/**\/*.ts`.
- *
- * - `i18n-fallback-catalog`: static pt-BR defaults paired with active localized getters
- *   (`getLocalized*`, `getSettingsPageResetMeta`, `ExtraOutputPanel`, `SettingsView`).
- * - `functional-linguistic-data`: stopwords, Unicode regexes, native language/voice names,
- *   bundled CSV samples, starter plugin templates — MUST NOT be migrated to UI i18n keys.
- * - `runtime-diagnostic-default`: internal engine/protocol diagnostics.
- * - `ui-copy-untranslated`: explicitly separated so untranslated UI debt is never disguised
- *   as a diagnostic (enforced strictly at 0 entries).
- */
 const STRICT_ZERO_OUTSIDE_T_LIB_MODULES = [
   "src/lib/aiEngine.ts",
   "src/lib/aiRouting.ts",
@@ -1402,7 +1370,6 @@ const STRICT_ZERO_OUTSIDE_T_LIB_MODULES = [
 ] as const;
 
 const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedPolicyEntry>> = {
-  // (a) pt-BR fallback catalogs whose localized entrypoints are wired in UI and verified
   "src/components/mascot/hibiMascotAssets.ts": {
     category: "i18n-fallback-catalog",
     maxOutsideT: 6,
@@ -1449,7 +1416,6 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
     rationale: "Static desktop window title fallback constant",
   },
 
-  // (b) Functional linguistic / domain data (migrating to UI i18n keys would break behavior)
   "src/components/ocr/OcrUiFixtures.ts": {
     category: "functional-linguistic-data",
     maxOutsideT: 2,
@@ -1595,7 +1561,7 @@ test("AST audit: 100% of src/**/*.ts accented literals outside t()/translateNow(
   );
 });
 
-test("Offline fallback release notes and all 50 Rust updater error codes localize cleanly across all 20 locales with zero pt-BR leaks", () => {
+test("Offline fallback release notes and all 53 Rust updater error codes localize cleanly across all 20 locales with zero pt-BR leaks", () => {
   const files = fs
     .readdirSync(LOCALES_DIR)
     .filter((f) => f.endsWith(".toml"))
@@ -1659,6 +1625,9 @@ test("Offline fallback release notes and all 50 Rust updater error codes localiz
     UPDATE_MANIFEST_ARTIFACT_MISSING: "[HIBI_ERR:UPDATE_MANIFEST_ARTIFACT_MISSING] Instalador 'Hibi.exe' não consta no manifesto assinado.",
     UPDATE_MANIFEST_SIZE_MISMATCH: "[HIBI_ERR:UPDATE_MANIFEST_SIZE_MISMATCH] Tamanho do instalador diverge do manifesto assinado (10 vs 20 bytes).",
     UPDATE_MANIFEST_SHA256_MISMATCH: "[HIBI_ERR:UPDATE_MANIFEST_SHA256_MISMATCH] SHA-256 do instalador diverge do manifesto assinado.",
+    UPDATE_INSTALL_ELEVATION_CANCELLED: "[HIBI_ERR:UPDATE_INSTALL_ELEVATION_CANCELLED] Elevação de administrador (UAC) cancelada.",
+    UPDATE_INSTALLER_NOT_STARTED: "[HIBI_ERR:UPDATE_INSTALLER_NOT_STARTED] Instalador do Hibi não pôde ser iniciado: null process",
+    UPDATE_INSTALLER_EXIT_FAILED: "[HIBI_ERR:UPDATE_INSTALLER_EXIT_FAILED] Instalador do Hibi falhou: exit 1603",
   };
 
   const allCodes = Object.values(RUST_UPDATER_ERROR_CODES);
@@ -1668,7 +1637,6 @@ test("Offline fallback release notes and all 50 Rust updater error codes localiz
     const localeCode = file.replace(/\.toml$/, "");
     const t = createTranslatorFromLocale(localeCode);
 
-    // 1. Offline fallback release notes
     const fallbackReleases = getLocalFallbackReleases(t);
     assert.equal(fallbackReleases.length, 1);
     const rel = fallbackReleases[0];
@@ -1682,7 +1650,6 @@ test("Offline fallback release notes and all 50 Rust updater error codes localiz
       assert.equal(ptReleaseLeak.test(rel.body), false, `[${localeCode}] fallback release body leaked pt-BR`);
     }
 
-    // 2. All 50 Rust updater error codes
     for (const code of allCodes) {
       const localized = localizeRustUpdaterError(sampleRustInputs[code], t);
       assert.ok(localized.trim().length > 0, `[${localeCode}] empty localized error for ${code}`);

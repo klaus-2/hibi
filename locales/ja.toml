@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "署名されたバージョン（'{actual}'）が期
 sig_err_webcrypto_unavailable = "このランタイムでは Web Crypto API (crypto.subtle) を利用できません。"
 sig_ok_artifact = "インストーラーの Ed25519 署名と SHA-256 整合性を検証しました。"
 sig_ok_manifest = "リリースマニフェストの Ed25519 署名を検証しました。"
+install_error_banner_title = "前回のアップデートインストールに失敗しました"
+install_error_elevation_hint = "Windows の管理者確認（UAC）がキャンセルまたはブロックされた場合は、インストーラーのフォルダを開いて管理者として手動実行してください。"
+install_error_open_installer = "インストーラーのフォルダを開く"
+install_error_open_log = "診断ログを開く"
+install_error_dismiss = "閉じる"
+install_error_exit_code = "コード {code}"
 
 [ui_voices]
 atualizar = "更新"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt のダイジェストが Ed25519
 update_manifest_artifact_missing = "インストーラー '{artifact}' が Ed25519 署名マニフェストに含まれていません。"
 update_manifest_size_mismatch = "インストーラーのサイズが署名マニフェストと異なります（{actual} 対 {expected}）。"
 update_manifest_sha256_mismatch = "インストーラーの SHA-256 が Ed25519 署名マニフェストと一致しません。"
+update_install_elevation_cancelled = "管理者昇格（UAC）がキャンセルされました。更新フォルダからインストーラーを手動で実行してください。"
+update_installer_not_started = "Hibi インストーラーを起動できませんでした: {detail}"
+update_installer_exit_failed = "アップデートのインストールに失敗しました: {detail}"
 
 [xdxf_wizard]
 col_definition = "定義"

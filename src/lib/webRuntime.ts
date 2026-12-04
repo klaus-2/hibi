@@ -90,12 +90,14 @@ import {
 import {
   APP_VERSION,
   DEFAULT_UPDATE_OPTIONS,
+  compareSemver,
   getLocalFallbackReleases,
   createInitialUpdateStatus,
   evaluateUpdateCheck,
   isAllowedGithubDownloadUrl,
   normalizeGithubRelease,
   normalizeGithubRepo,
+  normalizeInstallErrorRecord,
   normalizeUpdateOptions,
 } from "@/lib/githubUpdater";
 import { formatHkLocal } from "@/lib/utils";
@@ -103,11 +105,13 @@ import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleIns
 import type {
   AppUpdateStatus,
   GitHubReleaseEntry,
+  InstallErrorRecord,
   UpdateCheckResult,
 } from "@/types/hibi";
 
 const STORAGE_OPTIONS_KEY = "hibi:web:options:v2";
 const STORAGE_HISTORY_KEY = "hibi:web:history:v1";
+const STORAGE_LAST_INSTALL_ERROR_KEY = "hibi:web:last_install_error:v1";
 
 export interface WebRuntimeUiHandlers {
   openOcrWorkspace: () => void;
@@ -116,10 +120,6 @@ export interface WebRuntimeUiHandlers {
 
 let webRuntimeUiHandlers: WebRuntimeUiHandlers | null = null;
 
-/**
- * Registers browser-runtime UI callbacks (OCR workspace & floating popup preview)
- * so web preview mode opens overlays directly through Zustand without orphan Tauri listeners.
- */
 export function registerWebRuntimeUiHandlers(handlers: WebRuntimeUiHandlers | null): () => void {
   webRuntimeUiHandlers = handlers;
   return () => {
@@ -447,6 +447,33 @@ let webUpdateStatus: AppUpdateStatus = createInitialUpdateStatus(APP_VERSION);
 let webLatestCheck: UpdateCheckResult | null = null;
 let webCachedReleases: GitHubReleaseEntry[] = [];
 
+function clearStoredInstallError(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_LAST_INSTALL_ERROR_KEY);
+  } catch {
+  }
+}
+
+function loadStoredInstallError(): InstallErrorRecord | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_LAST_INSTALL_ERROR_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    const normalized = normalizeInstallErrorRecord(parsed);
+    if (!normalized) {
+      clearStoredInstallError();
+      return null;
+    }
+    if (normalized.targetVersion && compareSemver(APP_VERSION, normalized.targetVersion) >= 0) {
+      clearStoredInstallError();
+      return null;
+    }
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchWebGithubReleases(
   repo: string,
   strictNotFound = false
@@ -483,7 +510,6 @@ async function fetchWebGithubReleases(
     }
     return list;
   } catch (err) {
-    // Direct GitHub API fallback if Express server isn't proxying
     if (err instanceof TypeError) {
       const [owner, name] = cleanRepo.split("/");
       const directResp = await fetch(
@@ -529,7 +555,6 @@ async function ensureBootstrapAssets(): Promise<RemoteBootstrapAssets> {
       return cachedAssets;
     }
   } catch {
-    // Fall back to static defaults when Express backend is unavailable
   }
   cachedAssets = {
     languages: FALLBACK_LANGUAGES,
@@ -573,13 +598,11 @@ function loadStoredOptions(): Options {
         if (legacySecretCount > 0 || strippedCount > 0) {
           webMigratedPlaintextCount = legacySecretCount;
           try {
-            // Immediately scrub any legacy plaintext/ciphertext secrets from browser localStorage
             window.localStorage.setItem(
               STORAGE_OPTIONS_KEY,
               JSON.stringify(redactOptionsSecretsForStorage(cleaned))
             );
           } catch {
-            // Ignore restricted storage mode
           }
         }
         cachedOptions = cleaned;
@@ -587,7 +610,6 @@ function loadStoredOptions(): Options {
       }
     }
   } catch {
-    // Ignore corrupted storage
   }
   cachedOptions = defaults;
   return defaults;
@@ -601,7 +623,6 @@ function persistOptions(next: Options): Options {
     Update: normalizeUpdateOptions(next.Update),
     AiServices: normalizeAiServicesConfig(next.AiServices),
   };
-  // Keep live credentials strictly in JS session memory; never write plaintext secrets to localStorage
   cachedOptions = normalized;
   webMigratedPlaintextCount = 0;
   webStrippedCiphertextCount = 0;
@@ -611,7 +632,6 @@ function persistOptions(next: Options): Options {
       JSON.stringify(redactOptionsSecretsForStorage(normalized))
     );
   } catch {
-    // Storage quota or restricted browsing mode
   }
   return normalized;
 }
@@ -628,7 +648,6 @@ function loadStoredHistory(): HistoryEntry[] {
       }
     }
   } catch {
-    // Ignore corrupted history
   }
   cachedHistory = [];
   return cachedHistory;
@@ -639,7 +658,6 @@ function persistHistory(entries: HistoryEntry[]): HistoryEntry[] {
   try {
     window.localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(entries));
   } catch {
-    // Ignore quota errors
   }
   return entries;
 }
@@ -886,7 +904,6 @@ export async function invokeWebRuntime<T>(
         return output as T;
       }
 
-      // Execute built-in native Hibi service via backend runner
       const resp = await fetch("/api/services/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1522,8 +1539,6 @@ export async function invokeWebRuntime<T>(
         return res as T;
       }
 
-      // Native provider: attempt host OS native OCR (macOS Apple Vision / Linux Tesseract) first,
-      // then fall back seamlessly to local browser Tesseract WASM when unavailable.
       try {
         const resp = await fetch("/api/ocr/native", {
           method: "POST",
@@ -1548,7 +1563,6 @@ export async function invokeWebRuntime<T>(
           }
         }
       } catch {
-        // Host native OCR unavailable — fall through to local Tesseract WASM
       }
       throw new Error("__WEB_LOCAL_OCR_FALLBACK__");
     }
@@ -1710,7 +1724,6 @@ export async function invokeWebRuntime<T>(
           return (Array.isArray(json.languages) ? json.languages : []) as T;
         }
       } catch {
-        // Ignore network errors
       }
       return [] as T;
     }
@@ -1796,7 +1809,29 @@ export async function invokeWebRuntime<T>(
     }
 
     case "get_update_status": {
+      const persistedInstallError = loadStoredInstallError();
+      webUpdateStatus = {
+        ...webUpdateStatus,
+        last_install_error: persistedInstallError,
+      };
       return { ...webUpdateStatus } as T;
+    }
+
+    case "dismiss_update_install_error": {
+      clearStoredInstallError();
+      webUpdateStatus = {
+        ...webUpdateStatus,
+        last_install_error: null,
+      };
+      return undefined as T;
+    }
+
+    case "reveal_update_artifact_cmd": {
+      const targetPath = typeof a.path === "string" ? a.path.trim() : "";
+      if (targetPath && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(targetPath).catch(() => {});
+      }
+      return undefined as T;
     }
 
     case "get_release_changelog": {
@@ -1809,7 +1844,6 @@ export async function invokeWebRuntime<T>(
         const list = await fetchWebGithubReleases(repo);
         if (list.length > 0) return list as T;
       } catch {
-        // Fall through to cached/built-in release notes
       }
       return (webCachedReleases.length > 0 ? webCachedReleases : getLocalFallbackReleases()) as T;
     }
@@ -1863,6 +1897,7 @@ export async function invokeWebRuntime<T>(
     }
 
     case "install_update": {
+      clearStoredInstallError();
       if (webLatestCheck?.download_url && isAllowedGithubDownloadUrl(webLatestCheck.download_url)) {
         const anchor = document.createElement("a");
         anchor.href = webLatestCheck.download_url;
@@ -1874,6 +1909,7 @@ export async function invokeWebRuntime<T>(
         ...webUpdateStatus,
         state: "installing",
         auto_restart_pending: false,
+        last_install_error: null,
       };
       return undefined as T;
     }
@@ -1932,7 +1968,6 @@ export async function invokeWebRuntime<T>(
           } as T;
         }
       } catch {
-        // Fall back to client-only snapshot if backend is offline
       }
       const fallback: SystemHealthSnapshot = {
         status: "unhealthy",
@@ -2024,7 +2059,6 @@ export async function invokeWebRuntime<T>(
         );
       } catch (err) {
         if (err instanceof TypeError) {
-          // Client-only fallback: probe configured AI services directly
           const probed: ServiceHealthReport[] = await Promise.all(
             aiServices.map((svc) =>
               probeAiServiceHealth(svc, {
@@ -2089,7 +2123,6 @@ export async function invokeWebRuntime<T>(
           return data.snapshot as T;
         }
       } catch {
-        // Ignore if offline
       }
       return (await invokeWebRuntime<SystemHealthSnapshot>("get_system_health")) as T;
     }

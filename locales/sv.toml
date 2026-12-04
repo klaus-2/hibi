@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Signerad version ('{actual}') matchar inte förvänt
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) är inte tillgängligt i den här körmiljön."
 sig_ok_artifact = "Installationsprogrammets Ed25519-signatur och SHA-256-integritet verifierades."
 sig_ok_manifest = "Utgåvans Ed25519-manifestsignatur verifierades."
+install_error_banner_title = "Senaste uppdateringsinstallationen misslyckades"
+install_error_elevation_hint = "Om Windows administratörsfråga (UAC) avbröts eller blockerades, öppna installationsmappen och kör filen manuellt som administratör."
+install_error_open_installer = "Öppna installationsmappen"
+install_error_open_log = "Öppna diagnostiklogg"
+install_error_dismiss = "Avfärda"
+install_error_exit_code = "Kod {code}"
 
 [ui_voices]
 atualizar = "Uppdatera"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "Kontrollsumman för SHA256SUMS.txt avviker frå
 update_manifest_artifact_missing = "Installationsfilen '{artifact}' saknas i det Ed25519-signerade manifestet."
 update_manifest_size_mismatch = "Installationsfilens storlek avviker från det signerade manifestet ({actual} mot {expected})."
 update_manifest_sha256_mismatch = "Installationsfilens SHA-256 avviker från det Ed25519-signerade manifestet."
+update_install_elevation_cancelled = "Administratörsbehörighet (UAC) avbröts. Kör installationsprogrammet manuellt från uppdateringsmappen."
+update_installer_not_started = "Kunde inte starta Hibi-installationsprogrammet: {detail}"
+update_installer_exit_failed = "Uppdateringsinstallationen misslyckades: {detail}"
 
 [xdxf_wizard]
 col_definition = "Definition"

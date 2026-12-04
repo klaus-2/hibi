@@ -25,6 +25,7 @@ import {
 import { ModalDialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { ChangelogRenderer } from "@/components/updates/ChangelogRenderer";
+import { InstallErrorBanner } from "@/components/updates/InstallErrorBanner";
 import { useI18n } from "@/lib/i18n/useI18n";
 
 export function WhatsNewModal() {
@@ -85,7 +86,10 @@ export function WhatsNewModal() {
       className="flex max-h-[86vh] w-[min(94vw,760px)] flex-col overflow-hidden"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-bg)]">
-      {/* Auto-restart countdown banner */}
+      {updateStatus.last_install_error ? (
+        <InstallErrorBanner record={updateStatus.last_install_error} compact />
+      ) : null}
+
       {autoRestartSeconds !== null ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2 font-medium text-[var(--hibi-text)]">
@@ -104,7 +108,6 @@ export function WhatsNewModal() {
         </div>
       ) : null}
 
-      {/* Top status bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]">
@@ -150,7 +153,6 @@ export function WhatsNewModal() {
         </div>
       </div>
 
-      {/* Download / Install Action Strip when a newer version is active */}
       {hasUpdate ? (
         <div className="border-b border-[var(--hibi-border)] bg-[var(--hibi-surface)] px-5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -240,9 +242,7 @@ export function WhatsNewModal() {
         </div>
       ) : null}
 
-      {/* Main Two-Column Changelog Explorer */}
       <div className="grid min-h-0 flex-1 grid-cols-1 sm:grid-cols-[200px_1fr]">
-        {/* Release Version List */}
         <aside className="hibi-scroll max-h-40 border-b border-[var(--hibi-border)] bg-[var(--hibi-sidebar)]/60 p-2.5 sm:max-h-[420px] sm:border-b-0 sm:border-r">
           <div className="mb-2 flex items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--hibi-text-muted)]">
             <span>{t("ui_updates.versoes")}</span>
@@ -292,7 +292,6 @@ export function WhatsNewModal() {
           </div>
         </aside>
 
-        {/* Selected Release Formatted Notes */}
         <section className="hibi-scroll max-h-[420px] p-5">
           {releasesError ? (
             <div className="mb-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">

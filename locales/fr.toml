@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "La version signée (« {actual} ») ne correspond pa
 sig_err_webcrypto_unavailable = "L'API Web Crypto (crypto.subtle) n'est pas disponible dans cet environnement."
 sig_ok_artifact = "Signature Ed25519 et intégrité SHA-256 de l'installateur vérifiées."
 sig_ok_manifest = "Signature Ed25519 du manifeste de version vérifiée."
+install_error_banner_title = "Échec de la dernière installation de mise à jour"
+install_error_elevation_hint = "Si l’invite administrateur Windows (UAC) a été annulée ou bloquée, ouvrez le dossier d’installation et exécutez le fichier manuellement en tant qu’administrateur."
+install_error_open_installer = "Ouvrir le dossier d’installation"
+install_error_open_log = "Ouvrir le journal de diagnostic"
+install_error_dismiss = "Ignorer"
+install_error_exit_code = "Code {code}"
 
 [ui_voices]
 atualizar = "Actualiser"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "L'empreinte de SHA256SUMS.txt diffère du manif
 update_manifest_artifact_missing = "L'installeur '{artifact}' est absent du manifeste signé Ed25519."
 update_manifest_size_mismatch = "La taille de l'installeur diffère du manifeste signé ({actual} contre {expected})."
 update_manifest_sha256_mismatch = "Le SHA-256 de l'installeur diffère du manifeste signé Ed25519."
+update_install_elevation_cancelled = "Élévation administrateur (UAC) annulée. Lancez le programme d’installation manuellement depuis le dossier des mises à jour."
+update_installer_not_started = "Impossible de démarrer le programme d’installation de Hibi : {detail}"
+update_installer_exit_failed = "Échec de l’installation de la mise à jour : {detail}"
 
 [xdxf_wizard]
 col_definition = "Définition"

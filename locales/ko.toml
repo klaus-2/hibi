@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "서명된 버전('{actual}')이 예상 값('{expecte
 sig_err_webcrypto_unavailable = "이 런타임에서는 Web Crypto API (crypto.subtle)를 사용할 수 없습니다."
 sig_ok_artifact = "설치 프로그램의 Ed25519 서명 및 SHA-256 무결성이 검증되었습니다."
 sig_ok_manifest = "릴리스 매니페스트 Ed25519 서명이 검증되었습니다."
+install_error_banner_title = "마지막 업데이트 설치에 실패했습니다"
+install_error_elevation_hint = "Windows 관리자 권한 요청(UAC)이 취소되거나 차단된 경우 설치 폴더를 열어 관리자 권한으로 수동 실행하세요."
+install_error_open_installer = "설치 폴더 열기"
+install_error_open_log = "진단 로그 열기"
+install_error_dismiss = "닫기"
+install_error_exit_code = "코드 {code}"
 
 [ui_voices]
 atualizar = "새로 고침"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt 다이제스트가 Ed25519 서�
 update_manifest_artifact_missing = "설치 파일 '{artifact}'이(가) Ed25519 서명 매니페스트에 없습니다."
 update_manifest_size_mismatch = "설치 파일 크기가 서명 매니페스트와 다릅니다({actual} vs {expected})."
 update_manifest_sha256_mismatch = "설치 파일 SHA-256이 Ed25519 서명 매니페스트와 일치하지 않습니다."
+update_install_elevation_cancelled = "관리자 권한 상승(UAC)이 취소되었습니다. 업데이트 폴더에서 설치 프로그램을 수동으로 실행하세요."
+update_installer_not_started = "Hibi 설치 프로그램을 시작할 수 없습니다: {detail}"
+update_installer_exit_failed = "업데이트 설치에 실패했습니다: {detail}"
 
 [xdxf_wizard]
 col_definition = "정의"

@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "الإصدار الموقّع ('{actual}') لا يط
 sig_err_webcrypto_unavailable = "واجهة Web Crypto API (crypto.subtle) غير متوفرة في بيئة التشغيل هذه."
 sig_ok_artifact = "تم التحقق من توقيع Ed25519 وسلامة SHA-256 لبرنامج التثبيت."
 sig_ok_manifest = "تم التحقق من توقيع Ed25519 لبيان الإصدار."
+install_error_banner_title = "فشل تثبيت التحديث الأخير"
+install_error_elevation_hint = "إذا تم إلغاء مطالبة مسؤول Windows (UAC) أو حظرها، فافتح مجلد المثبّت وشغّله يدويًا كمسؤول."
+install_error_open_installer = "فتح مجلد المثبّت"
+install_error_open_log = "فتح سجل التشخيص"
+install_error_dismiss = "تجاهل"
+install_error_exit_code = "الرمز {code}"
 
 [ui_voices]
 atualizar = "تحديث"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "ملخص SHA256SUMS.txt لا يطابق الب�
 update_manifest_artifact_missing = "المثبت '{artifact}' غير مدرج في البيان الموقع بـ Ed25519."
 update_manifest_size_mismatch = "حجم المثبت يختلف عن البيان الموقع ({actual} مقابل {expected})."
 update_manifest_sha256_mismatch = "بصمة SHA-256 للمثبت تختلف عن البيان الموقع بـ Ed25519."
+update_install_elevation_cancelled = "تم إلغاء صلاحية المسؤول (UAC). شغّل برنامج التثبيت يدويًا من مجلد التحديثات."
+update_installer_not_started = "تعذر بدء برنامج تثبيت Hibi: {detail}"
+update_installer_exit_failed = "فشل تثبيت التحديث: {detail}"
 
 [xdxf_wizard]
 col_definition = "التعريف"

@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "Ondertekende versie ('{actual}') komt niet overeen m
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) is niet beschikbaar in deze runtime."
 sig_ok_artifact = "Ed25519-handtekening en SHA-256-integriteit van installatieprogramma geverifieerd."
 sig_ok_manifest = "Ed25519-handtekening van releasemanifest geverifieerd."
+install_error_banner_title = "Laatste update-installatie mislukt"
+install_error_elevation_hint = "Als de Windows-beheerdersmelding (UAC) is geannuleerd of geblokkeerd, open dan de installatiemap en voer het bestand handmatig uit als administrator."
+install_error_open_installer = "Installatiemap openen"
+install_error_open_log = "Diagnoselogboek openen"
+install_error_dismiss = "Sluiten"
+install_error_exit_code = "Code {code}"
 
 [ui_voices]
 atualizar = "Vernieuwen"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "Digest van SHA256SUMS.txt wijkt af van het Ed25
 update_manifest_artifact_missing = "Installatiebestand '{artifact}' ontbreekt in het Ed25519-ondertekende manifest."
 update_manifest_size_mismatch = "Grootte van installatiebestand wijkt af van het ondertekende manifest ({actual} vs {expected})."
 update_manifest_sha256_mismatch = "SHA-256 van installatiebestand wijkt af van het Ed25519-ondertekende manifest."
+update_install_elevation_cancelled = "Administratorverhoging (UAC) is geannuleerd. Voer het installatieprogramma handmatig uit vanuit de updatemap."
+update_installer_not_started = "Kan het Hibi-installatieprogramma niet starten: {detail}"
+update_installer_exit_failed = "Installatie van de update is mislukt: {detail}"
 
 [xdxf_wizard]
 col_definition = "Definitie"

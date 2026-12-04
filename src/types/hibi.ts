@@ -44,7 +44,6 @@ export const DEFAULT_HIBI_THEME: HibiThemeConfig = {
   noiseEnabled: false,
 };
 
-/* ------------------------------------------------------------------ Options */
 
 export interface GeneralOptions {
   InstantTranslation: boolean;
@@ -167,23 +166,14 @@ export interface OfflineDictionary {
 export type UpdateIntervalMinutes = 30 | 60 | 360 | 1440;
 
 export interface UpdateOptions {
-  /** Automatic updates ON/OFF (checks for a newer update). */
   CheckForUpdates: boolean;
-  /** Auto-check interval in minutes: 30 min, 1h (60), 6h (360), 24h (1440). */
   CheckIntervalMinutes: UpdateIntervalMinutes;
-  /** Download updates automatically ON/OFF. */
   AutoDownload: boolean;
-  /** Restart automatically to install downloaded update ON/OFF. */
   AutoRestart: boolean;
-  /** GitHub repository slug in "owner/repo" format. */
   GithubRepo: string;
-  /** Include pre-release builds from GitHub Releases. */
   IncludePrereleases: boolean;
-  /** Require verified Ed25519 cryptographic release signature before installing (fail-closed by default). */
   RequireSignature?: boolean;
-  /** Last app version for which "What's New" was shown. */
   LastSeenVersion: string;
-  /** ISO-8601 timestamp of last update check. */
   LastCheckedAt: string;
 }
 
@@ -232,7 +222,6 @@ export interface Options {
   AiServices?: AiServicesConfig;
 }
 
-/* ------------------------------------------------------------ Backend data */
 
 export interface LanguageInfo {
   id: number;
@@ -326,9 +315,7 @@ export interface TranslationOutput {
   error: string | null;
 }
 
-/** `[serviceId, langFrom, langTo, translatedText]` */
 export type HistoryTranslation = [number, number, number, string];
-/** `[sourceText, translations, isFavorite]` */
 export type HistoryEntry = [string, HistoryTranslation[], boolean];
 
 export interface SpellCheckItem {
@@ -393,6 +380,19 @@ export type UpdateStateKind =
 
 export type UpdateSignatureStatus = "unverified" | "verified" | "missing" | "invalid";
 
+export interface InstallErrorRecord {
+  code: string;
+  exitCode?: number | null;
+  message: string;
+  installerPath?: string | null;
+  traceLogPath?: string | null;
+  msiLogPath?: string | null;
+  installMode?: string | null;
+  kind?: string | null;
+  targetVersion?: string | null;
+  timestamp?: string | null;
+}
+
 export interface AppUpdateStatus {
   state: UpdateStateKind;
   current_version: string;
@@ -412,6 +412,7 @@ export interface AppUpdateStatus {
   signature_key_id?: string | null;
   signature_status?: UpdateSignatureStatus;
   error: string | null;
+  last_install_error?: InstallErrorRecord | null;
   last_checked_at: string | null;
   auto_restart_pending: boolean;
 }
@@ -449,7 +450,6 @@ export interface OcrResultPayload {
   error: string | null;
 }
 
-/* ------------------------------------------------------------ Navigation */
 
 export type HibiNavTab =
   | "translate"

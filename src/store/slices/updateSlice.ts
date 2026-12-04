@@ -11,10 +11,20 @@ import {
   getLocalFallbackReleases,
   isRustUpdaterCancelledError,
   localizeRustUpdaterError,
+  normalizeInstallErrorRecord,
   normalizeUpdateOptions,
 } from "@/lib/githubUpdater";
 import { translateNow } from "@/lib/i18n/i18nEngine";
 import type { HibiStoreState, UpdateSlice } from "@/store/types";
+
+function normalizeRemoteUpdateStatus(status: AppUpdateStatus): AppUpdateStatus {
+  const normalizedInstallError = normalizeInstallErrorRecord(status.last_install_error);
+  return {
+    ...status,
+    error: status.error ? localizeRustUpdaterError(status.error) : null,
+    last_install_error: normalizedInstallError,
+  };
+}
 
 let autoRestartInterval: number | null = null;
 
@@ -54,9 +64,7 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
     autoRestartSeconds: null,
 
     setUpdateStatusFromRemote: (status: AppUpdateStatus) => {
-      const localizedStatus: AppUpdateStatus = status.error
-        ? { ...status, error: localizeRustUpdaterError(status.error) }
-        : status;
+      const localizedStatus = normalizeRemoteUpdateStatus(status);
       set({ updateStatus: localizedStatus });
       if (localizedStatus.auto_restart_pending && get().autoRestartSeconds === null) {
         startAutoRestartCountdown();
@@ -69,9 +77,7 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
     refreshUpdateStatus: async () => {
       const st = await invoke<AppUpdateStatus>("get_update_status").catch(() => null);
       if (st) {
-        const localizedStatus: AppUpdateStatus = st.error
-          ? { ...st, error: localizeRustUpdaterError(st.error) }
-          : st;
+        const localizedStatus = normalizeRemoteUpdateStatus(st);
         set({ updateStatus: localizedStatus });
         if (localizedStatus.auto_restart_pending && get().autoRestartSeconds === null) {
           startAutoRestartCountdown();
@@ -99,10 +105,7 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
         });
         const fresh = await invoke<AppUpdateStatus>("get_update_status").catch(() => null);
         if (fresh) {
-          const localizedFresh: AppUpdateStatus = fresh.error
-            ? { ...fresh, error: localizeRustUpdaterError(fresh.error) }
-            : fresh;
-          set({ updateStatus: localizedFresh });
+          set({ updateStatus: normalizeRemoteUpdateStatus(fresh) });
         } else {
           set((s) => ({
             updateStatus: {
@@ -222,9 +225,7 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
       try {
         const next = await invoke<AppUpdateStatus>("download_update");
         if (next) {
-          const localizedNext: AppUpdateStatus = next.error
-            ? { ...next, error: localizeRustUpdaterError(next.error) }
-            : next;
+          const localizedNext = normalizeRemoteUpdateStatus(next);
           set({ updateStatus: localizedNext });
           if (localizedNext.state === "ready") {
             if (updOpts.AutoRestart || localizedNext.auto_restart_pending) {
@@ -311,6 +312,7 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
           state: "installing",
           auto_restart_pending: false,
           error: null,
+          last_install_error: null,
         },
       }));
       try {
@@ -336,6 +338,32 @@ export const createUpdateSlice: StateCreator<HibiStoreState, [], [], UpdateSlice
         }));
         get().showToast(
           translateNow("ui_updates.toast_install_failed_title", undefined, "Falha ao iniciar instalação"),
+          msg,
+          "error"
+        );
+      }
+    },
+
+    dismissInstallError: async () => {
+      await invoke("dismiss_update_install_error").catch(() => {});
+      set((s) => ({
+        updateStatus: {
+          ...s.updateStatus,
+          last_install_error: null,
+        },
+      }));
+    },
+
+    revealUpdateArtifact: async (path: string) => {
+      const trimmed = path.trim();
+      if (!trimmed) return;
+      try {
+        await invoke("reveal_update_artifact_cmd", { path: trimmed });
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const msg = localizeRustUpdaterError(rawMsg);
+        get().showToast(
+          translateNow("ui_updates.install_error_banner_title", undefined, "A última instalação da atualização falhou"),
           msg,
           "error"
         );

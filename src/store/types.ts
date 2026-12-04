@@ -237,6 +237,8 @@ export interface UpdateSlice {
   downloadUpdate: () => Promise<void>;
   cancelUpdateDownload: () => Promise<void>;
   installUpdate: (silent?: boolean) => Promise<void>;
+  dismissInstallError: () => Promise<void>;
+  revealUpdateArtifact: (path: string) => Promise<void>;
   cancelAutoRestart: () => void;
   openWhatsNew: (repoOverride?: string) => void;
   closeWhatsNew: () => void;

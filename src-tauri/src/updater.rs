@@ -27,6 +27,15 @@ pub enum WindowsInstallMode {
     PerMachine,
 }
 
+impl WindowsInstallMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WindowsInstallMode::CurrentUser => "current_user",
+            WindowsInstallMode::PerMachine => "per_machine",
+        }
+    }
+}
+
 pub fn detect_windows_install_mode() -> WindowsInstallMode {
     match std::env::current_exe() {
         Ok(exe) => windows_install_mode_for_path(&exe),
@@ -51,22 +60,173 @@ pub fn windows_install_mode_for_path(exe: &Path) -> WindowsInstallMode {
     WindowsInstallMode::CurrentUser
 }
 
-pub fn install_error_log_path() -> PathBuf {
-    std::env::temp_dir()
-        .join("hibi-updates")
-        .join("hibi-update-error.log")
+pub fn updates_temp_dir() -> PathBuf {
+    std::env::temp_dir().join("hibi-updates")
 }
 
-pub fn take_pending_install_error() -> Option<String> {
-    let path = install_error_log_path();
-    let content = fs::read_to_string(&path).ok()?;
-    let _ = fs::remove_file(&path);
-    let trimmed = content.trim().to_string();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
+pub fn strip_windows_verbatim_prefix_str(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case(r"UNC\") {
+            return format!(r"\\{}", &rest[4..]);
+        }
+        return rest.to_string();
     }
+    raw.to_string()
+}
+
+pub fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    PathBuf::from(strip_windows_verbatim_prefix_str(&path.to_string_lossy()))
+}
+
+pub fn install_error_json_path_in(base_dir: &Path) -> PathBuf {
+    base_dir.join("hibi-update-error.json")
+}
+
+pub fn install_error_log_path_in(base_dir: &Path) -> PathBuf {
+    base_dir.join("hibi-update-error.log")
+}
+
+pub fn install_trace_log_path_in(base_dir: &Path) -> PathBuf {
+    base_dir.join("hibi-update-trace.log")
+}
+
+pub fn install_msi_log_path_in(base_dir: &Path) -> PathBuf {
+    base_dir.join("hibi-msi-install.log")
+}
+
+pub fn install_error_json_path() -> PathBuf {
+    install_error_json_path_in(&updates_temp_dir())
+}
+
+pub fn install_error_log_path() -> PathBuf {
+    install_error_log_path_in(&updates_temp_dir())
+}
+
+pub fn install_trace_log_path() -> PathBuf {
+    install_trace_log_path_in(&updates_temp_dir())
+}
+
+pub fn install_msi_log_path() -> PathBuf {
+    install_msi_log_path_in(&updates_temp_dir())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallErrorRecord {
+    pub code: String,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    pub message: String,
+    #[serde(default)]
+    pub installer_path: Option<String>,
+    #[serde(default)]
+    pub trace_log_path: Option<String>,
+    #[serde(default)]
+    pub msi_log_path: Option<String>,
+    #[serde(default)]
+    pub install_mode: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub target_version: Option<String>,
+    #[serde(default)]
+    pub timestamp: Option<String>,
+}
+
+pub fn parse_install_error_payload(raw: &str, base_dir: &Path) -> Option<InstallErrorRecord> {
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if let Ok(mut parsed) = serde_json::from_str::<InstallErrorRecord>(trimmed) {
+        if parsed.code.trim().is_empty() {
+            parsed.code = "UPDATE_INSTALLER_EXIT_FAILED".to_string();
+        }
+        if parsed.message.trim().is_empty() {
+            parsed.message = match parsed.exit_code {
+                Some(code) => format!("installer exited with code {code}"),
+                None => "installer failed".to_string(),
+            };
+        }
+        return Some(parsed);
+    }
+
+    let mut installer_path: Option<String> = None;
+    let mut exit_code: Option<i32> = None;
+    for part in trimmed.split(';') {
+        let seg = part.trim();
+        if let Some(val) = seg.strip_prefix("installer=") {
+            let v = val.trim();
+            if !v.is_empty() {
+                installer_path = Some(strip_windows_verbatim_prefix_str(v));
+            }
+        } else if let Some(val) = seg.strip_prefix("exit=") {
+            if let Ok(code) = val.trim().parse::<i32>() {
+                exit_code = Some(code);
+            }
+        }
+    }
+
+    let code = match exit_code {
+        Some(1223) | Some(1602) => "UPDATE_INSTALL_ELEVATION_CANCELLED",
+        Some(-1) => "UPDATE_INSTALLER_NOT_STARTED",
+        _ => "UPDATE_INSTALLER_EXIT_FAILED",
+    };
+
+    let trace_path = install_trace_log_path_in(base_dir);
+    let msi_path = install_msi_log_path_in(base_dir);
+
+    Some(InstallErrorRecord {
+        code: code.to_string(),
+        exit_code,
+        message: trimmed.to_string(),
+        installer_path,
+        trace_log_path: trace_path
+            .exists()
+            .then(|| strip_windows_verbatim_prefix(&trace_path).to_string_lossy().to_string()),
+        msi_log_path: msi_path
+            .exists()
+            .then(|| strip_windows_verbatim_prefix(&msi_path).to_string_lossy().to_string()),
+        install_mode: None,
+        kind: None,
+        target_version: None,
+        timestamp: None,
+    })
+}
+
+pub fn clear_pending_install_error_in(base_dir: &Path) {
+    let _ = fs::remove_file(install_error_json_path_in(base_dir));
+    let _ = fs::remove_file(install_error_log_path_in(base_dir));
+}
+
+pub fn clear_pending_install_error() {
+    clear_pending_install_error_in(&updates_temp_dir());
+}
+
+pub fn read_pending_install_error_in(
+    base_dir: &Path,
+    current_version: &str,
+) -> Option<InstallErrorRecord> {
+    let json_path = install_error_json_path_in(base_dir);
+    let legacy_path = install_error_log_path_in(base_dir);
+    let raw = fs::read_to_string(&json_path)
+        .ok()
+        .or_else(|| fs::read_to_string(&legacy_path).ok())?;
+    let record = parse_install_error_payload(&raw, base_dir)?;
+    if let Some(target_ver) = record.target_version.as_deref() {
+        if !target_ver.trim().is_empty()
+            && compare_semver(current_version, target_ver) != Ordering::Less
+        {
+            clear_pending_install_error_in(base_dir);
+            return None;
+        }
+    }
+    Some(record)
+}
+
+pub fn read_pending_install_error() -> Option<InstallErrorRecord> {
+    read_pending_install_error_in(&updates_temp_dir(), APP_VERSION)
 }
 const LEGACY_GITHUB_REPO_ALIASES: &[(&str, &str)] = &[
     ("hibi-app/hibi", DEFAULT_GITHUB_REPO),
@@ -139,6 +299,12 @@ pub const ERR_UPDATE_INSTALLER_UNSUPPORTED_FORMAT_PREFIX: &str =
 pub const ERR_UPDATE_INSTALL_SCRIPT_FAILED_PREFIX: &str = "[HIBI_ERR:UPDATE_INSTALL_SCRIPT_FAILED]";
 pub const ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX: &str =
     "[HIBI_ERR:UPDATE_LAUNCH_INSTALLER_FAILED]";
+pub const ERR_UPDATE_INSTALL_ELEVATION_CANCELLED: &str =
+    "[HIBI_ERR:UPDATE_INSTALL_ELEVATION_CANCELLED] Administrator permission (UAC) was cancelled or declined. Run the downloaded installer manually.";
+pub const ERR_UPDATE_INSTALLER_NOT_STARTED_PREFIX: &str =
+    "[HIBI_ERR:UPDATE_INSTALLER_NOT_STARTED]";
+pub const ERR_UPDATE_INSTALLER_EXIT_FAILED_PREFIX: &str =
+    "[HIBI_ERR:UPDATE_INSTALLER_EXIT_FAILED]";
 pub const ERR_UPDATE_WINDOWS_ONLY: &str =
     "[HIBI_ERR:UPDATE_WINDOWS_ONLY] Native automatic installation is only available on Windows.";
 pub const ERR_UPDATE_SIGNATURE_INVALID_B64_PREFIX: &str =
@@ -251,6 +417,8 @@ pub struct AppUpdateStatus {
     pub signature_key_id: Option<String>,
     pub signature_status: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub last_install_error: Option<InstallErrorRecord>,
     pub last_checked_at: Option<String>,
     pub auto_restart_pending: bool,
 }
@@ -276,6 +444,7 @@ impl Default for AppUpdateStatus {
             signature_key_id: None,
             signature_status: "unverified".to_string(),
             error: None,
+            last_install_error: None,
             last_checked_at: None,
             auto_restart_pending: false,
         }
@@ -1787,14 +1956,273 @@ pub async fn download_update_installer(
     .await
 }
 
+pub fn build_windows_update_helper_script() -> &'static str {
+    r#"param(
+  [int]$AppPid = 0,
+  [string]$InstallerPath = '',
+  [string]$RelaunchExe = '',
+  [string]$Kind = '',
+  [int]$SilentMode = 0,
+  [string]$InstallMode = 'current_user',
+  [string]$TargetVersion = '',
+  [string]$ErrorLog = '',
+  [string]$TraceLog = '',
+  [string]$MsiLog = ''
+)
+$ErrorActionPreference = 'Stop'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Write-Trace([string]$Step, [string]$Detail) {
+  if (-not $TraceLog) { return }
+  try {
+    $ts = [DateTime]::UtcNow.ToString('o')
+    $line = "[$ts] [$Step] $Detail" + [Environment]::NewLine
+    [System.IO.File]::AppendAllText($TraceLog, $line, $utf8NoBom)
+  } catch {}
+}
+
+function Format-QuotedArg([string]$Value) {
+  if ($null -eq $Value) { return '""' }
+  return '"' + ($Value -replace '"', '""') + '"'
+}
+
+function Write-InstallError([string]$Code, [int]$ExitCode, [string]$Message) {
+  if (-not $ErrorLog) { return }
+  try {
+    $payload = [ordered]@{
+      code = $Code
+      exitCode = $ExitCode
+      message = $Message
+      installerPath = if ($InstallerPath) { $InstallerPath } else { $null }
+      traceLogPath = if ($TraceLog) { $TraceLog } else { $null }
+      msiLogPath = if ($Kind -eq 'msi' -and $MsiLog) { $MsiLog } else { $null }
+      installMode = $InstallMode
+      kind = $Kind
+      targetVersion = if ($TargetVersion) { $TargetVersion } else { $null }
+      timestamp = [DateTime]::UtcNow.ToString('o')
+    }
+    $json = $payload | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($ErrorLog, $json, $utf8NoBom)
+    Write-Trace 'error_recorded' ("code={0}; exit={1}; msg={2}" -f $Code, $ExitCode, $Message)
+  } catch {
+    Write-Trace 'error_record_failed' $_.Exception.Message
+  }
+}
+
+function Test-IsElevationCancelled([object]$Exception) {
+  $cur = $Exception
+  while ($null -ne $cur) {
+    if ($cur -is [System.ComponentModel.Win32Exception]) {
+      if ($cur.NativeErrorCode -eq 1223) { return $true }
+    }
+    if ($cur.Message -and (
+      $cur.Message -match '\b1223\b' -or
+      $cur.Message -match 'canceled by the user' -or
+      $cur.Message -match 'cancelled by the user' -or
+      $cur.Message -match 'cancelada pelo usu'
+    )) {
+      return $true
+    }
+    $cur = $cur.InnerException
+  }
+  return $false
+}
+
+Write-Trace 'start' ("pid={0}; kind={1}; mode={2}; silent={3}; target={4}; installer={5}; relaunch={6}" -f $AppPid, $Kind, $InstallMode, $SilentMode, $TargetVersion, $InstallerPath, $RelaunchExe)
+
+try {
+  if ($AppPid -gt 0) {
+    $running = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
+    if ($running) {
+      Write-Trace 'wait_pid' ("waiting for pid={0}" -f $AppPid)
+      try {
+        Wait-Process -Id $AppPid -Timeout 20 -ErrorAction Stop
+        Write-Trace 'wait_pid_done' 'app exited cleanly'
+      } catch {
+        Write-Trace 'wait_pid_timeout' $_.Exception.Message
+      }
+    } else {
+      Write-Trace 'wait_pid_skip' 'app already exited'
+    }
+  }
+
+  Start-Sleep -Milliseconds 800
+
+  if (-not $InstallerPath -or -not (Test-Path -LiteralPath $InstallerPath)) {
+    Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 ("Installer file not found: {0}" -f $InstallerPath)
+  } elseif ($Kind -eq 'msi') {
+    $msiexec = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+    if (-not (Test-Path -LiteralPath $msiexec)) { $msiexec = 'msiexec.exe' }
+    $argParts = @('/i', (Format-QuotedArg $InstallerPath))
+    if ($MsiLog) {
+      $argParts += '/L*v'
+      $argParts += (Format-QuotedArg $MsiLog)
+    }
+    if ($SilentMode -eq 1) {
+      $argParts += '/passive'
+      $argParts += '/norestart'
+    }
+    $argLine = $argParts -join ' '
+    Write-Trace 'launch_msi' ("exe={0}; runas=true; args={1}" -f $msiexec, $argLine)
+    $proc = $null
+    $errorHandled = $false
+    try {
+      $proc = Start-Process -FilePath $msiexec -ArgumentList $argLine -Verb RunAs -Wait -PassThru
+    } catch {
+      $errorHandled = $true
+      if (Test-IsElevationCancelled $_.Exception) {
+        Write-InstallError 'UPDATE_INSTALL_ELEVATION_CANCELLED' 1223 $_.Exception.Message
+      } else {
+        Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 $_.Exception.Message
+      }
+    }
+    if (-not $errorHandled) {
+      if ($null -eq $proc) {
+        Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 'msiexec process handle was null'
+      } else {
+        $exitCode = [int]$proc.ExitCode
+        Write-Trace 'msi_exit' ("exit={0}" -f $exitCode)
+        if ($exitCode -eq 0 -or $exitCode -eq 1641 -or $exitCode -eq 3010) {
+          Write-Trace 'msi_success' ("exit={0}" -f $exitCode)
+        } elseif ($exitCode -eq 1602 -or $exitCode -eq 1223) {
+          Write-InstallError 'UPDATE_INSTALL_ELEVATION_CANCELLED' $exitCode ("MSI installation cancelled by user (exit={0})" -f $exitCode)
+        } else {
+          Write-InstallError 'UPDATE_INSTALLER_EXIT_FAILED' $exitCode ("msiexec exited with code {0}" -f $exitCode)
+        }
+      }
+    }
+  } elseif ($Kind -eq 'exe') {
+    $useRunAs = ($InstallMode -eq 'per_machine')
+    Write-Trace 'launch_exe' ("installer={0}; runas={1}; silent={2}" -f $InstallerPath, $useRunAs, $SilentMode)
+    $proc = $null
+    $errorHandled = $false
+    try {
+      $spParams = @{
+        FilePath = $InstallerPath
+        Wait = $true
+        PassThru = $true
+      }
+      if ($SilentMode -eq 1) { $spParams['ArgumentList'] = '/S' }
+      if ($useRunAs) { $spParams['Verb'] = 'RunAs' }
+      $proc = Start-Process @spParams
+    } catch {
+      $errorHandled = $true
+      if (Test-IsElevationCancelled $_.Exception) {
+        Write-InstallError 'UPDATE_INSTALL_ELEVATION_CANCELLED' 1223 $_.Exception.Message
+      } else {
+        Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 $_.Exception.Message
+      }
+    }
+    if (-not $errorHandled) {
+      if ($null -eq $proc) {
+        Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 'installer process handle was null'
+      } else {
+        $exitCode = [int]$proc.ExitCode
+        Write-Trace 'exe_exit' ("exit={0}" -f $exitCode)
+        if ($exitCode -eq 0 -or $exitCode -eq 1641 -or $exitCode -eq 3010) {
+          Write-Trace 'exe_success' ("exit={0}" -f $exitCode)
+        } elseif ($exitCode -eq 1223 -or $exitCode -eq 1602) {
+          Write-InstallError 'UPDATE_INSTALL_ELEVATION_CANCELLED' $exitCode ("Installer cancelled by user (exit={0})" -f $exitCode)
+        } else {
+          Write-InstallError 'UPDATE_INSTALLER_EXIT_FAILED' $exitCode ("installer exited with code {0}" -f $exitCode)
+        }
+      }
+    }
+  } elseif ($Kind -eq 'zip') {
+    $targetDir = Split-Path -Parent $RelaunchExe
+    Write-Trace 'launch_zip' ("dest={0}" -f $targetDir)
+    if (-not $targetDir -or -not (Test-Path -LiteralPath $targetDir)) {
+      Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 ("Target directory not found: {0}" -f $targetDir)
+    } else {
+      try {
+        Expand-Archive -LiteralPath $InstallerPath -DestinationPath $targetDir -Force
+        Write-Trace 'zip_success' 'archive extracted'
+      } catch {
+        Write-InstallError 'UPDATE_INSTALLER_EXIT_FAILED' -1 $_.Exception.Message
+      }
+    }
+  } else {
+    Write-InstallError 'UPDATE_INSTALLER_NOT_STARTED' -1 ("Unsupported installer kind: {0}" -f $Kind)
+  }
+} catch {
+  Write-InstallError 'UPDATE_INSTALLER_EXIT_FAILED' -1 $_.Exception.Message
+} finally {
+  Start-Sleep -Milliseconds 500
+  if ($RelaunchExe -and (Test-Path -LiteralPath $RelaunchExe)) {
+    try {
+      Write-Trace 'relaunch' $RelaunchExe
+      Start-Process -FilePath $RelaunchExe
+      Write-Trace 'relaunch_ok' 'started'
+    } catch {
+      Write-Trace 'relaunch_failed' $_.Exception.Message
+    }
+  } else {
+    Write-Trace 'relaunch_skip' ("missing={0}" -f $RelaunchExe)
+  }
+  Write-Trace 'done' 'helper finished'
+}
+"#
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_windows_powershell_exe() -> PathBuf {
+    if let Some(sys_root) = std::env::var_os("SystemRoot") {
+        let candidate = PathBuf::from(sys_root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    PathBuf::from("powershell.exe")
+}
+
+pub fn reveal_update_artifact(target_path: &Path) -> Result<(), String> {
+    if !target_path.exists() {
+        return Err(ERR_UPDATE_INSTALLER_NOT_FOUND.to_string());
+    }
+    let base_dir = updates_temp_dir();
+    let canonical_base = fs::canonicalize(&base_dir).unwrap_or(base_dir);
+    let canonical_target = fs::canonicalize(target_path).map_err(|e| {
+        format!("{ERR_UPDATE_INSTALLER_INVALID_PATH_PREFIX} Invalid update artifact path: {e}")
+    })?;
+    if !canonical_target.starts_with(&canonical_base) {
+        return Err(ERR_UPDATE_INSTALLER_OUTSIDE_TEMP.to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let clean_target = strip_windows_verbatim_prefix(&canonical_target);
+        let escaped = clean_target.to_string_lossy().replace('"', "");
+        let raw_select = format!("/select,\"{escaped}\"");
+        std::process::Command::new("explorer.exe")
+            .raw_arg(raw_select)
+            .spawn()
+            .map_err(|e| {
+                format!("{ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX} Failed to reveal update file: {e}")
+            })?;
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = canonical_target;
+        Err(ERR_UPDATE_WINDOWS_ONLY.to_string())
+    }
+}
+
 pub fn launch_installer_and_relaunch(
     installer_path: &Path,
     silent: bool,
+    target_version: Option<&str>,
 ) -> Result<(), String> {
     if !installer_path.exists() {
         return Err(ERR_UPDATE_INSTALLER_NOT_FOUND.to_string());
     }
-    let base_dir = std::env::temp_dir().join("hibi-updates");
+    let base_dir = updates_temp_dir();
     let canonical_base = fs::canonicalize(&base_dir).unwrap_or(base_dir);
     let canonical_inst = fs::canonicalize(installer_path).map_err(|e| {
         format!("{ERR_UPDATE_INSTALLER_INVALID_PATH_PREFIX} Invalid installer path: {e}")
@@ -1814,59 +2242,46 @@ pub fn launch_installer_and_relaunch(
         ));
     }
 
-    let current_exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hibi.exe"));
+    let clean_base = strip_windows_verbatim_prefix(&canonical_base);
+    let clean_inst = strip_windows_verbatim_prefix(&canonical_inst);
+    let current_exe = strip_windows_verbatim_prefix(
+        &std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hibi.exe")),
+    );
     let current_pid = std::process::id();
+    let install_mode = windows_install_mode_for_path(&current_exe);
+
+    clear_pending_install_error_in(&clean_base);
 
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
 
-        let helper_path = canonical_base.join("hibi_apply_update.ps1");
-        let ps_script = r#"param(
-  [int]$AppPid,
-  [string]$InstallerPath,
-  [string]$RelaunchExe,
-  [string]$Kind,
-  [int]$SilentMode,
-  [string]$ErrorLog
-)
-$ErrorActionPreference = 'SilentlyContinue'
-if ($AppPid -gt 0) {
-  try { Wait-Process -Id $AppPid -Timeout 15 -ErrorAction SilentlyContinue } catch {}
-}
-Start-Sleep -Milliseconds 600
-$proc = $null
-if ($Kind -eq 'msi') {
-  $msiArgs = if ($SilentMode -eq 1) { @('/i', $InstallerPath, '/passive', '/norestart') } else { @('/i', $InstallerPath) }
-  $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs -Wait -PassThru
-} elseif ($Kind -eq 'exe') {
-  if ($SilentMode -eq 1) {
-    $proc = Start-Process -FilePath $InstallerPath -ArgumentList @('/S') -Wait -PassThru
-  } else {
-    $proc = Start-Process -FilePath $InstallerPath -Wait -PassThru
-  }
-} elseif ($Kind -eq 'zip') {
-  $targetDir = Split-Path -Parent $RelaunchExe
-  if ($targetDir -and (Test-Path $targetDir)) {
-    Expand-Archive -LiteralPath $InstallerPath -DestinationPath $targetDir -Force
-  }
-}
-$exitCode = if ($proc) { $proc.ExitCode } else { 0 }
-if ($exitCode -ne 0 -and $exitCode -ne 1641 -and $exitCode -ne 3010 -and $ErrorLog) {
-  Set-Content -LiteralPath $ErrorLog -Value ("installer={0}; exit={1}" -f $InstallerPath, $exitCode) -Encoding UTF8
-}
-Start-Sleep -Milliseconds 500
-if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
-  Start-Process -FilePath $RelaunchExe
-}
-"#;
-        fs::write(&helper_path, ps_script).map_err(|e| {
+        let helper_path = clean_base.join("hibi_apply_update.ps1");
+        let error_json_path = install_error_json_path_in(&clean_base);
+        let trace_log_path = install_trace_log_path_in(&clean_base);
+        let msi_log_path = install_msi_log_path_in(&clean_base);
+        let target_ver = target_version.unwrap_or("").trim();
+
+        fs::write(&helper_path, build_windows_update_helper_script()).map_err(|e| {
             format!("{ERR_UPDATE_INSTALL_SCRIPT_FAILED_PREFIX} Failed to prepare install script: {e}")
         })?;
 
-        std::process::Command::new("powershell.exe")
+        let pre_spawn_trace = format!(
+            "[{}] [rust_spawn] pid={}; mode={}; kind={}; silent={}; target={}; helper={}; installer={}\n",
+            now_iso_utc(),
+            current_pid,
+            install_mode.as_str(),
+            ext,
+            if silent { "1" } else { "0" },
+            target_ver,
+            helper_path.display(),
+            clean_inst.display()
+        );
+        let _ = fs::write(&trace_log_path, pre_spawn_trace);
+
+        let ps_exe = resolve_windows_powershell_exe();
+        std::process::Command::new(ps_exe)
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -1877,12 +2292,8 @@ if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
                 "-File",
             ])
             .arg(&helper_path)
-            .args([
-                "-AppPid",
-                &current_pid.to_string(),
-                "-InstallerPath",
-            ])
-            .arg(&canonical_inst)
+            .args(["-AppPid", &current_pid.to_string(), "-InstallerPath"])
+            .arg(&clean_inst)
             .arg("-RelaunchExe")
             .arg(&current_exe)
             .args([
@@ -1890,10 +2301,18 @@ if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
                 &ext,
                 "-SilentMode",
                 if silent { "1" } else { "0" },
+                "-InstallMode",
+                install_mode.as_str(),
+                "-TargetVersion",
+                target_ver,
             ])
             .arg("-ErrorLog")
-            .arg(install_error_log_path())
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .arg(&error_json_path)
+            .arg("-TraceLog")
+            .arg(&trace_log_path)
+            .arg("-MsiLog")
+            .arg(&msi_log_path)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| {
                 format!("{ERR_UPDATE_LAUNCH_INSTALLER_FAILED_PREFIX} Failed to launch Hibi installer: {e}")
@@ -1904,7 +2323,15 @@ if ($RelaunchExe -and (Test-Path $RelaunchExe)) {
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (current_exe, current_pid, silent);
+        let _ = (
+            clean_base,
+            clean_inst,
+            current_exe,
+            current_pid,
+            install_mode,
+            silent,
+            target_version,
+        );
         Err(ERR_UPDATE_WINDOWS_ONLY.to_string())
     }
 }
@@ -2866,5 +3293,95 @@ mod tests {
         assert_eq!(hits_b.load(AtomicOrdering::SeqCst), 1);
         assert_eq!(runtime_b.snapshot().state, "error");
         let _ = fs::remove_dir_all(&tmp_b);
+    }
+
+    #[test]
+    fn strips_windows_verbatim_and_unc_prefixes_cleanly() {
+        assert_eq!(
+            strip_windows_verbatim_prefix_str(
+                r"\\?\C:\Users\Administrator\AppData\Local\Temp\hibi-updates\Hibi.msi"
+            ),
+            r"C:\Users\Administrator\AppData\Local\Temp\hibi-updates\Hibi.msi"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix_str(r"\\?\UNC\server\share\Hibi.msi"),
+            r"\\server\share\Hibi.msi"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix_str(r"C:\Program Files\Hibi\hibi.exe"),
+            r"C:\Program Files\Hibi\hibi.exe"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix_str("/tmp/hibi-updates/hibi.msi"),
+            "/tmp/hibi-updates/hibi.msi"
+        );
+    }
+
+    #[test]
+    fn windows_helper_script_traces_steps_uses_stop_error_policy_and_never_maps_null_proc_to_zero() {
+        let script = build_windows_update_helper_script();
+        assert!(script.contains("$ErrorActionPreference = 'Stop'"));
+        assert!(!script.contains("$ErrorActionPreference = 'SilentlyContinue'"));
+        assert!(script.contains("Write-Trace"));
+        assert!(script.contains("/L*v"));
+        assert!(script.contains("-Verb RunAs"));
+        assert!(script.contains("UPDATE_INSTALL_ELEVATION_CANCELLED"));
+        assert!(script.contains("UPDATE_INSTALLER_NOT_STARTED"));
+        assert!(script.contains("UPDATE_INSTALLER_EXIT_FAILED"));
+        assert!(script.contains("$null -eq $proc"));
+        assert!(script.is_ascii());
+    }
+
+    #[test]
+    fn pending_install_error_persists_across_reads_and_auto_clears_after_upgrade() {
+        let tmp = make_temp_updates_dir("errpersist");
+        fs::create_dir_all(&tmp).expect("create temp dir");
+
+        let json_payload = format!(
+            "\u{feff}{}",
+            serde_json::to_string(&InstallErrorRecord {
+                code: "UPDATE_INSTALL_ELEVATION_CANCELLED".to_string(),
+                exit_code: Some(1223),
+                message: "The operation was canceled by the user".to_string(),
+                installer_path: Some(r"C:\Temp\hibi-updates\v1.0.4\Hibi_1.0.4_x64_en-US.msi".to_string()),
+                trace_log_path: Some(r"C:\Temp\hibi-updates\hibi-update-trace.log".to_string()),
+                msi_log_path: Some(r"C:\Temp\hibi-updates\hibi-msi-install.log".to_string()),
+                install_mode: Some("per_machine".to_string()),
+                kind: Some("msi".to_string()),
+                target_version: Some("1.0.4".to_string()),
+                timestamp: Some("2026-12-04T17:09:01Z".to_string()),
+            })
+            .expect("serialize")
+        );
+        fs::write(install_error_json_path_in(&tmp), json_payload).expect("write error json");
+
+        let first = read_pending_install_error_in(&tmp, "1.0.3").expect("first read");
+        assert_eq!(first.code, "UPDATE_INSTALL_ELEVATION_CANCELLED");
+        assert_eq!(first.exit_code, Some(1223));
+
+        let second = read_pending_install_error_in(&tmp, "1.0.3")
+            .expect("second read must still return persisted error");
+        assert_eq!(second, first);
+
+        assert_eq!(read_pending_install_error_in(&tmp, "1.0.4"), None);
+        assert!(!install_error_json_path_in(&tmp).exists());
+
+        fs::write(
+            install_error_log_path_in(&tmp),
+            r"installer=\\?\C:\Temp\hibi-updates\v1.0.4\Hibi_1.0.4_x64_en-US.msi; exit=1603",
+        )
+        .expect("write legacy log");
+        let legacy = read_pending_install_error_in(&tmp, "1.0.3").expect("legacy read");
+        assert_eq!(legacy.code, "UPDATE_INSTALLER_EXIT_FAILED");
+        assert_eq!(legacy.exit_code, Some(1603));
+        assert_eq!(
+            legacy.installer_path.as_deref(),
+            Some(r"C:\Temp\hibi-updates\v1.0.4\Hibi_1.0.4_x64_en-US.msi")
+        );
+
+        clear_pending_install_error_in(&tmp);
+        assert_eq!(read_pending_install_error_in(&tmp, "1.0.3"), None);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

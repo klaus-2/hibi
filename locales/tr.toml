@@ -2703,6 +2703,12 @@ sig_err_version_mismatch = "İmzalı sürüm ('{actual}') beklenen ('{expected}'
 sig_err_webcrypto_unavailable = "Web Crypto API (crypto.subtle) bu çalışma zamanında kullanılamıyor."
 sig_ok_artifact = "Yükleyici Ed25519 imzası ve SHA-256 bütünlüğü doğrulandı."
 sig_ok_manifest = "Sürüm manifesti Ed25519 imzası doğrulandı."
+install_error_banner_title = "Son güncelleme kurulumu başarısız oldu"
+install_error_elevation_hint = "Windows yönetici istemi (UAC) iptal edildiyse veya engellendiyse yükleyici klasörünü açın ve dosyayı manuel olarak yönetici olarak çalıştırın."
+install_error_open_installer = "Yükleyici klasörünü aç"
+install_error_open_log = "Tanılama günlüğünü aç"
+install_error_dismiss = "Kapat"
+install_error_exit_code = "Kod {code}"
 
 [ui_voices]
 atualizar = "Yenile"
@@ -3067,6 +3073,9 @@ update_manifest_sums_mismatch = "SHA256SUMS.txt özeti Ed25519 imzalı bildiriml
 update_manifest_artifact_missing = "'{artifact}' yükleyicisi Ed25519 imzalı bildirimde yer almıyor."
 update_manifest_size_mismatch = "Yükleyici boyutu imzalı bildirimden farklı ({actual} / {expected})."
 update_manifest_sha256_mismatch = "Yükleyici SHA-256 değeri Ed25519 imzalı bildirimle uyuşmuyor."
+update_install_elevation_cancelled = "Yönetici yükseltmesi (UAC) iptal edildi. Yükleyiciyi güncellemeler klasöründen manuel olarak çalıştırın."
+update_installer_not_started = "Hibi yükleyicisi başlatılamadı: {detail}"
+update_installer_exit_failed = "Güncelleme kurulumu başarısız oldu: {detail}"
 
 [xdxf_wizard]
 col_definition = "Tanım"

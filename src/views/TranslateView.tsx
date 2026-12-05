@@ -458,6 +458,15 @@ export function TranslateView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(options)]);
 
+  // Keep main translator target language synced when updated from Ctrl+Q popup or Settings
+  useEffect(() => {
+    const syncedTo = options?.General?.LanguageTo;
+    if (typeof syncedTo === "number" && syncedTo > 1 && syncedTo !== toLang) {
+      setToLang(syncedTo);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options?.General?.LanguageTo]);
+
   useEffect(() => {
     if (translators.length > 0 && !translators.some((s) => s.id === serviceId)) {
       setServiceId(translators[0].id);
@@ -2188,6 +2197,12 @@ export function TranslateView({
                           setPairsOpen(false);
                           setFromLang(f);
                           setToLang(t);
+                          if (options) {
+                            void saveOptions({
+                              ...options,
+                              General: { ...options.General, LanguageFrom: f, LanguageTo: t },
+                            }).catch(() => {});
+                          }
                           void doTranslate(true, { from: f, to: t });
                         }}
                         className="flex w-full items-center justify-between rounded-[calc(var(--hibi-radius-ctrl)-3px)] px-2 py-1 text-start text-[11px] hover:bg-[var(--hibi-accent-pill-bg)]"
@@ -2207,6 +2222,12 @@ export function TranslateView({
                     setFromLang(1);
                     setToLang(17);
                     setPairsOpen(false);
+                    if (options) {
+                      void saveOptions({
+                        ...options,
+                        General: { ...options.General, LanguageFrom: 1, LanguageTo: 17 },
+                      }).catch(() => {});
+                    }
                   }}
                   className="w-full rounded-[calc(var(--hibi-radius-ctrl)-3px)] px-2 py-1 text-start text-[11px] text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-text)]"
                 >

@@ -9,6 +9,7 @@ pub mod js_runtime;
 pub mod json_clean;
 pub mod libretranslate;
 pub mod locale;
+pub mod modern_dictionary;
 pub mod mymemory;
 pub mod native_voices;
 pub mod pdf_fonts;
@@ -1375,8 +1376,38 @@ async fn dictionary_lookup(
         .cloned()
         .ok_or_else(|| format!("Descriptor for {} not found", meta.folder_name))?;
     let ui_code = current_ui_lang_code(&options, &state.languages);
+    let to_code = state
+        .languages
+        .iter()
+        .find(|l| l.id == to_lang)
+        .map(|l| l.code.as_str())
+        .unwrap_or("en");
 
-    run_service_translation(
+    if crate::modern_dictionary::is_modern_first_dictionary_service(meta.id) {
+        if let Some(modern) = crate::modern_dictionary::run_modern_dictionary_lookup(
+            meta.id,
+            &meta.name,
+            &text,
+            to_code,
+            &options.internet,
+            &options.proxy,
+        )
+        .await
+        {
+            return Ok(TranslationOutput {
+                service_id: meta.id,
+                service_name: meta.name,
+                translation: modern.html,
+                source_language: from_lang,
+                target_language: to_lang,
+                data: modern.source_url.clone(),
+                service_link: modern.source_url,
+                error: None,
+            });
+        }
+    }
+
+    let legacy_res = run_service_translation(
         &state.paths.assets_dir,
         &desc,
         &meta,
@@ -1389,8 +1420,37 @@ async fn dictionary_lookup(
         CAP_DICTIONARY,
         &ui_code,
     )
+    .await;
+
+    if let Ok(out) = &legacy_res {
+        if crate::modern_dictionary::has_meaningful_dictionary_html(&out.translation, &text) {
+            return Ok(out.clone());
+        }
+    }
+
+    if let Some(modern) = crate::modern_dictionary::run_modern_dictionary_lookup(
+        meta.id,
+        &meta.name,
+        &text,
+        to_code,
+        &options.internet,
+        &options.proxy,
+    )
     .await
-    .map_err(|e| e.to_string())
+    {
+        return Ok(TranslationOutput {
+            service_id: meta.id,
+            service_name: meta.name,
+            translation: modern.html,
+            source_language: from_lang,
+            target_language: to_lang,
+            data: modern.source_url.clone(),
+            service_link: modern.source_url,
+            error: None,
+        });
+    }
+
+    legacy_res.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -3858,7 +3918,22 @@ fn spawn_prewarm_pooled_windows(app: AppHandle) {
 }
 
 fn open_popup_at(app: &AppHandle, text: &str, x: f64, y: f64, read: bool) {
+    let (from_lang, to_lang) = app
+        .try_state::<AppState>()
+        .and_then(|st| {
+            st.options
+                .read()
+                .ok()
+                .map(|o| (o.general.language_from, o.general.language_to))
+        })
+        .unwrap_or((1, 44));
     let mut query = format!("text={}", urlencoding::encode(text));
+    if from_lang >= 1 {
+        query.push_str(&format!("&from={from_lang}"));
+    }
+    if to_lang > 1 {
+        query.push_str(&format!("&to={to_lang}"));
+    }
     if read {
         query.push_str("&read=1");
     }

@@ -347,7 +347,8 @@ function createDefaultOptions(): Options {
       PopupAutoFocus: false,
       ThemeName: "Flat Dark",
       PopupAutoPos: true,
-      PopupTimeout: 5,
+      PopupTimeout: 0,
+      PopupAutoHideEnabled: false,
       ColorBack: 15790320,
     },
     Internet: { ...DEFAULT_INTERNET_OPTIONS },
@@ -659,6 +660,10 @@ function persistHistory(entries: HistoryEntry[]): HistoryEntry[] {
     window.localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(entries));
   } catch {
   }
+  try {
+    window.dispatchEvent(new CustomEvent("hibi:bus:hibi://history-updated", { detail: entries }));
+  } catch {
+  }
   return entries;
 }
 
@@ -834,7 +839,12 @@ export async function invokeWebRuntime<T>(
       }
       const saved = persistOptions(next);
       const assets = await ensureBootstrapAssets();
-      return buildBootstrapPayload(saved, assets) as T;
+      const payload = buildBootstrapPayload(saved, assets);
+      try {
+        window.dispatchEvent(new CustomEvent("hibi:bus:hibi://options-updated", { detail: payload }));
+      } catch {
+      }
+      return payload as T;
     }
 
     case "save_hibi_theme": {

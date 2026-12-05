@@ -18,6 +18,14 @@ import {
   resolveActiveSourceLanguageRouting,
   resolveEngineForSourceLanguage,
 } from "@/lib/routing/sourceLangRouting";
+import {
+  buildPopupHistoryItem,
+  parsePositiveLangParam,
+  resolvePopupAutoHideMs,
+  resolvePopupSourceLanguage,
+  resolvePopupTargetLanguage,
+  withUpdatedTargetLanguage,
+} from "@/lib/popup/popupBehavior";
 import type { TranslationOutput } from "@/types/hibi";
 
 function shortEngineLabel(name: string): string {
@@ -44,6 +52,7 @@ export function PopupWindow({
   const { t } = useI18n();
   const boot = useHibiStore((s) => s.boot);
   const options = useHibiStore((s) => s.options);
+  const saveOptions = useHibiStore((s) => s.saveOptions);
   const initialized = useHibiStore((s) => s.initialized);
   const showToast = useHibiStore((s) => s.showToast);
   const openDictionaryWithWord = useHibiStore((s) => s.openDictionaryWithWord);
@@ -56,7 +65,12 @@ export function PopupWindow({
   const [serviceId, setServiceId] = useState<number>(
     options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1
   );
-  const [toLang, setToLang] = useState<number>(options?.General?.LanguageTo ?? 17);
+  const [toLang, setToLang] = useState<number>(() =>
+    resolvePopupTargetLanguage({
+      optionsLanguageTo: options?.General?.LanguageTo,
+      fallbackLang: toLangs[0]?.id ?? 44,
+    })
+  );
   const [loading, setLoading] = useState(true);
   const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -77,8 +91,13 @@ export function PopupWindow({
   });
 
   const hideTimerRef = useRef<number | null>(null);
+  const popupRootRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+  const moreOpenRef = useRef(moreOpen);
+  moreOpenRef.current = moreOpen;
   const headerRef = useRef<HTMLDivElement | null>(null);
   const sourceRowRef = useRef<HTMLDivElement | null>(null);
   const resultContentRef = useRef<HTMLDivElement | null>(null);
@@ -88,27 +107,60 @@ export function PopupWindow({
   const initialQueryRanRef = useRef(false);
   const popupSeqRef = useRef(0);
 
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
   const closePopup = useCallback(() => {
+    clearHideTimer();
     if (onRequestClose) {
       onRequestClose();
       return;
     }
     void windowControls.closeSelf("popup", false);
-  }, [onRequestClose]);
+  }, [clearHideTimer, onRequestClose]);
 
   const scheduleHide = useCallback(
     (isPinned: boolean) => {
-      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
-      if (onRequestClose) return;
-      const sec = Number(options?.Appearance?.PopupTimeout ?? 5);
-      if (sec > 0 && !isPinned) {
-        hideTimerRef.current = window.setTimeout(() => {
-          void windowControls.closeSelf("popup", false);
-        }, sec * 1000);
-      }
+      clearHideTimer();
+      if (onRequestClose || isPinned || loadingRef.current || moreOpenRef.current) return;
+      const latestAppearance = useHibiStore.getState().options?.Appearance ?? options?.Appearance;
+      const delayMs = resolvePopupAutoHideMs(latestAppearance);
+      if (delayMs <= 0) return;
+
+      hideTimerRef.current = window.setTimeout(() => {
+        hideTimerRef.current = null;
+        if (pinnedRef.current || loadingRef.current || moreOpenRef.current) return;
+        const activeEl = document.activeElement;
+        if (
+          activeEl &&
+          popupRootRef.current?.contains(activeEl) &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            activeEl.tagName === "SELECT")
+        ) {
+          return;
+        }
+        void windowControls.closeSelf("popup", false);
+      }, delayMs);
     },
-    [onRequestClose, options?.Appearance?.PopupTimeout]
+    [clearHideTimer, onRequestClose, options?.Appearance]
   );
+
+  // Sync target language whenever main app options update (including cross-window sync)
+  useEffect(() => {
+    const syncedTo = options?.General?.LanguageTo;
+    if (typeof syncedTo === "number" && syncedTo > 1) {
+      setToLang(syncedTo);
+    }
+  }, [options?.General?.LanguageTo]);
+
+  useEffect(() => {
+    return () => clearHideTimer();
+  }, [clearHideTimer]);
 
   const translateNow = useCallback(
     async (
@@ -116,9 +168,11 @@ export function PopupWindow({
       svcId: number,
       targetLang: number,
       autoRead = false,
-      bypassCache = false
+      bypassCache = false,
+      overrideFromLang?: number
     ) => {
       const seq = ++popupSeqRef.current;
+      clearHideTimer();
       if (!text.trim()) {
         setResultText("");
         setRoutedNotice(null);
@@ -126,6 +180,12 @@ export function PopupWindow({
         setLoading(false);
         return;
       }
+      const latestOpts = useHibiStore.getState().options ?? options;
+      const effectiveFrom = resolvePopupSourceLanguage({
+        queryFromLang: overrideFromLang,
+        optionsLanguageFrom: latestOpts?.General?.LanguageFrom,
+      });
+
       setPopupTriggerSeq((n) => n + 1);
       setLoading(true);
       setServedFromCache(false);
@@ -134,7 +194,7 @@ export function PopupWindow({
         const res = await invoke<TranslationOutput>("translate_text", {
           serviceId: svcId,
           text,
-          fromLang: options?.General?.LanguageFrom ?? 1,
+          fromLang: effectiveFrom,
           toLang: targetLang,
           ...(bypassCache ? { bypassCache: true } : {}),
         });
@@ -145,6 +205,19 @@ export function PopupWindow({
         if (res.target_language > 1) {
           setToLang(res.target_language);
         }
+
+        const historyPayload = buildPopupHistoryItem({
+          sourceText: text,
+          result: res,
+          serviceId: svcId,
+          fromLang: effectiveFrom,
+          toLang: targetLang,
+          enableHistory: latestOpts?.General?.EnableHistory,
+        });
+        if (historyPayload) {
+          void invoke("add_history_item", { ...historyPayload }).catch(() => {});
+        }
+
         if (autoRead && res.translation) {
           void invoke("listen_tts", {
             serviceId: svcId,
@@ -153,7 +226,6 @@ export function PopupWindow({
             slower: false,
           });
         }
-        scheduleHide(pinnedRef.current);
       } catch (err: unknown) {
         if (seq !== popupSeqRef.current) return;
         setResultText(err instanceof Error ? err.message : String(err));
@@ -163,16 +235,18 @@ export function PopupWindow({
         }
       }
     },
-    [options?.General?.LanguageFrom, scheduleHide, t]
+    [clearHideTimer, options, t]
   );
 
   const resolvePopupService = useCallback(
-    (txt: string, fallbackId: number) => {
-      const routingCfg = resolveActiveSourceLanguageRouting(options?.SourceLanguageRoutes);
+    (txt: string, fallbackId: number, explicitFromLang?: number) => {
+      const latestOpts = useHibiStore.getState().options ?? options;
+      const latestBoot = useHibiStore.getState().boot ?? boot;
+      const routingCfg = resolveActiveSourceLanguageRouting(latestOpts?.SourceLanguageRoutes);
       const route = resolveEngineForSourceLanguage({
         text: txt,
-        explicitFromLangId: options?.General?.LanguageFrom ?? 1,
-        languages: boot?.languages ?? [],
+        explicitFromLangId: explicitFromLang ?? latestOpts?.General?.LanguageFrom ?? 1,
+        languages: latestBoot?.languages ?? [],
         availableTranslators: translators,
         config: routingCfg,
         surface: "popup",
@@ -188,29 +262,37 @@ export function PopupWindow({
       }
       return route.serviceId;
     },
-    [boot?.languages, options?.General?.LanguageFrom, options?.SourceLanguageRoutes, translators]
+    [boot, options, translators]
   );
 
   const runForQuery = useCallback(
     async (rawQ: string) => {
+      clearHideTimer();
       const p = new URLSearchParams(rawQ.startsWith("?") ? rawQ : "?" + rawQ);
       const txt = p.get("text") || "";
       const autoRead = p.get("read") === "1";
+      const queryToLang = parsePositiveLangParam(p.get("to"));
+      const queryFromLang = parsePositiveLangParam(p.get("from"));
+
+      const latestOpts = useHibiStore.getState().options ?? options;
+      const targetLang = resolvePopupTargetLanguage({
+        queryToLang,
+        optionsLanguageTo: latestOpts?.General?.LanguageTo,
+        fallbackLang: toLangs[0]?.id ?? 44,
+      });
+      const sourceLang = resolvePopupSourceLanguage({
+        queryFromLang,
+        optionsLanguageFrom: latestOpts?.General?.LanguageFrom,
+      });
+
       setSrcText(txt);
-      const defaultSvcId = options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
-      const effectiveSvcId = resolvePopupService(txt, defaultSvcId);
-      const targetLang = options?.General?.LanguageTo ?? 17;
+      const defaultSvcId = latestOpts?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
+      const effectiveSvcId = resolvePopupService(txt, defaultSvcId, sourceLang);
       setServiceId(effectiveSvcId);
       setToLang(targetLang);
-      await translateNow(txt, effectiveSvcId, targetLang, autoRead);
+      await translateNow(txt, effectiveSvcId, targetLang, autoRead, false, sourceLang);
     },
-    [
-      options?.General?.ActiveServices,
-      options?.General?.LanguageTo,
-      resolvePopupService,
-      translateNow,
-      translators,
-    ]
+    [clearHideTimer, options, resolvePopupService, toLangs, translateNow, translators]
   );
 
   // Reveal native Tauri popup only AFTER active theme & initial React layout are painted.
@@ -298,10 +380,10 @@ export function PopupWindow({
 
   return (
     <div
+      ref={popupRootRef}
       data-popup-window="true"
-      onMouseEnter={() => {
-        if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
-      }}
+      onMouseEnter={clearHideTimer}
+      onFocusCapture={clearHideTimer}
       onMouseLeave={() => scheduleHide(pinned)}
       className="hibi-floating-shell relative flex h-full w-full flex-col overflow-hidden"
     >
@@ -587,6 +669,10 @@ export function PopupWindow({
           onValueChange={(v) => {
             const nextLang = Number(v);
             setToLang(nextLang);
+            const latestOpts = useHibiStore.getState().options ?? options;
+            if (latestOpts) {
+              void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(() => {});
+            }
             void translateNow(srcText, serviceId, nextLang);
           }}
           options={toLangs.map((l) => ({ value: String(l.id), label: l.name }))}

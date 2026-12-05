@@ -56,6 +56,7 @@ import {
   type SettingsSearchMatch,
 } from "@/lib/settings/settingsSearchIndex";
 import { useI18n } from "@/lib/i18n/useI18n";
+import { getEffectivePopupTimeoutSeconds } from "@/lib/popup/popupBehavior";
 import {
   selectOrderedDictionaries,
   selectOrderedTranslators,
@@ -1875,8 +1876,14 @@ export function SettingsView({
                 />
                 <SelectRow
                   label={t("ui_settings.auto_ocultar_popup")}
-                  value={String(draft.Appearance.PopupTimeout)}
-                  onChange={(v) => mutate((d) => { d.Appearance.PopupTimeout = Number(v); })}
+                  value={String(getEffectivePopupTimeoutSeconds(draft.Appearance))}
+                  onChange={(v) =>
+                    mutate((d) => {
+                      const nextSec = Number(v);
+                      d.Appearance.PopupTimeout = nextSec;
+                      d.Appearance.PopupAutoHideEnabled = nextSec > 0;
+                    })
+                  }
                   options={[0, 3, 5, 10, 15, 20, 30].map((sec) => ({
                     value: String(sec),
                     label: sec === 0 ? t("common.disabled") : t("ui_settings.seconds_value", { count: sec }),

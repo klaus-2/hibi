@@ -70,10 +70,47 @@ function buildSandboxedDictDoc(html: string, isLight: boolean): string {
   .hibi-ai-source-title { font-weight: 600; font-size: 12.5px; color: ${fg}; margin-bottom: 2px; }
   .hibi-ai-source-url { font-family: ui-monospace, monospace; font-size: 10.5px; color: ${link}; margin-bottom: 4px; word-break: break-all; }
   .hibi-ai-source-snippet { font-size: 12px; color: ${muted}; line-height: 1.45; }
+  .hibi-dict-article { display: flex; flex-direction: column; gap: 14px; }
+  .hibi-dict-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; border-bottom: 1px solid ${border}; padding-bottom: 10px; }
+  .hibi-dict-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+  .hibi-dict-word { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; color: ${fg}; }
+  .hibi-dict-phonetic { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: ${link}; background: ${surface}; border: 1px solid ${border}; padding: 1px 7px; border-radius: 6px; }
+  .hibi-dict-source-badge { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: ${muted}; }
+  .hibi-dict-gloss { padding: 10px 12px; border: 1px solid ${border}; border-left: 3px solid ${link}; border-radius: 8px; background: ${surface}; }
+  .hibi-dict-gloss-label { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: ${link}; margin-bottom: 3px; }
+  .hibi-dict-gloss-text { margin: 0; font-size: 14.5px; font-weight: 600; color: ${fg}; }
+  .hibi-dict-summary { display: flex; flex-direction: column; gap: 4px; }
+  .hibi-dict-summary-title { font-size: 15px; font-weight: 600; margin: 0; color: ${fg}; }
+  .hibi-dict-summary-desc { font-size: 12px; font-style: italic; color: ${muted}; margin: 0; }
+  .hibi-dict-summary-body { margin: 4px 0 0 0; font-size: 13.5px; line-height: 1.65; color: ${fg}; }
+  .hibi-dict-section { display: flex; flex-direction: column; gap: 6px; }
+  .hibi-dict-pos-row { display: flex; align-items: center; gap: 8px; }
+  .hibi-dict-pos { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: ${link}; }
+  .hibi-dict-lang-tag { font-size: 10px; font-weight: 600; color: ${muted}; border: 1px solid ${border}; border-radius: 4px; padding: 0 5px; }
+  .hibi-dict-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+  .hibi-dict-item { padding-left: 2px; }
+  .hibi-dict-def { margin: 0; color: ${fg}; }
+  .hibi-dict-example { margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: ${muted}; }
+  .hibi-dict-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+  .hibi-dict-chip { font-size: 11px; color: ${fg}; background: ${surface}; border: 1px solid ${border}; border-radius: 6px; padding: 1px 7px; }
+  .hibi-dict-meta { margin-top: 4px; font-size: 11px; color: ${muted}; }
 </style>
 </head>
 <body>${html}</body>
 </html>`;
+}
+
+function hasVisibleHtmlText(html: string): boolean {
+  const visible = html
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<template\b[\s\S]*?<\/template>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return visible.length > 0;
 }
 
 export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
@@ -126,7 +163,12 @@ export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
   }, [activeDictId, dictServices]);
 
   const doLookup = useCallback(
-    async (queryWord: string, pushHist: boolean, overrideSvcId?: number) => {
+    async (
+      queryWord: string,
+      pushHist: boolean,
+      overrideSvcId?: number,
+      overrideLangId?: number
+    ) => {
       const clean = queryWord.trim();
       if (!clean) return;
 
@@ -144,6 +186,7 @@ export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
       }
 
       const targetSvcId = overrideSvcId ?? activeDictId;
+      const targetLangId = overrideLangId ?? dictLang;
       const svcMeta = dictServices.find((s) => s.id === targetSvcId);
 
       setLoading(true);
@@ -157,12 +200,12 @@ export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
           serviceId: targetSvcId,
           text: clean,
           fromLang,
-          toLang: dictLang,
+          toLang: targetLangId,
         });
         if (seq !== lookupSeqRef.current) return;
 
         setExternalLink(res.service_link || res.data || "");
-        if (res.translation?.trim()) {
+        if (res.translation && hasVisibleHtmlText(res.translation)) {
           setArticleHtml(res.translation);
         } else {
           setArticleHtml("");
@@ -182,7 +225,7 @@ export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
         if (seq === lookupSeqRef.current) setLoading(false);
       }
     },
-    [activeDictId, dictLang, dictServices, histPtr, options?.General?.LanguageFrom]
+    [activeDictId, dictLang, dictServices, histPtr, options?.General?.LanguageFrom, t]
   );
 
   useEffect(() => {
@@ -353,7 +396,13 @@ export function DictionaryView({ initialWord = "" }: { initialWord?: string }) {
           onValueChange={(v) => {
             const id = Number(v);
             setDictLang(id);
-            if (word.trim()) void doLookup(word, true);
+            if (options) {
+              void saveOptions({
+                ...options,
+                General: { ...options.General, LanguageDictionary: id },
+              }).catch(() => {});
+            }
+            if (word.trim()) void doLookup(word, true, undefined, id);
           }}
           options={dictLangs.map((l) => ({ value: String(l.id), label: l.name }))}
           className="min-w-[130px]"

@@ -10,6 +10,7 @@ import {
 import { invoke } from "@/lib/tauri";
 import { normalizeUpdateOptions } from "@/lib/githubUpdater";
 import { applyHibiThemeToDocument, computeHibiPalette, normalizeHibiTheme } from "@/theme/hibiTheme";
+import { writeCachedBootstrapPayload } from "@/lib/runtime/windowPerformance";
 import type { CoreSlice, HibiStoreState } from "@/store/types";
 
 export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = (set, get) => ({
@@ -64,15 +65,17 @@ export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = 
   saveOptions: async (nextOptions: Options) => {
     const updated = await invoke<BootstrapPayload>("save_options", { options: nextOptions });
     const prevBoot = get().boot;
+    const nextBoot: BootstrapPayload = prevBoot
+      ? {
+          ...prevBoot,
+          options: updated.options,
+          locale: updated.locale,
+          services: updated.services ?? prevBoot.services,
+        }
+      : updated;
+    writeCachedBootstrapPayload(nextBoot);
     set({
-      boot: prevBoot
-        ? {
-            ...prevBoot,
-            options: updated.options,
-            locale: updated.locale,
-            services: updated.services ?? prevBoot.services,
-          }
-        : updated,
+      boot: nextBoot,
       options: updated.options,
       locale: updated.locale,
       mouseModeOn: Boolean(updated.options?.General?.MouseModeOn),

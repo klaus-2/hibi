@@ -139,6 +139,7 @@ export interface AppearanceOptions {
   ThemeName: string;
   PopupAutoPos: boolean;
   PopupTimeout: number;
+  PopupAutoHideEnabled?: boolean;
   ColorBack: number;
 }
 

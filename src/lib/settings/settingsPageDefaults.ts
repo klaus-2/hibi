@@ -192,7 +192,8 @@ export const DEFAULT_APPEARANCE_OPTIONS: AppearanceOptions = {
   PopupAutoFocus: false,
   ThemeName: "Flat Dark",
   PopupAutoPos: true,
-  PopupTimeout: 5,
+  PopupTimeout: 0,
+  PopupAutoHideEnabled: false,
   ColorBack: 15790320,
 };
 
@@ -432,7 +433,8 @@ export function countPageDiffsFromDefaults(
       const a = current.Appearance;
       if (a.PopupAutoFocus !== DEFAULT_APPEARANCE_OPTIONS.PopupAutoFocus) diffs++;
       if (a.PopupPinWhenDragging !== DEFAULT_APPEARANCE_OPTIONS.PopupPinWhenDragging) diffs++;
-      if (a.PopupTimeout !== DEFAULT_APPEARANCE_OPTIONS.PopupTimeout) diffs++;
+      const effectiveTimeout = a.PopupAutoHideEnabled === true && a.PopupTimeout > 0 ? a.PopupTimeout : 0;
+      if (effectiveTimeout !== DEFAULT_APPEARANCE_OPTIONS.PopupTimeout) diffs++;
       if (a.Transparency !== DEFAULT_APPEARANCE_OPTIONS.Transparency) diffs++;
       if (a.ColorBack !== DEFAULT_APPEARANCE_OPTIONS.ColorBack) diffs++;
       if (a.ColorText !== DEFAULT_APPEARANCE_OPTIONS.ColorText) diffs++;

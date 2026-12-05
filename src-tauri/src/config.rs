@@ -158,6 +158,7 @@ pub struct AppearanceOptions {
     pub theme_name: String,
     pub popup_auto_pos: bool,
     pub popup_timeout: i32,
+    pub popup_auto_hide_enabled: bool,
     pub color_back: u32,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -177,7 +178,8 @@ impl Default for AppearanceOptions {
             popup_auto_focus: false,
             theme_name: "Holo Light".to_string(),
             popup_auto_pos: true,
-            popup_timeout: 5,
+            popup_timeout: 0,
+            popup_auto_hide_enabled: false,
             color_back: 15790320,
             extra: BTreeMap::new(),
         }

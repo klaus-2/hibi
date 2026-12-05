@@ -25,7 +25,14 @@ export function HistoryView() {
     const unsub = listen<HistoryEntry[]>("hibi://history-updated", (list) => {
       setEntries(list ?? []);
     });
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "hibi.history.v1") {
+        void invoke<HistoryEntry[]>("get_history").then((list) => setEntries(list ?? []));
+      }
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
+      window.removeEventListener("storage", onStorage);
       void unsub.then((fn) => fn());
     };
   }, []);

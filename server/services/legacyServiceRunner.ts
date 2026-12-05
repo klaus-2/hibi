@@ -31,6 +31,11 @@ import {
   probeLibreTranslateHealth,
   translateWithLibreTranslate,
 } from "./libreTranslateService";
+import {
+  MODERN_FIRST_DICTIONARY_SERVICE_IDS,
+  hasMeaningfulDictionaryContent,
+  lookupModernDictionary,
+} from "./dictionaryEngine";
 
 export const CAP_TRANSLATE = 1;
 export const CAP_DETECT_LANGUAGE = 2;
@@ -458,6 +463,31 @@ export async function runLegacyService(
     ) || ""
   );
 
+  // Modern-first dispatch for dictionary services whose 2017–2021 legacy HTML/SOAP
+  // scrapers are defunct, CAPTCHA-walled, or capture hidden templates.
+  if (isDict && MODERN_FIRST_DICTIONARY_SERVICE_IDS.has(entry.meta.id)) {
+    const modern = await lookupModernDictionary({
+      serviceId: entry.meta.id,
+      serviceName: entry.meta.name,
+      text: params.text,
+      fromCode,
+      toCode,
+      resilience: params.resilience,
+    });
+    if (modern && modern.html.trim()) {
+      return {
+        service_id: entry.meta.id,
+        service_name: entry.meta.name,
+        translation: sanitizeLegacyDictionaryHtml(modern.html),
+        source_language: params.fromLang,
+        target_language: params.toLang,
+        data: modern.sourceUrl || link,
+        service_link: modern.sourceUrl || link,
+        error: null,
+      };
+    }
+  }
+
   if (!isDict && (entry.meta.id === 31 || entry.meta.folder_name.toLowerCase() === "deepl")) {
     try {
       const oneshot = await translateWithDeepLFreeOneshot({
@@ -804,61 +834,24 @@ export async function runLegacyService(
     ? sanitizeLegacyDictionaryHtml(combinedTranslation)
     : combinedTranslation.replace(/[\r\n]+$/, "");
 
-  if (isDict && !finalText.trim() && entry.meta.name.toLowerCase().includes("wikipedia")) {
+  if (isDict && !hasMeaningfulDictionaryContent(finalText, params.text)) {
     try {
-      const langMatch = host.match(/^https:\/\/([a-z-]{2,12})\.(?:m\.)?wikipedia\.org/i);
-      const wikiLang = langMatch ? langMatch[1].toLowerCase() : "en";
-      const apiUrl = `https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
-        params.text.trim()
-      )}`;
-      const wikiFetched = await resilientFetch(
-        apiUrl,
-        {
-          headers: {
-            Accept: "application/json",
-            "User-Agent": "HibiDictionary/1.0 (https://github.com/klaus-2/hibi)",
-          },
-        },
-        {
-          policy: {
-            timeoutMs: 10_000,
-            maxRetries: 1,
-            ...(params.resilience ?? {}),
-          },
-          circuitKey: `native:${entry.meta.id}`,
-        }
-      );
-      const wikiRes = wikiFetched.response;
-      if (wikiRes.ok) {
-        const data = (await wikiRes.json()) as {
-          title?: string;
-          description?: string;
-          extract_html?: string;
-          extract?: string;
-          content_urls?: { desktop?: { page?: string } };
-        };
-        const titleEsc = String(data.title || params.text)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-        const descEsc = String(data.description || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-        const bodyHtml =
-          data.extract_html ||
-          `<p>${String(data.extract || "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")}</p>`;
-        const pageUrl = data.content_urls?.desktop?.page || "";
-        if (pageUrl) lastData = pageUrl;
-        const assembled = `<h2>${titleEsc}</h2>${
-          descEsc ? `<p><em>${descEsc}</em></p>` : ""
-        }${bodyHtml}`;
-        finalText = sanitizeLegacyDictionaryHtml(assembled);
+      const modern = await lookupModernDictionary({
+        serviceId: entry.meta.id,
+        serviceName: entry.meta.name,
+        text: params.text,
+        fromCode,
+        toCode,
+        resilience: params.resilience,
+      });
+      if (modern && modern.html.trim()) {
+        finalText = sanitizeLegacyDictionaryHtml(modern.html);
+        if (modern.sourceUrl) lastData = modern.sourceUrl;
+      } else {
+        finalText = "";
       }
     } catch {
+      finalText = "";
     }
   }
 
@@ -871,7 +864,7 @@ export async function runLegacyService(
     source_language: detectedFrom,
     target_language: finalTo,
     data: lastData,
-    service_link: link,
+    service_link: lastData || link,
     error: noData
       ? `${entry.meta.name} returned no data (may require a browser session or be temporarily unavailable). You can open the direct link or configure AI Web Search in Settings → Services.`
       : null,

@@ -24,6 +24,7 @@ import {
 } from "@/lib/singleInstance/singleInstanceEngine";
 import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleInstanceCoordinator";
 import {
+  BOOTSTRAP_CACHE_STORAGE_KEY,
   getWindowHydrationProfile,
   readCachedBootstrapPayload,
   writeCachedBootstrapPayload,
@@ -304,6 +305,11 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
         ev.key === "hibi.i18n.resolvedDir.v1"
       ) {
         useHibiStore.getState().syncDirectionFromStorage();
+      } else if (ev.key === BOOTSTRAP_CACHE_STORAGE_KEY) {
+        const latest = readCachedBootstrapPayload();
+        if (latest) {
+          useHibiStore.getState().applyOptionsUpdate(latest);
+        }
       }
     };
     window.addEventListener("storage", onStorage);

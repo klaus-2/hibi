@@ -3376,3 +3376,12 @@ empty_state = "尚無快取譯文，翻譯任何文字即可開始節省請求�
 entry_hits = "重用 {count} 次"
 from_cache_badge = "本機快取"
 retranslate_fresh = "忽略本機快取重新翻譯"
+
+[error_boundary]
+chunk_title = "無法載入視窗模組"
+title = "發生錯誤"
+chunk_description = "無法取得延遲載入的模組套件。請重試載入或重新載入視窗。"
+description = "未預期的轉譯錯誤中斷了此視窗。您可以安全地重試或重新載入。"
+retry = "重試"
+reload = "重新載入視窗"
+details = "技術詳細資訊"

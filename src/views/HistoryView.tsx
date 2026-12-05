@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, Copy, Download, Search, Star, Trash2, Volume2 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { emit, invoke, listen, saveFilePathDialog } from "@/lib/tauri";
+import { WEB_HISTORY_STORAGE_KEY, invalidateWebHistoryCache } from "@/lib/webRuntime";
 import { HibiIllustrationAsset } from "@/components/mascot/HibiAssets";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
@@ -26,7 +27,8 @@ export function HistoryView() {
       setEntries(list ?? []);
     });
     const onStorage = (ev: StorageEvent) => {
-      if (ev.key === "hibi.history.v1") {
+      if (ev.key === WEB_HISTORY_STORAGE_KEY || ev.key === null) {
+        invalidateWebHistoryCache();
         void invoke<HistoryEntry[]>("get_history").then((list) => setEntries(list ?? []));
       }
     };

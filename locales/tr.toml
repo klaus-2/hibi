@@ -3376,3 +3376,12 @@ empty_state = "Henüz önbelleğe alınan çeviri yok. Başlamak için bir metin
 entry_hits = "{count} kullanım"
 from_cache_badge = "Yerel önbellek"
 retranslate_fresh = "Önbelleği atlayarak yeniden çevir"
+
+[error_boundary]
+chunk_title = "Pencere modülü yüklenemedi"
+title = "Bir şeyler ters gitti"
+chunk_description = "İsteğe bağlı yüklenen paket alınamadı. Tekrar deneyin veya pencereyi yeniden yükleyin."
+description = "Beklenmeyen bir işleme hatası bu pencereyi kesintiye uğrattı. Güvenle tekrar deneyebilir veya yeniden yükleyebilirsiniz."
+retry = "Tekrar dene"
+reload = "Pencereyi yeniden yükle"
+details = "Teknik ayrıntılar"

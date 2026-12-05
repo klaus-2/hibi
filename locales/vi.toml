@@ -3376,3 +3376,12 @@ empty_state = "Chưa có bản dịch nào trong bộ nhớ đệm."
 entry_hits = "{count} lượt dùng lại"
 from_cache_badge = "Bộ nhớ đệm cục bộ"
 retranslate_fresh = "Dịch lại bỏ qua bộ nhớ đệm"
+
+[error_boundary]
+chunk_title = "Không thể tải mô-đun cửa sổ"
+title = "Đã xảy ra sự cố"
+chunk_description = "Không thể tải gói tài nguyên theo yêu cầu. Hãy thử lại hoặc tải lại cửa sổ."
+description = "Một lỗi hiển thị không mong muốn đã làm gián đoạn cửa sổ này. Bạn có thể thử lại hoặc tải lại an toàn."
+retry = "Thử lại"
+reload = "Tải lại cửa sổ"
+details = "Chi tiết kỹ thuật"

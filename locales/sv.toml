@@ -3376,3 +3376,12 @@ empty_state = "Ingen översättning i cachen ännu. Översätt en fras för att 
 entry_hits = "{count} träff(ar)"
 from_cache_badge = "Lokal cache"
 retranslate_fresh = "Översätt på nytt utan cache"
+
+[error_boundary]
+chunk_title = "Kunde inte läsa in fönstermodulen"
+title = "Något gick fel"
+chunk_description = "Ett dynamiskt laddat paket kunde inte hämtas. Försök igen eller ladda om fönstret."
+description = "Ett oväntat renderingsfel avbröt fönstret. Du kan försöka igen eller ladda om säkert."
+retry = "Försök igen"
+reload = "Ladda om fönstret"
+details = "Tekniska detaljer"

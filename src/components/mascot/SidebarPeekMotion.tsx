@@ -44,11 +44,6 @@ function createBurstParticles(seed: number): BurstParticle[] {
   }));
 }
 
-/**
- * Interactive Hyperframes/Motion-choreographed sidebar peek mascot.
- * Combines the 2.4s Hibi hyperframes breathing & double-blink cadence with
- * spring-driven hover peek-up, pointer gaze tracking, and click squash-and-stretch celebration burst.
- */
 export function SidebarPeekMotion({
   size = 44,
   className = "",

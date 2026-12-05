@@ -102,7 +102,7 @@ import {
 } from "@/lib/githubUpdater";
 import { formatHkLocal } from "@/lib/utils";
 import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleInstanceCoordinator";
-import { emitWebBusEvent } from "@/lib/runtime/webEventBus";
+import { WEB_HISTORY_STORAGE_KEY, emitWebBusEvent } from "@/lib/runtime/webEventBus";
 import type {
   AppUpdateStatus,
   GitHubReleaseEntry,
@@ -110,8 +110,10 @@ import type {
   UpdateCheckResult,
 } from "@/types/hibi";
 
+export { WEB_HISTORY_STORAGE_KEY };
+
 const STORAGE_OPTIONS_KEY = "hibi:web:options:v2";
-const STORAGE_HISTORY_KEY = "hibi:web:history:v1";
+const STORAGE_HISTORY_KEY = WEB_HISTORY_STORAGE_KEY;
 const STORAGE_LAST_INSTALL_ERROR_KEY = "hibi:web:last_install_error:v1";
 
 export interface WebRuntimeUiHandlers {
@@ -636,6 +638,10 @@ function persistOptions(next: Options): Options {
   } catch {
   }
   return normalized;
+}
+
+export function invalidateWebHistoryCache(): void {
+  cachedHistory = null;
 }
 
 function loadStoredHistory(): HistoryEntry[] {

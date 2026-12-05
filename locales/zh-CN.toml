@@ -3376,3 +3376,12 @@ empty_state = "暂无缓存译文，翻译任意文本后将自动记录。"
 entry_hits = "复用 {count} 次"
 from_cache_badge = "本地缓存"
 retranslate_fresh = "忽略本地缓存重新翻译"
+
+[error_boundary]
+chunk_title = "无法加载窗口模块"
+title = "出现错误"
+chunk_description = "无法获取按需加载的模块包。请重试加载或重新加载窗口。"
+description = "意外的渲染错误中断了此窗口。您可以安全地重试或重新加载。"
+retry = "重试"
+reload = "重新加载窗口"
+details = "技术详情"

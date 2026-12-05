@@ -208,6 +208,7 @@ export function ContinuousOcrModal() {
   const prevGridRef = useRef<Uint8Array | null>(null);
   const lastRecognizedRef = useRef<string>("");
   const inFlightRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
   const requestSeqRef = useRef(0);
   const sceneMetaRef = useRef<{ lineText: string; textBounds: NormalizedRegion }>({
     lineText: "",
@@ -328,13 +329,21 @@ export function ContinuousOcrModal() {
 
       if (sourceMode === "screen") {
         if (isTauriRuntime() && initialRegion) {
-          const dataUrl = await invoke<string>("capture_screen_region_fast", {
-            x: initialRegion.x,
-            y: initialRegion.y,
-            width: initialRegion.width,
-            height: initialRegion.height,
-          }).catch(() => "");
-          if (!dataUrl) return;
+          let dataUrl: string;
+          try {
+            dataUrl = await invoke<string>("capture_screen_region_fast", {
+              x: initialRegion.x,
+              y: initialRegion.y,
+              width: initialRegion.width,
+              height: initialRegion.height,
+            });
+          } catch (capErr) {
+            const msg = capErr instanceof Error ? capErr.message : String(capErr);
+            throw new Error(`Screen region capture failed: ${msg}`);
+          }
+          if (!dataUrl) {
+            throw new Error("Screen region capture returned an empty frame");
+          }
           const img = new Image();
           await new Promise<void>((resolve, reject) => {
             img.onload = () => resolve();
@@ -379,14 +388,13 @@ export function ContinuousOcrModal() {
       setLastDiffPercent(Math.round(diff.changedCellRatio * 100));
 
       if (!diff.changed) {
+        consecutiveFailuresRef.current = 0;
         setSkippedFrames((n) => n + 1);
         return;
       }
-      prevGridRef.current = nextGrid;
 
       let recognizedText = "";
       if (sourceMode !== "screen") {
-        // Check if the pinned region overlaps the active subtitle/dialogue band
         if (regionsOverlap(region, sceneMetaRef.current.textBounds)) {
           recognizedText = sceneMetaRef.current.lineText;
         }
@@ -402,18 +410,31 @@ export function ContinuousOcrModal() {
             cropCanvas.height
           );
           recognizedText = wasmResult.text.trim();
-        } catch {
+        } catch (wasmErr) {
           const base64 = pngDataUrl.split(",")[1] ?? "";
-          if (base64) {
+          if (!base64) {
+            throw wasmErr instanceof Error
+              ? wasmErr
+              : new Error("OCR capture produced an empty frame");
+          }
+          try {
             const fallback = await invoke<{ text?: string }>("ocr_image_structured", {
               imageBase64: base64,
               mimeType: "image/png",
               langId: ocrLangId,
-            }).catch(() => null);
+            });
             recognizedText = (fallback?.text ?? "").trim();
+          } catch (fallbackErr) {
+            const wasmMsg = wasmErr instanceof Error ? wasmErr.message : String(wasmErr);
+            const fallbackMsg =
+              fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+            throw new Error(`OCR failed (${wasmMsg}; fallback: ${fallbackMsg})`);
           }
         }
       }
+
+      prevGridRef.current = nextGrid;
+      consecutiveFailuresRef.current = 0;
 
       if (!recognizedText) return;
       if (!shouldRetranslateOcrText(lastRecognizedRef.current, recognizedText)) {
@@ -456,7 +477,15 @@ export function ContinuousOcrModal() {
         })
       );
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : t("continuous_ocr.error_generic"));
+      consecutiveFailuresRef.current += 1;
+      const message = err instanceof Error ? err.message : t("continuous_ocr.error_generic");
+      console.warn("[Hibi ContinuousOCR] Capture/OCR pass failed:", err);
+      if (consecutiveFailuresRef.current >= 3) {
+        setWatching(false);
+        setStatusError(`${message} (paused after 3 consecutive failures)`);
+      } else {
+        setStatusError(message);
+      }
     } finally {
       inFlightRef.current = false;
     }
@@ -528,6 +557,7 @@ export function ContinuousOcrModal() {
       const ok = await startScreenShare();
       if (!ok) return;
     }
+    consecutiveFailuresRef.current = 0;
     setStatusError(null);
     setWatching(true);
   };
@@ -536,6 +566,7 @@ export function ContinuousOcrModal() {
     setWatching(false);
     prevGridRef.current = null;
     lastRecognizedRef.current = "";
+    consecutiveFailuresRef.current = 0;
     setStatusError(null);
     if (next !== "screen") {
       stopMediaStream();
@@ -871,7 +902,13 @@ export function ContinuousOcrModal() {
             </div>
 
             {statusError ? (
-              <p className="text-xs text-rose-400">{statusError}</p>
+              <div
+                role="alert"
+                data-testid="continuous-ocr-error"
+                className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+              >
+                {statusError}
+              </div>
             ) : null}
           </div>
 

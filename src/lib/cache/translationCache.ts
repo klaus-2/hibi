@@ -303,9 +303,6 @@ export class LocalTranslationCache {
     return removed;
   }
 
-  /**
-   * Peek without mutating hit counters or LRU order (used by Document Cost Estimator).
-   */
   has(params: TranslationCacheLookupKey, now = Date.now()): boolean {
     this.ensureHydrated();
     if (!this.config.enabled) return false;

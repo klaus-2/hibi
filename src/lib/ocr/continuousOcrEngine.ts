@@ -81,10 +81,6 @@ export function clampNormalizedRegion(region: NormalizedRegion): NormalizedRegio
   };
 }
 
-/**
- * Downsamples an RGBA buffer into a compact gridW x gridH grayscale fingerprint (values 0..255)
- * for ultra-fast perceptual change detection before invoking OCR.
- */
 export function computeDownsampledLumaGrid(
   rgba: Uint8ClampedArray | Uint8Array,
   srcWidth: number,
@@ -112,10 +108,6 @@ export function computeDownsampledLumaGrid(
   return out;
 }
 
-/**
- * Compares two downsampled grayscale grids and determines whether the pinned region changed
- * meaningfully enough to justify a new OCR pass.
- */
 export function computeLumaDiffScore(
   prevGrid: Uint8Array | null,
   nextGrid: Uint8Array,
@@ -194,10 +186,6 @@ export function computeTextSimilarity(a: string, b: string): number {
   return union === 0 ? 1 : intersection / union;
 }
 
-/**
- * Decides whether freshly recognized OCR text represents a genuinely new subtitle/dialogue line
- * rather than minor OCR jitter on the same static screen frame.
- */
 export function shouldRetranslateOcrText(
   previousText: string,
   candidateText: string,

@@ -112,9 +112,17 @@ const PRICING_RULES: readonly PricingRule[] = [
     outputUsdPer1M: 0.6,
   },
   {
+    id: "openai-o-mini",
+    label: "OpenAI o3-mini / o4-mini",
+    match: (_p, m) => m.includes("o3-mini") || m.includes("o4-mini"),
+    unit: "per-1m-tokens",
+    inputUsdPer1M: 1.1,
+    outputUsdPer1M: 4.4,
+  },
+  {
     id: "openai-gpt-4o",
     label: "OpenAI GPT-4o",
-    match: (_p, m) => m.includes("gpt-4o") || m.includes("o3-mini") || m.includes("o4-mini"),
+    match: (_p, m) => m.includes("gpt-4o"),
     unit: "per-1m-tokens",
     inputUsdPer1M: 2.5,
     outputUsdPer1M: 10.0,
@@ -123,7 +131,7 @@ const PRICING_RULES: readonly PricingRule[] = [
   {
     id: "claude-haiku",
     label: "Anthropic Claude Haiku",
-    match: (_p, m) => m.includes("claude") && m.includes("haiku"),
+    match: (p, m) => (m.includes("claude") || p.includes("anthropic")) && m.includes("haiku"),
     unit: "per-1m-tokens",
     inputUsdPer1M: 0.8,
     outputUsdPer1M: 4.0,
@@ -131,7 +139,7 @@ const PRICING_RULES: readonly PricingRule[] = [
   {
     id: "claude-opus",
     label: "Anthropic Claude Opus",
-    match: (_p, m) => m.includes("claude") && m.includes("opus"),
+    match: (p, m) => (m.includes("claude") || p.includes("anthropic")) && m.includes("opus"),
     unit: "per-1m-tokens",
     inputUsdPer1M: 15.0,
     outputUsdPer1M: 75.0,
@@ -139,7 +147,7 @@ const PRICING_RULES: readonly PricingRule[] = [
   {
     id: "claude-sonnet",
     label: "Anthropic Claude Sonnet",
-    match: (p, m) => p.includes("anthropic") || m.includes("claude"),
+    match: (p, m) => (m.includes("claude") || p.includes("anthropic")) && m.includes("sonnet"),
     unit: "per-1m-tokens",
     inputUsdPer1M: 3.0,
     outputUsdPer1M: 15.0,

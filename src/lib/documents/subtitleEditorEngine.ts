@@ -35,9 +35,6 @@ export const SUBTITLE_MAX_CPS = 22;
 export const SUBTITLE_MAX_LINE_CHARS = 42;
 export const SUBTITLE_MAX_LINES = 2;
 
-/**
- * Formats milliseconds into exact SRT (`HH:MM:SS,mmm`) or WebVTT (`HH:MM:SS.mmm`) timecode.
- */
 export function formatSubtitleTimecode(ms: number, format: "srt" | "vtt"): string {
   const safe = Math.max(0, Math.round(Number.isFinite(ms) ? ms : 0));
   const hours = Math.floor(safe / 3_600_000);
@@ -50,9 +47,6 @@ export function formatSubtitleTimecode(ms: number, format: "srt" | "vtt"): strin
   ).padStart(2, "0")}${sep}${String(millis).padStart(3, "0")}`;
 }
 
-/**
- * Parses `HH:MM:SS,mmm`, `HH:MM:SS.mmm`, or `MM:SS.mmm` into milliseconds, or null if invalid.
- */
 export function parseSubtitleTimecode(raw: string): number | null {
   const trimmed = raw.trim();
   const full = /^(\d{1,3}):([0-5]\d):([0-5]\d)[,.](\d{1,3})$/.exec(trimmed);

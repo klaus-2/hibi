@@ -58,11 +58,6 @@ function buildAnimeBurst(seed: number, fromGlyph: string, toGlyph: string): Anim
   return specs.map((spec, idx) => ({ ...spec, id: seed * 10 + idx }));
 }
 
-/**
- * High-craft Framer Motion (motion/react) interactive anime rig for the Hibi translator mascot.
- * Faithfully preserves the signature round mochi silhouette, purple glasses, magnifying glass,
- * floating あ→A badge, and live die-cut white sticker border across all 9 reactive moods.
- */
 export function HibiTranslateMotion({
   mood = "idle",
   size = 116,

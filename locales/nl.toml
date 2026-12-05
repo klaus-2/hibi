@@ -3376,3 +3376,12 @@ empty_state = "Nog geen vertalingen in cache. Vertaal een zin om te starten."
 entry_hits = "{count} treffer(s)"
 from_cache_badge = "Lokale cache"
 retranslate_fresh = "Opnieuw vertalen zonder cache"
+
+[error_boundary]
+chunk_title = "Kan venstermodule niet laden"
+title = "Er is iets misgegaan"
+chunk_description = "Een on-demand bundel kon niet worden opgehaald. Probeer het opnieuw of laad het venster opnieuw."
+description = "Een onverwachte fout heeft dit venster onderbroken. Je kunt veilig opnieuw proberen of herladen."
+retry = "Opnieuw proberen"
+reload = "Venster herladen"
+details = "Technische details"

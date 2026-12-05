@@ -3779,8 +3779,21 @@ fn launch_screen_capture(app: &AppHandle) {
             .await
             .map_err(|e| e.to_string())
             .and_then(|r| r);
-        let Ok((rgba, preview_bytes, preview_mime, vx, vy, vw, vh)) = captured else {
-            return;
+        let (rgba, preview_bytes, preview_mime, vx, vy, vw, vh) = match captured {
+            Ok(data) => data,
+            Err(err) => {
+                eprintln!("[hibi] Screen capture failed: {err}");
+                show_main_window(&app_clone);
+                let _ = app_clone.emit(
+                    "hibi://ocr-result",
+                    serde_json::json!({
+                        "text": "",
+                        "ocrLangId": 0,
+                        "error": format!("Screen capture failed: {err}"),
+                    }),
+                );
+                return;
+            }
         };
 
         let seq = app_clone

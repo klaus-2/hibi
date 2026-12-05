@@ -277,9 +277,6 @@ function DesktopWindowChrome({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Scene 1: Dual-Pane Translator + Parallel Comparison Deck                   */
-/* -------------------------------------------------------------------------- */
 function SceneWorkspace({ pal }: { pal: ComputedHibiPalette }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -523,9 +520,6 @@ function SceneWorkspace({ pal }: { pal: ComputedHibiPalette }) {
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Scene 2: Floating Borderless Popup + Offline Single-Word Lookup            */
-/* -------------------------------------------------------------------------- */
 function ScenePopup({ pal }: { pal: ComputedHibiPalette }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -794,9 +788,6 @@ function ScenePopup({ pal }: { pal: ComputedHibiPalette }) {
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Scene 3: Screen OCR / Manga Vision + Document & Batch Translation          */
-/* -------------------------------------------------------------------------- */
 function SceneOcrAndDocs({ pal }: { pal: ComputedHibiPalette }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -1048,9 +1039,6 @@ function SceneOcrAndDocs({ pal }: { pal: ComputedHibiPalette }) {
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Scene 4: Offline XDXF Dictionaries + Ed25519 Signed Plugin Sandbox         */
-/* -------------------------------------------------------------------------- */
 function SceneEcosystem({ pal }: { pal: ComputedHibiPalette }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -1262,9 +1250,6 @@ function SceneEcosystem({ pal }: { pal: ComputedHibiPalette }) {
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Scene 5: Live 4-Surface Craft Showcase + 20 Locales + Closing Lockup       */
-/* -------------------------------------------------------------------------- */
 function SceneCraft({
   baseSurface,
   accentHue,
@@ -1467,9 +1452,6 @@ function SceneCraft({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Root 60fps Product Tour Composition                                        */
-/* -------------------------------------------------------------------------- */
 export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProps> = ({
   surface,
   accentHue,

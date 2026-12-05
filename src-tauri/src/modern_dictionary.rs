@@ -10,8 +10,6 @@ fn dict_user_agent() -> String {
     format!("HibiDictionary/{APP_VERSION} (https://github.com/klaus-2/hibi)")
 }
 
-/// Legacy dictionary service IDs whose original 2017–2021 HTML/SOAP endpoints
-/// are permanently defunct, CAPTCHA-walled, or return hidden template markup.
 pub fn is_modern_first_dictionary_service(service_id: i32) -> bool {
     matches!(service_id, 10 | 14 | 18 | 20 | 22 | 24)
 }
@@ -91,8 +89,6 @@ fn strip_html_to_text(html: &str) -> String {
         .join(" ")
 }
 
-/// Returns true only when scraped HTML contains real human-readable definitions
-/// rather than empty `<style>` shells, hidden templates, or audio-player stubs.
 pub fn has_meaningful_dictionary_html(html: &str, query: &str) -> bool {
     if html.trim().is_empty() {
         return false;

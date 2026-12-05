@@ -110,9 +110,6 @@ export function getLocalizedMascotMoodLabel(mood: HibiTranslatorMood): string {
   return translateNow(MASCOT_MOOD_LABEL_KEYS[mood], undefined, MASCOT_MOOD_LABELS[mood]);
 }
 
-/**
- * Deterministic priority resolver mapping live app activity signals to the mascot's mood.
- */
 export function resolveTranslatorMascotMood(
   signals: TranslatorMascotSignals
 ): HibiTranslatorMood {
@@ -145,10 +142,6 @@ function langCodeToGlyph(rawCode: string, fallback: string): string {
   return primary.slice(0, 2).toUpperCase();
 }
 
-/**
- * Computes compact script glyphs for Hibi's floating translation badge.
- * Preserves the iconic "あ→A" look on Auto-Detect while reflecting explicit language pairs live.
- */
 export function formatLanguagePairGlyphs(
   sourceCode: string,
   targetCode: string
@@ -182,9 +175,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/**
- * Pure cursor-to-mascot physics calculation used by Framer Motion springs.
- */
 export function computeMascotPointerPhysics(
   dx: number,
   dy: number,
@@ -209,9 +199,6 @@ export function computeMascotPointerPhysics(
   };
 }
 
-/**
- * Contextual localized companion message reflecting live app state or user pet combo.
- */
 export function getMascotSpeechLine(
   mood: HibiTranslatorMood,
   petCount: number,
@@ -243,9 +230,6 @@ export function getMascotSpeechLine(
   return translateNow("ui_mascot.speech_idle", undefined, "Ready to translate!");
 }
 
-/**
- * Deterministic frame-based keyframe sampler for Remotion compositions (60fps-ready).
- */
 export function sampleRemotionKeyframes(
   frame: number,
   fps: number,

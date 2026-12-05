@@ -3376,3 +3376,12 @@ empty_state = "Aún no hay traducciones en caché. Traduce cualquier frase para 
 entry_hits = "{count} reutilización(es)"
 from_cache_badge = "Caché local"
 retranslate_fresh = "Volver a traducir omitiendo la caché local"
+
+[error_boundary]
+chunk_title = "Error al cargar el módulo de la ventana"
+title = "Algo salió mal"
+chunk_description = "No se pudo cargar un paquete bajo demanda. Inténtalo de nuevo o recarga la ventana."
+description = "Un error inesperado interrumpió esta ventana. Puedes reintentar o recargar de forma segura."
+retry = "Intentar de nuevo"
+reload = "Recargar ventana"
+details = "Detalles técnicos"

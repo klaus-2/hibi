@@ -57,12 +57,6 @@ export interface ModernDictionaryLookupResult {
 
 const USER_AGENT = "HibiDictionary/2.0 (https://github.com/klaus-2/hibi)";
 
-/**
- * Legacy dictionary service IDs whose original 2017–2021 HTML/SOAP endpoints
- * are permanently defunct, CAPTCHA-walled, or return hidden template markup.
- * Bypassing them straight to our structured modern dictionary providers eliminates
- * guaranteed 10-15s timeouts and empty "Sem resultados" failures.
- */
 export const MODERN_FIRST_DICTIONARY_SERVICE_IDS: ReadonlySet<number> = new Set([
   10, // Google Search (CAPTCHA / JS consent wall)
   14, // Wikipedia (REST API + MediaWiki Search is vastly richer and faster)
@@ -112,11 +106,6 @@ const BOILERPLATE_ONLY_PATTERNS: readonly RegExp[] = [
   /^404 not found/i,
 ];
 
-/**
- * Checks whether legacy scraped HTML actually contains meaningful human-readable
- * dictionary content rather than an empty `<style>` shell, hidden `<template>`,
- * audio-player stub, or bot-wall stub.
- */
 export function hasMeaningfulDictionaryContent(html: string, queryWord = ""): boolean {
   if (!html || !html.trim()) return false;
   let visible = stripTagsToPlainText(html);
@@ -761,11 +750,6 @@ async function fetchBilingualGloss(
   return null;
 }
 
-/**
- * Modern resilient dictionary lookup covering all dictionary service personas
- * (Wikipedia, Urban Dictionary, Google Search, Oxford Learner, WordReference,
- * Reverso, Babylon, ImTranslator, Multitran, ABBYY Lingvo, youdao).
- */
 export async function lookupModernDictionary(
   params: ModernDictionaryLookupParams
 ): Promise<ModernDictionaryLookupResult | null> {

@@ -3376,3 +3376,12 @@ empty_state = "Brak zapisanych tłumaczeń. Przetłumacz dowolne zdanie, aby zac
 entry_hits = "Trafienia: {count}"
 from_cache_badge = "Pamięć lokalna"
 retranslate_fresh = "Przetłumacz ponownie bez pamięci podręcznej"
+
+[error_boundary]
+chunk_title = "Nie udało się załadować modułu okna"
+title = "Coś poszło nie tak"
+chunk_description = "Nie udało się pobrać pakietu ładowanego leniwie. Spróbuj ponownie lub przeładuj okno."
+description = "Nieoczekiwany błąd renderowania przerwał działanie okna. Możesz spróbować ponownie lub bezpiecznie przeładować."
+retry = "Spróbuj ponownie"
+reload = "Przeładuj okno"
+details = "Szczegóły techniczne"

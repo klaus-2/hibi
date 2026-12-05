@@ -3376,3 +3376,12 @@ empty_state = "キャッシュされた翻訳はまだありません。"
 entry_hits = "{count}回再利用"
 from_cache_badge = "ローカルキャッシュ"
 retranslate_fresh = "キャッシュを使わず再翻訳"
+
+[error_boundary]
+chunk_title = "ウィンドウモジュールの読み込みに失敗しました"
+title = "問題が発生しました"
+chunk_description = "遅延読み込みバンドルを取得できませんでした。再試行するかウィンドウを再読み込みしてください。"
+description = "予期しないレンダリングエラーが発生しました。再試行または安全に再読み込みできます。"
+retry = "再試行"
+reload = "ウィンドウを再読み込み"
+details = "技術的な詳細"

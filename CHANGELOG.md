@@ -11,11 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Modern live dictionary engine across Rust (`modern_dictionary.rs`) and Express (`dictionaryEngine.ts`) routing defunct legacy dictionary services through Urban Dictionary, Free Dictionary API, Wiktionary, and Wikipedia with full resilience pipeline integration (exponential backoff, jitter, RFC 9110 `Retry-After`, per-provider circuit breakers, `RequestPacer`, and per-host timeouts).
-- Full test runner coverage for `server/services/dictionaryEngine.test.ts` and `src/lib/popup/popupBehavior.test.ts` in `package.json` `scripts.test`.
+- Continuous live OCR & subtitle watcher modal with adjustable pinned screen region, downsampled luma diff throttling, live caption stream, and explicit capture/OCR error reporting with auto-pause on repeated failures.
+- Interactive Subtitle Editor Studio (`.srt` / `.vtt` timeline editing, batch translation, and export) and Document Cost Estimator with live token/pricing breakdowns for BYOK LLM and cloud providers.
+- Curated Offline XDXF Dictionary Catalog with pinned SHA-256 verification and automatic fallback to bundled verified payloads when offline or behind proxy/SPA responses.
+- Local translation cache, source-language auto-routing, per-app floating popup blocklist & `Ctrl+Q` shortcut behavior, usage/quota tracker, interactive product tour, and Hibi mascot motion system.
+- Root React `ErrorBoundary` wrapping the app runtime and every lazy-loaded window chunk with chunk-load detection, diagnostic logging, retry remount, and safe reload controls.
 
 ### Fixed
-- Replaced hardcoded synthetic `hibi:bus:hibi://` `CustomEvent` dispatches in `src/lib/webRuntime.ts` with a shared typed web event bus (`src/lib/runtime/webEventBus.ts`) used by both `tauri.ts` and `webRuntime.ts`.
-- Restored the canonical `packageManager` (`bun@1.4.5`) pin in root `package.json` and synchronized all version manifests (`package.json`, `Cargo.toml`, `tauri.conf.json`, `APP_VERSION`, and `HIBI_HOST_APP_VERSION`) to `1.1.0`.
+- Corrected OpenAI `o3-mini` / `o4-mini` document cost estimation to `$1.10 / $4.40` per 1M tokens and narrowed Anthropic/Claude pricing rules so unknown Claude models fall back to generic estimation instead of silently charging Sonnet rates.
+- Fixed cross-tab history synchronization in Web Mode by listening to the active `hibi:web:history:v1` storage key and invalidating the in-memory history cache on external updates.
+- Surfaced screen capture errors from the global OCR hotkey (`hibi://ocr-result`) and continuous OCR capture/fallback passes instead of silently returning or freezing the diff grid.
+- Replaced synthetic `hibi:bus:hibi://` `CustomEvent` dispatches in `src/lib/webRuntime.ts` with a shared typed web event bus (`src/lib/runtime/webEventBus.ts`).
+- Restored the `packageManager` (`bun@1.4.5`) pin in root `package.json`, registered all new unit test suites in `scripts.test`, and synchronized all version manifests to `1.1.0`.
 
 ## [1.0.6] - 2026-12-04
 

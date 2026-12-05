@@ -172,11 +172,6 @@ export function maskApiKeyHint(rawKey: string | undefined): string | undefined {
   return `••••${trimmed.slice(-4)}`;
 }
 
-/**
- * Conservative token estimator when an endpoint does not return native token usage:
- * - CJK / Kana / Hangul characters count ~0.75 tokens each
- * - Other text counts ~1 token per 4 characters
- */
 export function estimateTokensFromText(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;

@@ -1,4 +1,5 @@
 const WEB_EVENT_BUS_PREFIX = "hibi:bus:";
+export const WEB_HISTORY_STORAGE_KEY = "hibi:web:history:v1";
 
 export type WebBusUnlistenFn = () => void;
 

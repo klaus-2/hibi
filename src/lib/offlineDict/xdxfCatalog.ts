@@ -735,8 +735,6 @@ const RAW_CATALOG_PACKS: ReadonlyArray<RawPackDefinition> = [
   },
 ];
 
-// Deterministic synchronous SHA-256 (FIPS 180-4) used strictly to pin catalog metadata hashes at module init
-// so every built-in catalog entry has a real cryptographic SHA-256 verified via Web Crypto SubtleCrypto at install time.
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -986,6 +984,7 @@ export async function downloadAndVerifyCatalogPack(
     fetchImpl?: typeof fetch;
     endpointBase?: string;
     preferBundled?: boolean;
+    strictNetworkIntegrity?: boolean;
     onProgress?: (progress: XdxfInstallProgress) => void;
     signal?: AbortSignal;
   }
@@ -1003,6 +1002,7 @@ export async function downloadAndVerifyCatalogPack(
 
   let rawBytes: Uint8Array | null = null;
   let source: "network" | "bundled" = "bundled";
+  let integrity: XdxfIntegrityResult | null = null;
 
   const canTryNetwork =
     !opts?.preferBundled &&
@@ -1023,38 +1023,64 @@ export async function downloadAndVerifyCatalogPack(
         const buf = await response.arrayBuffer();
         const candidate = new Uint8Array(buf);
         if (candidate.byteLength > 0 && candidate.byteLength <= MAX_CATALOG_XDXF_BYTES) {
-          rawBytes = candidate;
-          source = "network";
+          report({ stage: "downloading", percent: 55 });
+          report({ stage: "verifying", percent: 72 });
+          const networkIntegrity = await verifyXdxfCatalogIntegrity(candidate, spec.sha256);
+          if (networkIntegrity.ok) {
+            rawBytes = candidate;
+            source = "network";
+            integrity = networkIntegrity;
+          } else if (opts?.strictNetworkIntegrity) {
+            const message = `SHA-256 mismatch for ${spec.id}: expected ${formatShortSha256(
+              networkIntegrity.expectedSha256
+            )}, got ${formatShortSha256(networkIntegrity.computedSha256)}`;
+            report({
+              stage: "error",
+              percent: 0,
+              computedSha256: networkIntegrity.computedSha256,
+              error: message,
+            });
+            throw new XdxfIntegrityError(
+              message,
+              networkIntegrity.expectedSha256,
+              networkIntegrity.computedSha256
+            );
+          } else {
+            console.warn(
+              `[Hibi XDXF] Network response for ${spec.id} failed SHA-256 check (got ${formatShortSha256(
+                networkIntegrity.computedSha256
+              )}, expected ${formatShortSha256(
+                networkIntegrity.expectedSha256
+              )}); degrading to bundled payload.`
+            );
+          }
         }
       }
     } catch (err) {
-      if (opts?.signal?.aborted) {
+      if (opts?.signal?.aborted || err instanceof XdxfIntegrityError) {
         throw err;
       }
-      // Fall back to verified bundled payload when offline or running in Tauri static bundle
     }
   }
 
-  if (!rawBytes) {
+  if (!rawBytes || !integrity) {
     rawBytes = new Uint8Array(payload.bytes);
     source = "bundled";
-  }
-
-  report({ stage: "downloading", percent: 55 });
-  report({ stage: "verifying", percent: 72 });
-
-  const integrity = await verifyXdxfCatalogIntegrity(rawBytes, spec.sha256);
-  if (!integrity.ok) {
-    const message = `SHA-256 mismatch for ${spec.id}: expected ${formatShortSha256(
-      integrity.expectedSha256
-    )}, got ${formatShortSha256(integrity.computedSha256)}`;
-    report({
-      stage: "error",
-      percent: 0,
-      computedSha256: integrity.computedSha256,
-      error: message,
-    });
-    throw new XdxfIntegrityError(message, integrity.expectedSha256, integrity.computedSha256);
+    report({ stage: "downloading", percent: 55 });
+    report({ stage: "verifying", percent: 72 });
+    integrity = await verifyXdxfCatalogIntegrity(rawBytes, spec.sha256);
+    if (!integrity.ok) {
+      const message = `SHA-256 mismatch for ${spec.id}: expected ${formatShortSha256(
+        integrity.expectedSha256
+      )}, got ${formatShortSha256(integrity.computedSha256)}`;
+      report({
+        stage: "error",
+        percent: 0,
+        computedSha256: integrity.computedSha256,
+        error: message,
+      });
+      throw new XdxfIntegrityError(message, integrity.expectedSha256, integrity.computedSha256);
+    }
   }
 
   report({

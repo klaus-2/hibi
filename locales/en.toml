@@ -3376,3 +3376,12 @@ empty_state = "No translations cached yet. Translate any phrase to start saving 
 entry_hits = "{count} hit(s)"
 from_cache_badge = "Local cache"
 retranslate_fresh = "Re-translate bypassing local cache"
+
+[error_boundary]
+chunk_title = "Failed to load window module"
+title = "Something went wrong"
+chunk_description = "A lazy-loaded bundle could not be fetched. Retry loading or reload the window."
+description = "An unexpected rendering error interrupted this window. You can retry or reload safely."
+retry = "Try again"
+reload = "Reload window"
+details = "Technical details"

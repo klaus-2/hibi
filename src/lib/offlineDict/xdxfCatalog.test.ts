@@ -49,7 +49,7 @@ test("xdxfCatalog — verifyXdxfCatalogIntegrity detects single-byte tampering",
   assert.notEqual(invalid.computedSha256, invalid.expectedSha256);
 });
 
-test("xdxfCatalog — downloadAndVerifyCatalogPack runs downloading -> verifying -> indexing -> installed and fails hard on tampered network response", async () => {
+test("xdxfCatalog — downloadAndVerifyCatalogPack runs downloading -> verifying -> indexing -> installed, degrades HTTP 200 bad bytes to bundled, and rejects under strictNetworkIntegrity", async () => {
   const payload = getXdxfCatalogPayload("xdxf-dev-systems-en-pt");
   assert.ok(payload);
 
@@ -73,16 +73,36 @@ test("xdxfCatalog — downloadAndVerifyCatalogPack runs downloading -> verifying
   assert.ok(stages.includes("indexing"));
   assert.equal(stages[stages.length - 1], "installed");
 
+  const spaHtmlFetch: typeof fetch = async () =>
+    new Response("<!doctype html><html><body><div id='root'></div></body></html>", {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    });
+
+  const degradedSpa = await downloadAndVerifyCatalogPack("xdxf-dev-systems-en-pt", {
+    fetchImpl: spaHtmlFetch,
+  });
+  assert.equal(degradedSpa.source, "bundled");
+  assert.equal(degradedSpa.computedSha256, payload.spec.sha256);
+  assert.equal(degradedSpa.parsed.entries.length, payload.spec.entryCount);
+
   const badFetch: typeof fetch = async () =>
     new Response("<xdxf><lexicon><ar><k>tampered</k><def>bad</def></ar></lexicon></xdxf>", {
       status: 200,
       headers: { "Content-Type": "application/xml" },
     });
 
+  const degradedBad = await downloadAndVerifyCatalogPack("xdxf-dev-systems-en-pt", {
+    fetchImpl: badFetch,
+  });
+  assert.equal(degradedBad.source, "bundled");
+  assert.equal(degradedBad.computedSha256, payload.spec.sha256);
+
   await assert.rejects(
     () =>
       downloadAndVerifyCatalogPack("xdxf-dev-systems-en-pt", {
         fetchImpl: badFetch,
+        strictNetworkIntegrity: true,
       }),
     (err: unknown) => err instanceof XdxfIntegrityError
   );

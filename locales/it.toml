@@ -3376,3 +3376,12 @@ empty_state = "Nessuna traduzione in cache. Traduci una frase per iniziare."
 entry_hits = "{count} riutilizzo/i"
 from_cache_badge = "Cache locale"
 retranslate_fresh = "Ritraduci ignorando la cache locale"
+
+[error_boundary]
+chunk_title = "Impossibile caricare il modulo della finestra"
+title = "Qualcosa è andato storto"
+chunk_description = "Impossibile recuperare un pacchetto caricato su richiesta. Riprova o ricarica la finestra."
+description = "Un errore imprevisto ha interrotto questa finestra. Puoi riprovare o ricaricare in sicurezza."
+retry = "Riprova"
+reload = "Ricarica finestra"
+details = "Dettagli tecnici"

@@ -98,6 +98,98 @@ test("costEstimator — prices OpenAI/Anthropic/Gemini/DeepL vs free native & lo
   });
   assert.equal(resolveProviderPricing(deeplByok).unit, "per-1m-chars");
   assert.equal(resolveProviderPricing(deeplByok).inputUsdPer1M, 25);
+
+  const o3Mini = resolveProviderPricing(
+    makeService({
+      id: 10006,
+      name: "OpenAI",
+      is_ai: true,
+      ai_provider: "openai",
+      ai_model: "o3-mini",
+    })
+  );
+  assert.equal(o3Mini.id, "openai-o-mini");
+  assert.equal(o3Mini.inputUsdPer1M, 1.1);
+  assert.equal(o3Mini.outputUsdPer1M, 4.4);
+  assert.equal(o3Mini.isEstimatedFallback, false);
+
+  const o4Mini = resolveProviderPricing(
+    makeService({
+      id: 10007,
+      name: "OpenAI",
+      is_ai: true,
+      ai_provider: "openai",
+      ai_model: "o4-mini-2026-04",
+    })
+  );
+  assert.equal(o4Mini.id, "openai-o-mini");
+  assert.equal(o4Mini.inputUsdPer1M, 1.1);
+  assert.equal(o4Mini.outputUsdPer1M, 4.4);
+
+  const gpt4o = resolveProviderPricing(
+    makeService({
+      id: 10008,
+      name: "OpenAI",
+      is_ai: true,
+      ai_provider: "openai",
+      ai_model: "gpt-4o",
+    })
+  );
+  assert.equal(gpt4o.id, "openai-gpt-4o");
+  assert.equal(gpt4o.inputUsdPer1M, 2.5);
+  assert.equal(gpt4o.outputUsdPer1M, 10.0);
+
+  const claudeSonnet = resolveProviderPricing(
+    makeService({
+      id: 10009,
+      name: "Anthropic",
+      is_ai: true,
+      ai_provider: "anthropic",
+      ai_model: "claude-sonnet-4-5",
+    })
+  );
+  assert.equal(claudeSonnet.id, "claude-sonnet");
+  assert.equal(claudeSonnet.inputUsdPer1M, 3.0);
+  assert.equal(claudeSonnet.outputUsdPer1M, 15.0);
+  assert.equal(claudeSonnet.isEstimatedFallback, false);
+
+  const claudeHaiku = resolveProviderPricing(
+    makeService({
+      id: 10010,
+      name: "Anthropic",
+      is_ai: true,
+      ai_provider: "anthropic",
+      ai_model: "claude-3-5-haiku",
+    })
+  );
+  assert.equal(claudeHaiku.id, "claude-haiku");
+  assert.equal(claudeHaiku.inputUsdPer1M, 0.8);
+  assert.equal(claudeHaiku.outputUsdPer1M, 4.0);
+
+  const claudeOpus = resolveProviderPricing(
+    makeService({
+      id: 10011,
+      name: "Anthropic",
+      is_ai: true,
+      ai_provider: "anthropic",
+      ai_model: "claude-opus-4",
+    })
+  );
+  assert.equal(claudeOpus.id, "claude-opus");
+  assert.equal(claudeOpus.inputUsdPer1M, 15.0);
+  assert.equal(claudeOpus.outputUsdPer1M, 75.0);
+
+  const unknownAnthropic = resolveProviderPricing(
+    makeService({
+      id: 10012,
+      name: "Anthropic Custom",
+      is_ai: true,
+      ai_provider: "anthropic",
+      ai_model: "claude-instant-next",
+    })
+  );
+  assert.equal(unknownAnthropic.id, "byok-generic-llm");
+  assert.equal(unknownAnthropic.isEstimatedFallback, true);
 });
 
 test("costEstimator — excludes skipped URLs, deduplicates/subtracts cached segments, and computes USD cost", () => {

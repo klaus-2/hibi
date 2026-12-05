@@ -3376,3 +3376,12 @@ empty_state = "Noch keine Übersetzungen im Cache. Übersetze einen Text, um Anf
 entry_hits = "{count} Treffer"
 from_cache_badge = "Lokaler Cache"
 retranslate_fresh = "Neu übersetzen ohne Cache"
+
+[error_boundary]
+chunk_title = "Fenstermodul konnte nicht geladen werden"
+title = "Etwas ist schiefgelaufen"
+chunk_description = "Ein dynamisch geladenes Paket konnte nicht abgerufen werden. Erneut versuchen oder Fenster neu laden."
+description = "Ein unerwarteter Fehler hat dieses Fenster unterbrochen. Du kannst es erneut versuchen oder sicher neu laden."
+retry = "Erneut versuchen"
+reload = "Fenster neu laden"
+details = "Technische Details"

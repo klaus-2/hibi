@@ -38,12 +38,6 @@ export function parsePositiveLangParam(raw: string | null | undefined): number |
   return parsed;
 }
 
-/**
- * Resolves the authoritative target language for the Ctrl+Q floating popup.
- * Prefers the live main-app target language (`options.General.LanguageTo`),
- * or an explicit `to` parameter passed at popup invocation time, and never
- * silently reverts to English (17) when another target language is configured.
- */
 export function resolvePopupTargetLanguage(input: PopupTargetLangInput): number {
   const { queryToLang, optionsLanguageTo, fallbackLang = DEFAULT_FALLBACK_TARGET_LANG } = input;
 
@@ -63,10 +57,6 @@ export function resolvePopupTargetLanguage(input: PopupTargetLangInput): number 
   return DEFAULT_FALLBACK_TARGET_LANG;
 }
 
-/**
- * Resolves the authoritative source language for the Ctrl+Q popup.
- * Supports `1` (Auto-detect) as well as any concrete language ID (`> 1`).
- */
 export function resolvePopupSourceLanguage(input: PopupSourceLangInput): number {
   const { queryFromLang, optionsLanguageFrom } = input;
 
@@ -83,14 +73,6 @@ export function resolvePopupSourceLanguage(input: PopupSourceLangInput): number 
   return 1;
 }
 
-/**
- * Computes the effective auto-hide timeout (in milliseconds) for the Ctrl+Q popup.
- * Returns `0` (never auto-close) unless the user has explicitly opted into auto-hide
- * (`PopupAutoHideEnabled === true` and `PopupTimeout > 0`).
- *
- * This prevents both fresh installs and legacy profiles (which persisted old default
- * `PopupTimeout: 5` without `PopupAutoHideEnabled`) from closing the Ctrl+Q window unexpectedly.
- */
 export function resolvePopupAutoHideMs(
   appearance?: Pick<AppearanceOptions, "PopupTimeout" | "PopupAutoHideEnabled"> | null
 ): number {
@@ -101,9 +83,6 @@ export function resolvePopupAutoHideMs(
   return Math.round(sec * 1000);
 }
 
-/**
- * Returns the effective timeout value (in seconds) to display in Settings UI.
- */
 export function getEffectivePopupTimeoutSeconds(
   appearance?: Pick<AppearanceOptions, "PopupTimeout" | "PopupAutoHideEnabled"> | null
 ): number {
@@ -111,10 +90,6 @@ export function getEffectivePopupTimeoutSeconds(
   return ms > 0 ? Math.round(ms / 1000) : 0;
 }
 
-/**
- * Builds the `add_history_item` payload for a completed Ctrl+Q popup translation.
- * Returns `null` when history is disabled, input is blank, or the translation failed.
- */
 export function buildPopupHistoryItem(
   input: BuildPopupHistoryInput
 ): PopupHistoryPayload | null {
@@ -149,10 +124,6 @@ export function buildPopupHistoryItem(
   };
 }
 
-/**
- * Creates an updated Options clone with a new target language while preserving
- * all other user preferences untouched.
- */
 export function withUpdatedTargetLanguage(options: Options, targetLangId: number): Options {
   return {
     ...options,

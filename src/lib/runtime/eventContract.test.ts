@@ -8,9 +8,11 @@ import {
   parseWebLaunchSearch,
 } from "@/lib/singleInstance/singleInstanceEngine";
 import {
+  WEB_HISTORY_STORAGE_KEY,
   emitWebBusEvent,
   listenWebBusEvent,
 } from "@/lib/runtime/webEventBus";
+import { isChunkLoadError } from "@/lib/runtime/chunkError";
 
 const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, "src");
@@ -180,5 +182,21 @@ describe("Runtime IPC event & deep-link protocol contract", () => {
         (globalThis as { window?: unknown }).window = prevWindow;
       }
     }
+  });
+
+  it("detects lazy chunk load errors and wires RootErrorBoundary + web history storage key", () => {
+    assert.equal(isChunkLoadError(new Error("Failed to fetch dynamically imported module: /assets/MainWindow.js")), true);
+    const chunkErr = new Error("Loading chunk 42 failed");
+    chunkErr.name = "ChunkLoadError";
+    assert.equal(isChunkLoadError(chunkErr), true);
+    assert.equal(isChunkLoadError(new Error("Unexpected null reference")), false);
+
+    const mainSrc = fs.readFileSync(path.join(SRC_DIR, "main.tsx"), "utf8");
+    assert.ok(mainSrc.includes("RootErrorBoundary"), "src/main.tsx must wrap lazy windows with RootErrorBoundary");
+
+    const historySrc = fs.readFileSync(path.join(SRC_DIR, "views", "HistoryView.tsx"), "utf8");
+    assert.equal(WEB_HISTORY_STORAGE_KEY, "hibi:web:history:v1");
+    assert.ok(historySrc.includes("WEB_HISTORY_STORAGE_KEY"), "HistoryView must subscribe to WEB_HISTORY_STORAGE_KEY");
+    assert.equal(historySrc.includes('"hibi.history.v1"'), false, "HistoryView must not listen to stale hibi.history.v1 key");
   });
 });

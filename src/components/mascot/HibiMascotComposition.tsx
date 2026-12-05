@@ -427,10 +427,6 @@ function ShowreelAssetScene({
   );
 }
 
-/**
- * Real Remotion composition rendered inside @remotion/player.
- * Supports multi-scene generated asset showreel (<Sequence>) and deterministic 60fps vector mood loops.
- */
 export function HibiMascotComposition({
   mode,
   mood,

@@ -5,6 +5,7 @@ import "@/index.css";
 import { HibiStoreRuntime } from "@/store/HibiStoreRuntime";
 import { useHibiStore } from "@/store/useHibiStore";
 import { HibiTooltipProvider } from "@/components/ui/Tooltip";
+import { RootErrorBoundary } from "@/components/system/RootErrorBoundary";
 import { getWindowLabel, invoke } from "@/lib/tauri";
 import { applyHibiThemeToDocument, readInitialHibiTheme } from "@/theme/hibiTheme";
 
@@ -83,16 +84,22 @@ function HibiRoot() {
   return (
     <Direction.DirectionProvider dir={dir}>
       <HibiTooltipProvider>
-        <Suspense fallback={<WindowBootFallback label={label} />}>{content}</Suspense>
+        <RootErrorBoundary windowLabel={label}>
+          <Suspense fallback={<WindowBootFallback label={label} />}>{content}</Suspense>
+        </RootErrorBoundary>
       </HibiTooltipProvider>
     </Direction.DirectionProvider>
   );
 }
 
+const initialWindowLabel = getWindowLabel();
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <HibiStoreRuntime>
-      <HibiRoot />
-    </HibiStoreRuntime>
+    <RootErrorBoundary windowLabel={initialWindowLabel}>
+      <HibiStoreRuntime>
+        <HibiRoot />
+      </HibiStoreRuntime>
+    </RootErrorBoundary>
   </React.StrictMode>
 );

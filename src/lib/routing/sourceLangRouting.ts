@@ -225,11 +225,6 @@ const COMPILED_LATIN_PROFILES: readonly CompiledLatinProfile[] = LATIN_PROFILES.
   stopwordSet: new Set(p.stopwords),
 }));
 
-/**
- * Ultra-fast (<0.2ms) client-side source language detection using explicit selection,
- * Unicode script buckets (Hangul, Kana, Han, Cyrillic, Arabic, Hebrew, Greek, Devanagari, Thai),
- * and high-signal Latin diacritic + function-word scoring.
- */
 export function detectSourceLanguageCode(
   text: string,
   explicitFromLangId: number,
@@ -553,11 +548,6 @@ export function saveStoredSourceLanguageRouting(
   return stamped;
 }
 
-/**
- * Picks the freshest source-language routing configuration between hydrated Zustand options
- * and cross-window localStorage so warm Tauri popup windows immediately pick up edits made
- * in Settings (including rule deletion or disabling routing).
- */
 export function resolveActiveSourceLanguageRouting(
   optionsCfg: SourceLanguageRoutingConfig | null | undefined,
   storedCfg: SourceLanguageRoutingConfig | null | undefined = loadStoredSourceLanguageRouting()

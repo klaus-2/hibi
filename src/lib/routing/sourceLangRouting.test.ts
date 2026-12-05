@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   RECOMMENDED_ROUTE_PRESETS,
+  SOURCE_LANG_ROUTING_STORAGE_KEY,
   detectSourceLanguageCode,
   findPreferredServiceForPreset,
   langCodesMatch,
+  loadStoredSourceLanguageRouting,
   normalizeLangCode,
   resolveActiveSourceLanguageRouting,
   resolveEngineForSourceLanguage,
@@ -64,6 +66,60 @@ test("sourceLangRouting — detects Korean, Japanese, Chinese, German, French, a
   assert.equal(detectSourceLanguageCode("hello", 24, LANGUAGES).code, "de");
   assert.equal(detectSourceLanguageCode("hello", 24, LANGUAGES).confidence, "explicit");
   assert.equal(detectSourceLanguageCode("hello", 11, LANGUAGES).code, "zh-CN");
+});
+
+test("sourceLangRouting — sanitizes malformed persisted rules instead of trusting localStorage", () => {
+  const store = new Map<string, string>();
+  const originalWindow = globalThis.window;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+    },
+  });
+
+  try {
+    store.set(SOURCE_LANG_ROUTING_STORAGE_KEY, "{not json");
+    assert.equal(loadStoredSourceLanguageRouting(), null);
+
+    store.set(SOURCE_LANG_ROUTING_STORAGE_KEY, JSON.stringify({ rules: "x" }));
+    assert.deepEqual(loadStoredSourceLanguageRouting()?.rules, []);
+
+    store.set(
+      SOURCE_LANG_ROUTING_STORAGE_KEY,
+      JSON.stringify({ rules: [{ sourceLangCode: "ko", serviceId: "9", enabled: true }] })
+    );
+    assert.deepEqual(loadStoredSourceLanguageRouting()?.rules, []);
+
+    store.set(
+      SOURCE_LANG_ROUTING_STORAGE_KEY,
+      JSON.stringify({ rules: [{ sourceLangCode: "   ", serviceId: 9, enabled: true }] })
+    );
+    assert.deepEqual(loadStoredSourceLanguageRouting()?.rules, []);
+
+    store.set(
+      SOURCE_LANG_ROUTING_STORAGE_KEY,
+      JSON.stringify({ rules: [{ sourceLangCode: "ko", serviceId: 9, enabled: true }] })
+    );
+    assert.equal(loadStoredSourceLanguageRouting()?.rules.length, 1);
+  } finally {
+    if (originalWindow === undefined) {
+      Reflect.deleteProperty(globalThis, "window");
+    } else {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: originalWindow,
+      });
+    }
+  }
 });
 
 test("sourceLangRouting — normalizes cmn-Hans-CN/cmn-Hant-TW aliases and resolves freshest cross-window config", () => {

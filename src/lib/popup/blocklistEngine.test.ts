@@ -1,14 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  POPUP_BLOCKLIST_PRESETS,
   addBlocklistRule,
   applyPresetPack,
   countPresetPackMatches,
   evaluatePopupTriggers,
+  matchesBlocklistRule,
   normalizeExecutableName,
   removePresetPack,
 } from "./blocklistEngine";
-import type { ExceptionsOptions } from "@/types/hibi";
+import type { ExceptionRule, ExceptionsOptions } from "@/types/hibi";
 
 test("blocklistEngine — applies and removes password manager and terminal presets without duplicates", () => {
   const initial = applyPresetPack([], "password-managers");
@@ -85,6 +87,24 @@ test("blocklistEngine — allowlist mode blocks non-listed apps and deduplicates
 
   assert.equal(evaluatePopupTriggers("chrome.exe", "", opts).ctrlCCAllowed, true);
   assert.equal(evaluatePopupTriggers("wt.exe", "", opts).ctrlCCAllowed, false);
+});
+
+test("blocklistEngine — matches the class-only terminal rule when no executable name is known", () => {
+  const classOnly: ExceptionRule = ["", "ConsoleWindowClass"];
+  assert.equal(matchesBlocklistRule("", "ConsoleWindowClass", classOnly), true);
+  assert.equal(matchesBlocklistRule("code.exe", "ConsoleWindowClass", classOnly), true);
+  assert.equal(matchesBlocklistRule("", "OtherWindowClass", classOnly), false);
+  assert.equal(matchesBlocklistRule("", "", classOnly), false);
+  assert.equal(matchesBlocklistRule("code.exe", "", classOnly), false);
+  assert.equal(matchesBlocklistRule("", "", ["", ""]), false);
+
+  const terminals = POPUP_BLOCKLIST_PRESETS.find((pack) => pack.id === "terminals");
+  assert.ok(terminals, "the terminals preset must exist");
+  const presetRule = terminals.rules.find(
+    (rule) => rule[0] === "" && rule[1] === "ConsoleWindowClass"
+  );
+  assert.ok(presetRule, "the terminals preset must ship a class-only rule");
+  assert.equal(matchesBlocklistRule("", "ConsoleWindowClass", presetRule), true);
 });
 
 test("blocklistEngine — maintains 1:1 behavioral and structural parity with Rust win32_hooks.rs", async () => {

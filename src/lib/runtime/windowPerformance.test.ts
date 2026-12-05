@@ -206,9 +206,15 @@ describe("windowPerformance policies & lifecycle helpers", () => {
   it("stays synchronized with Rust pooled window labels in src-tauri/src/lib.rs", () => {
     const rustLibPath = path.join(process.cwd(), "src-tauri", "src", "lib.rs");
     const rustSource = fs.readFileSync(rustLibPath, "utf8");
-    // Ensure screen-capture and options labels remain valid window kinds in Rust
-    assert.ok(rustSource.includes('"screen-capture"'));
-    assert.ok(rustSource.includes('"options"'));
-    assert.ok(rustSource.includes('"about"'));
+    const arm = /fn is_pooled_secondary_window\(label: &str\) -> bool \{\s*matches!\(\s*label,\s*([\s\S]*?)\s*\)\s*\}/.exec(
+      rustSource
+    );
+    assert.ok(arm, "Rust must keep is_pooled_secondary_window with a literal label list");
+    const rustLabels = [...arm[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual(
+      [...POOLED_SECONDARY_WINDOW_LABELS].sort(),
+      rustLabels,
+      "the pooled window labels must match the Rust is_pooled_secondary_window list exactly"
+    );
   });
 });

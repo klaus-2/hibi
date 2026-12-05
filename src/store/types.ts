@@ -143,7 +143,6 @@ export interface UiSlice {
   commandPaletteOpen: boolean;
   topmost: boolean;
   onboardingOpen: boolean;
-  productTourOpen: boolean;
   comparisonMode: boolean;
   extraOutputMode: TransformMode | null;
   ocrWorkspaceOpen: boolean;
@@ -169,8 +168,6 @@ export interface UiSlice {
   setCommandPaletteOpen: (open: boolean) => void;
   setTopmost: (topmost: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
-  openProductTour: () => void;
-  closeProductTour: () => void;
   setComparisonMode: (enabled: boolean) => void;
   setExtraOutputMode: (mode: TransformMode | null) => void;
   openOcrWorkspace: (session?: OcrWorkspaceSession | null) => void;

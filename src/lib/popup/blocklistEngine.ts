@@ -85,7 +85,7 @@ export function normalizeExecutableName(raw: string): string {
 
 function stripExeSuffix(name: string): string {
   const lower = name.toLowerCase();
-  return lower.endsWith(".exe") ? lower.slice(0, -4) : lower;
+  return lower.length > 4 && lower.endsWith(".exe") ? lower.slice(0, -4) : lower;
 }
 
 export function executableNamesMatch(ruleExe: string, candidateExe: string): boolean {

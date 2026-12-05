@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} poster · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi Produkttur"
 modal_subtitle = "Interaktiv 60 fps funktionstur med live-förhandsvisning av ytor"
-launch_btn = "Produkttur"
-command_desc = "Öppna den interaktiva 60 fps produktturen med riktig funktionsförhandsvisning"
 surface_preview_label = "Ytförhandsvisning"
 chapters_label = "Turkapitel"
 chapter_workspace_title = "Dubbelpanel & jämförelsedäck"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "Offline-XDXF & signerade tillägg"
 chapter_ecosystem_summary = "Sök i lokala ordböcker under 1 ms och bygg ut med Ed25519-verifierade sandlådetillägg."
 chapter_craft_title = "Solida ytor & 20 språk"
 chapter_craft_summary = "Växla mellan Cozy Dark, OLED, Grafit och Ljust med AA OKLCH-kontrast och fullt RTL-stöd."
-try_onboarding_cta = "Se 15s produkttur"
 
 [tray_menu]
 tooltip = "Hibi — Daglig följeslagare"

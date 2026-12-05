@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} haseł · {processed} / {total}"
 [ui_tour]
 modal_title = "Prezentacja produktu Hibi"
 modal_subtitle = "Interaktywny pokaz 60 kl./s z podglądem funkcji i motywów na żywo"
-launch_btn = "Prezentacja"
-command_desc = "Otwórz interaktywną prezentację 60 kl./s z realnym podglądem funkcji"
 surface_preview_label = "Podgląd powierzchni"
 chapters_label = "Rozdziały prezentacji"
 chapter_workspace_title = "Podwójny panel i porównanie"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "Offline XDXF i podpisane wtyczki"
 chapter_ecosystem_summary = "Przeszukuj lokalne słowniki poniżej 1 ms i korzystaj z wtyczek sandbox zweryfikowanych Ed25519."
 chapter_craft_title = "Jednolite motywy i 20 języków"
 chapter_craft_summary = "Przełączaj Cozy Dark, OLED, Grafit i Jasny z kontrastem OKLCH AA i pełną obsługą RTL."
-try_onboarding_cta = "Zobacz 15-sek. prezentację"
 
 [tray_menu]
 tooltip = "Hibi — Codzienny asystent"

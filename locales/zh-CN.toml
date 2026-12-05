@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} 条词条 · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi 产品导览"
 modal_subtitle = "60fps 交互式功能导览与实时纯色主题预览"
-launch_btn = "产品导览"
-command_desc = "打开包含真实功能预览的 60fps 交互式产品导览"
 surface_preview_label = "界面质感预览"
 chapters_label = "导览章节"
 chapter_workspace_title = "双栏译文与并行对比台"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "离线 XDXF 与签名插件"
 chapter_ecosystem_summary = "亚毫秒查询本地词典，并通过 Ed25519 验证的沙盒插件扩展工作流。"
 chapter_craft_title = "纯色质感主题与 20 种语言"
 chapter_craft_summary = "在 Cozy Dark、OLED、石墨与浅色间切换，兼顾 OKLCH AA 对比度与完整 RTL 支持。"
-try_onboarding_cta = "观看 15 秒产品导览"
 
 [tray_menu]
 tooltip = "Hibi — 日常翻译助手"

@@ -5,7 +5,6 @@ import {
   BookOpen,
   Clock,
   Columns3,
-  Compass,
   Database,
   FileText,
   Image as ImageIcon,
@@ -63,7 +62,6 @@ export function CommandPalette({
   const setActiveTab = useHibiStore((s) => s.setActiveTab);
   const openSettingsAt = useHibiStore((s) => s.openSettingsAt);
   const setOnboardingOpen = useHibiStore((s) => s.setOnboardingOpen);
-  const openProductTour = useHibiStore((s) => s.openProductTour);
   const updateHibiTheme = useHibiStore((s) => s.updateHibiTheme);
   const toggleMouseMode = useHibiStore((s) => s.toggleMouseMode);
   const mouseModeOn = useHibiStore((s) => s.mouseModeOn);
@@ -309,15 +307,6 @@ export function CommandPalette({
         },
       },
       {
-        id: "act-product-tour",
-        label: t("ui_tour.launch_btn"),
-        subtitle: t("ui_tour.command_desc"),
-        group: t("palette.group_quick"),
-        keywords: "tour promo demo remotion preview",
-        icon: <Compass className="h-4 w-4" />,
-        run: () => openProductTour(),
-      },
-      {
         id: "act-onboarding",
         label: t("palette.cmd_onboarding"),
         group: t("palette.group_quick"),
@@ -408,7 +397,6 @@ export function CommandPalette({
     layoutConfig.toolbarVisible,
     mouseModeOn,
     openLayoutStudio,
-    openProductTour,
     openSettingsAt,
     openVoiceSettings,
     openWhatsNew,

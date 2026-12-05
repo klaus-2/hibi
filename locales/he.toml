@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} ערכים · {processed} / {total}"
 [ui_tour]
 modal_title = "סיור מוצר Hibi"
 modal_subtitle = "סיור תכונות אינטראקטיבי ב-60 fps עם תצוגת משטחים חיה"
-launch_btn = "סיור מוצר"
-command_desc = "פתח את סיור המוצר האינטראקטיבי ב-60 fps עם תצוגה אמיתית של התכונות"
 surface_preview_label = "תצוגת משטח"
 chapters_label = "פרקי הסיור"
 chapter_workspace_title = "תצוגה כפולה והשוואה מקבילית"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "מילוני XDXF ותוספים חתומים"
 chapter_ecosystem_summary = "חפש במילונים מקומיים בפחות מ-1 מ\"ש והרחב זרימות עם תוספי ארגז חול מאומתים ב-Ed25519."
 chapter_craft_title = "משטחים מוצקים ו-20 שפות"
 chapter_craft_summary = "עבור בין Cozy Dark, OLED, Graphite ובהיר עם ניגודיות OKLCH AA ותמיכת RTL מלאה."
-try_onboarding_cta = "צפה בסיור של 15 שניות"
 
 [tray_menu]
 tooltip = "Hibi — מלווה יומיומי"

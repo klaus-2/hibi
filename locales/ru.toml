@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} статей · {processed} / {total}"
 [ui_tour]
 modal_title = "Тур по продукту Hibi"
 modal_subtitle = "Интерактивный тур 60 к/с с предпросмотром функций и тем"
-launch_btn = "Тур по продукту"
-command_desc = "Открыть интерактивный тур 60 к/с с реальным предпросмотром функций"
 surface_preview_label = "Предпросмотр поверхности"
 chapters_label = "Главы тура"
 chapter_workspace_title = "Двухпанельный перевод и сравнение"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "Офлайн XDXF и подписанные плаг�
 chapter_ecosystem_summary = "Ищите в локальных словарях быстрее 1 мс и расширяйте Hibi плагинами с проверкой Ed25519."
 chapter_craft_title = "Цельные темы и 20 языков"
 chapter_craft_summary = "Переключайте Cozy Dark, OLED, Графит и Светлую с контрастом OKLCH AA и поддержкой RTL."
-try_onboarding_cta = "Смотреть 15-сек. тур"
 
 [tray_menu]
 tooltip = "Hibi — Ежедневный помощник"

@@ -1,3 +1,5 @@
+import { isProtectedSecret } from "@/lib/secretStorage";
+
 export type UsageProviderKind = "native" | "byok";
 
 export type UsageCapability =
@@ -167,7 +169,7 @@ export function formatMonthKey(now: Date = new Date()): string {
 export function maskApiKeyHint(rawKey: string | undefined): string | undefined {
   if (!rawKey) return undefined;
   const trimmed = rawKey.trim();
-  if (!trimmed || trimmed.startsWith("__HIBI_PROTECTED__")) return undefined;
+  if (!trimmed || isProtectedSecret(trimmed)) return undefined;
   if (trimmed.length <= 4) return "••••";
   return `••••${trimmed.slice(-4)}`;
 }

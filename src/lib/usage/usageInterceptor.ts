@@ -109,6 +109,53 @@ function asNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+function asNonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function hasResponseError(resObj: Record<string, unknown> | null): boolean {
+  if (!resObj) return false;
+  const err = resObj.error;
+  return typeof err === "string" && err.trim().length > 0;
+}
+
+function extractNativeUsageTokens(
+  resObj: Record<string, unknown> | null
+): { inputTokens: number; outputTokens: number } | null {
+  if (!resObj) return null;
+  const usageObj =
+    resObj.usage && typeof resObj.usage === "object" && !Array.isArray(resObj.usage)
+      ? (resObj.usage as Record<string, unknown>)
+      : null;
+
+  const inputTokens =
+    asNonNegativeNumber(usageObj?.input_tokens) ??
+    asNonNegativeNumber(usageObj?.prompt_tokens) ??
+    asNonNegativeNumber(usageObj?.inputTokens) ??
+    asNonNegativeNumber(resObj.input_tokens) ??
+    asNonNegativeNumber(resObj.prompt_tokens) ??
+    asNonNegativeNumber(resObj.inputTokens);
+
+  const outputTokens =
+    asNonNegativeNumber(usageObj?.output_tokens) ??
+    asNonNegativeNumber(usageObj?.completion_tokens) ??
+    asNonNegativeNumber(usageObj?.outputTokens) ??
+    asNonNegativeNumber(resObj.output_tokens) ??
+    asNonNegativeNumber(resObj.completion_tokens) ??
+    asNonNegativeNumber(resObj.outputTokens);
+
+  if (inputTokens === undefined && outputTokens === undefined) {
+    return null;
+  }
+
+  return {
+    inputTokens: Math.round(inputTokens ?? 0),
+    outputTokens: Math.round(outputTokens ?? 0),
+  };
+}
+
 export function interceptUsageTracking(
   cmd: string,
   args: Record<string, unknown> | undefined,
@@ -118,14 +165,18 @@ export function interceptUsageTracking(
   try {
     const { boot, options, recordProviderUsage } = snapshotGetter();
     const resObj =
-      rawResult && typeof rawResult === "object"
+      rawResult && typeof rawResult === "object" && !Array.isArray(rawResult)
         ? (rawResult as Record<string, unknown>)
         : null;
 
+    if (hasResponseError(resObj)) return;
+
     if (cmd === "translate_text") {
+      if (resObj?.from_cache === true) return;
       const text = asString(args.text);
       if (!text.trim()) return;
       const outText = asString(resObj?.translation);
+      if (!outText.trim()) return;
       const serviceId = asNumber(args.serviceId) ?? asNumber(args.service_id);
       const meta = resolveProviderInfo(
         serviceId,
@@ -134,14 +185,15 @@ export function interceptUsageTracking(
         `Service #${serviceId ?? 1}`,
         `native:${serviceId ?? 1}`
       );
+      const nativeTokens = extractNativeUsageTokens(resObj);
       recordProviderUsage({
         ...meta,
         capability: "translate",
         inputChars: text.length,
         outputChars: outText.length,
-        inputTokens: estimateTokensFromText(text),
-        outputTokens: estimateTokensFromText(outText),
-        tokenEstimated: true,
+        inputTokens: nativeTokens ? nativeTokens.inputTokens : estimateTokensFromText(text),
+        outputTokens: nativeTokens ? nativeTokens.outputTokens : estimateTokensFromText(outText),
+        tokenEstimated: nativeTokens === null,
       });
       return;
     }
@@ -150,6 +202,7 @@ export function interceptUsageTracking(
       const text = asString(args.text);
       if (!text.trim()) return;
       const outText = asString(resObj?.output ?? resObj?.text ?? rawResult);
+      if (!outText.trim()) return;
       const serviceId =
         asString(args.serviceId) ||
         asNumber(args.serviceId) ||
@@ -164,14 +217,15 @@ export function interceptUsageTracking(
         "AI Transform",
         "byok:ai-transform"
       );
+      const nativeTokens = extractNativeUsageTokens(resObj);
       recordProviderUsage({
         ...meta,
         capability: "transform",
         inputChars: text.length,
         outputChars: outText.length,
-        inputTokens: estimateTokensFromText(text),
-        outputTokens: estimateTokensFromText(outText),
-        tokenEstimated: true,
+        inputTokens: nativeTokens ? nativeTokens.inputTokens : estimateTokensFromText(text),
+        outputTokens: nativeTokens ? nativeTokens.outputTokens : estimateTokensFromText(outText),
+        tokenEstimated: nativeTokens === null,
       });
       return;
     }
@@ -180,6 +234,7 @@ export function interceptUsageTracking(
       const word = asString(args.word) || asString(args.text);
       if (!word.trim()) return;
       const outHtml = asString(resObj?.html ?? resObj?.text);
+      if (!outHtml.trim()) return;
       const serviceId = asNumber(args.serviceId) ?? asNumber(args.service_id);
       const meta = resolveProviderInfo(
         serviceId,
@@ -188,14 +243,15 @@ export function interceptUsageTracking(
         `Dictionary #${serviceId ?? 14}`,
         `native:${serviceId ?? 14}`
       );
+      const nativeTokens = extractNativeUsageTokens(resObj);
       recordProviderUsage({
         ...meta,
         capability: "dictionary",
         inputChars: word.length,
         outputChars: outHtml.length,
-        inputTokens: estimateTokensFromText(word),
-        outputTokens: estimateTokensFromText(outHtml),
-        tokenEstimated: true,
+        inputTokens: nativeTokens ? nativeTokens.inputTokens : estimateTokensFromText(word),
+        outputTokens: nativeTokens ? nativeTokens.outputTokens : estimateTokensFromText(outHtml),
+        tokenEstimated: nativeTokens === null,
       });
       return;
     }
@@ -212,15 +268,18 @@ export function interceptUsageTracking(
         asString(resObj?.providerName) || providerId,
         providerId.startsWith("byok:") ? providerId : `native:${providerId}`
       );
+      const nativeTokens = extractNativeUsageTokens(resObj);
       const estimatedImageInputTokens = meta.kind === "byok" ? 256 : 0;
       recordProviderUsage({
         ...meta,
         capability,
         inputChars: Math.max(outText.length, 1),
         outputChars: outText.length,
-        inputTokens: estimatedImageInputTokens + estimateTokensFromText(outText),
-        outputTokens: estimateTokensFromText(outText),
-        tokenEstimated: true,
+        inputTokens: nativeTokens
+          ? nativeTokens.inputTokens
+          : estimatedImageInputTokens + estimateTokensFromText(outText),
+        outputTokens: nativeTokens ? nativeTokens.outputTokens : estimateTokensFromText(outText),
+        tokenEstimated: nativeTokens === null,
       });
       return;
     }
@@ -230,14 +289,15 @@ export function interceptUsageTracking(
       if (!text.trim()) return;
       const serviceId = asString(args.serviceId) || asNumber(args.serviceId) || "tts-native";
       const meta = resolveProviderInfo(serviceId, boot, options, "TTS", "native:tts");
+      const nativeTokens = extractNativeUsageTokens(resObj);
       recordProviderUsage({
         ...meta,
         capability: "tts",
         inputChars: text.length,
         outputChars: 0,
-        inputTokens: estimateTokensFromText(text),
-        outputTokens: 0,
-        tokenEstimated: true,
+        inputTokens: nativeTokens ? nativeTokens.inputTokens : estimateTokensFromText(text),
+        outputTokens: nativeTokens ? nativeTokens.outputTokens : 0,
+        tokenEstimated: nativeTokens === null,
       });
     }
   } catch {

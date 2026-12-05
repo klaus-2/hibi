@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} entries · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi Product Tour"
 modal_subtitle = "Interactive 60 fps feature tour with live solid-surface preview"
-launch_btn = "Product Tour"
-command_desc = "Open the interactive 60 fps product tour and feature preview"
 surface_preview_label = "Surface preview"
 chapters_label = "Tour chapters"
 chapter_workspace_title = "Dual-Pane & Comparison Deck"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "Offline XDXF & Signed Plugins"
 chapter_ecosystem_summary = "Query local dictionaries in under 1 ms and extend workflows with Ed25519-verified sandbox plugins."
 chapter_craft_title = "Solid Surfaces & 20 Locales"
 chapter_craft_summary = "Switch between Cozy Dark, OLED, Graphite, and Light with AA OKLCH contrast and full RTL support."
-try_onboarding_cta = "Watch 15s Product Tour"
 
 [tray_menu]
 tooltip = "Hibi — Daily Companion"

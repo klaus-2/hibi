@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} مدخل · {processed} / {total}"
 [ui_tour]
 modal_title = "جولة منتج Hibi"
 modal_subtitle = "جولة تفاعلية بسرعة 60 إطاراً مع معاينة حقيقية للميزات والأسطح الصلبة"
-launch_btn = "جولة المنتج"
-command_desc = "افتح جولة المنتج التفاعلية بسرعة 60 إطاراً مع معاينة حقيقية للميزات"
 surface_preview_label = "معاينة السطح"
 chapters_label = "فصول الجولة"
 chapter_workspace_title = "لوحة مزدوجة ومنصة مقارنة"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "قواميس XDXF وإضافات موقّعة"
 chapter_ecosystem_summary = "ابحث في القواميس المحلية بأقل من 1 مللي ثانية ووسّع سير العمل بإضافات موثقة بـ Ed25519."
 chapter_craft_title = "أسطح صلبة و20 لغة"
 chapter_craft_summary = "بدّل بين Cozy Dark وOLED وGraphite والفاتح بتباين OKLCH AA ودعم RTL أصلي."
-try_onboarding_cta = "شاهد جولة 15 ثانية"
 
 [tray_menu]
 tooltip = "Hibi — رفيقك اليومي"

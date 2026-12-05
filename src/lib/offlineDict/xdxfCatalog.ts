@@ -877,12 +877,6 @@ export function listXdxfCatalogSpecs(): XdxfCatalogEntrySpec[] {
   return Array.from(PAYLOAD_CACHE.values()).map((item) => ({ ...item.spec }));
 }
 
-export function getXdxfCatalogSpec(id: string): XdxfCatalogEntrySpec | null {
-  if (!isValidXdxfCatalogId(id)) return null;
-  const found = PAYLOAD_CACHE.get(id);
-  return found ? { ...found.spec } : null;
-}
-
 export function getXdxfCatalogPayload(id: string): {
   spec: XdxfCatalogEntrySpec;
   xml: string;

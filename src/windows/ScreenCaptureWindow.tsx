@@ -216,8 +216,8 @@ export function ScreenCaptureWindow() {
     try {
       await invoke("screen_capture_open_workspace", { ...pr, ocrLangId });
     } catch (err: unknown) {
-      await emit("hibi://ocr-result", { text: "", error: String(err) });
-      await windowControls.closeSelf("screen-capture", false);
+      await emit("hibi://ocr-result", { text: "", error: String(err) }).catch(() => {});
+      await windowControls.closeSelf("screen-capture", false).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -230,8 +230,8 @@ export function ScreenCaptureWindow() {
     try {
       await invoke("screen_capture_translate", { ...pr, ocrLangId });
     } catch (err: unknown) {
-      await emit("hibi://ocr-result", { text: "", error: String(err) });
-      await windowControls.closeSelf("screen-capture", false);
+      await emit("hibi://ocr-result", { text: "", error: String(err) }).catch(() => {});
+      await windowControls.closeSelf("screen-capture", false).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -239,15 +239,23 @@ export function ScreenCaptureWindow() {
 
   const doPinContinuousRegion = useCallback(async () => {
     if (!sel || busy) return;
+    setBusy(true);
     const pr = toPhysical(sel);
-    await emit("hibi://continuous-ocr-region", {
-      x: cap.x + pr.x,
-      y: cap.y + pr.y,
-      width: pr.width,
-      height: pr.height,
-      ocrLangId,
-    });
-    await windowControls.closeSelf("screen-capture", false);
+    try {
+      await emit("hibi://continuous-ocr-region", {
+        x: cap.x + pr.x,
+        y: cap.y + pr.y,
+        width: pr.width,
+        height: pr.height,
+        ocrLangId,
+      });
+    } catch (err: unknown) {
+      console.warn("[Hibi ScreenCapture] Failed to emit continuous OCR region:", err);
+      await emit("hibi://ocr-result", { text: "", error: String(err) }).catch(() => {});
+    } finally {
+      setBusy(false);
+      await windowControls.closeSelf("screen-capture", false).catch(() => {});
+    }
   }, [busy, cap.x, cap.y, ocrLangId, sel, toPhysical]);
 
   const doCopyText = useCallback(async () => {
@@ -258,10 +266,10 @@ export function ScreenCaptureWindow() {
       const recognized = await invoke<string>("ocr_capture_region", { ...pr, ocrLangId });
       if (recognized) await invoke("set_clipboard", { text: recognized });
     } catch (err: unknown) {
-      await emit("hibi://ocr-result", { text: "", error: String(err) });
+      await emit("hibi://ocr-result", { text: "", error: String(err) }).catch(() => {});
     } finally {
       setBusy(false);
-      await windowControls.closeSelf("screen-capture", false);
+      await windowControls.closeSelf("screen-capture", false).catch(() => {});
     }
   }, [busy, ocrLangId, sel, toPhysical]);
 

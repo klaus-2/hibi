@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries}개 항목 · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi 제품 투어"
 modal_subtitle = "실제 기능과 표면 테마 미리보기를 갖춘 60fps 인터랙티브 제품 투어"
-launch_btn = "제품 투어"
-command_desc = "실제 기능 미리보기가 포함된 60fps 인터랙티브 제품 투어 열기"
 surface_preview_label = "표면 미리보기"
 chapters_label = "투어 챕터"
 chapter_workspace_title = "듀얼 패널 및 병렬 비교 덱"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "오프라인 XDXF 및 서명 플러그인"
 chapter_ecosystem_summary = "1ms 미만으로 로컬 사전을 조회하고 Ed25519 검증 샌드박스 플러그인으로 워크플로를 확장합니다."
 chapter_craft_title = "솔리드 서피스 및 20개 언어"
 chapter_craft_summary = "Cozy Dark, OLED, Graphite, Light를 전환하며 OKLCH AA 대비와 RTL을 완벽 지원합니다."
-try_onboarding_cta = "15초 제품 투어 보기"
 
 [tray_menu]
 tooltip = "Hibi — 데일리 컴패니언"

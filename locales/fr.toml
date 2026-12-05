@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} entrées · {processed} / {total}"
 [ui_tour]
 modal_title = "Visite du produit Hibi"
 modal_subtitle = "Visite interactive à 60 ips avec aperçu réel des fonctionnalités et surfaces"
-launch_btn = "Visite produit"
-command_desc = "Ouvrir la visite interactive à 60 ips avec aperçu réel des fonctionnalités"
 surface_preview_label = "Aperçu de surface"
 chapters_label = "Chapitres de la visite"
 chapter_workspace_title = "Double panneau et comparaison"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "XDXF hors ligne et plugins signés"
 chapter_ecosystem_summary = "Interrogez vos dictionnaires locaux en moins d’1 ms et étendez Hibi avec des plugins signés Ed25519."
 chapter_craft_title = "Surfaces solides et 20 langues"
 chapter_craft_summary = "Passez de Cozy Dark à OLED, Graphite ou Clair avec contraste OKLCH AA et prise en charge RTL."
-try_onboarding_cta = "Voir la visite de 15s"
 
 [tray_menu]
 tooltip = "Hibi — Compagnon quotidien"

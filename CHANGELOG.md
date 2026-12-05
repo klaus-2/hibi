@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Continuous live OCR & subtitle watcher modal with adjustable pinned screen region, downsampled luma diff throttling, live caption stream, and explicit capture/OCR error reporting with auto-pause on repeated failures.
 - Interactive Subtitle Editor Studio (`.srt` / `.vtt` timeline editing, batch translation, and export) and Document Cost Estimator with live token/pricing breakdowns for BYOK LLM and cloud providers.
 - Curated Offline XDXF Dictionary Catalog with pinned SHA-256 verification and automatic fallback to bundled verified payloads when offline or behind proxy/SPA responses.
-- Local translation cache, source-language auto-routing, per-app floating popup blocklist & `Ctrl+Q` shortcut behavior, usage/quota tracker, interactive product tour, and Hibi mascot motion system.
+- Local translation cache, source-language auto-routing, per-app floating popup blocklist & `Ctrl+Q` shortcut behavior, usage/quota tracker, and Hibi mascot motion system.
 - Root React `ErrorBoundary` wrapping the app runtime and every lazy-loaded window chunk with chunk-load detection, diagnostic logging, retry remount, and safe reload controls.
 
 ### Fixed

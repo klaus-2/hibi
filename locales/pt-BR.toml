@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} verbetes · {processed} / {total}"
 [ui_tour]
 modal_title = "Tour do Produto Hibi"
 modal_subtitle = "Tour interativo a 60 fps com prévia real dos recursos e superfícies sólidas"
-launch_btn = "Tour do Produto"
-command_desc = "Abrir o tour interativo a 60 fps com prévia real dos recursos"
 surface_preview_label = "Prévia da superfície"
 chapters_label = "Capítulos do tour"
 chapter_workspace_title = "Painel Duplo & Deck de Comparação"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "XDXF Offline & Plugins Assinados"
 chapter_ecosystem_summary = "Consulte dicionários locais em menos de 1 ms e estenda fluxos com plugins em sandbox verificados por Ed25519."
 chapter_craft_title = "Superfícies Sólidas & 20 Idiomas"
 chapter_craft_summary = "Alterne entre Cozy Dark, OLED, Grafite e Claro com contraste OKLCH AA e suporte nativo a RTL."
-try_onboarding_cta = "Assistir Tour de 15s"
 
 [tray_menu]
 tooltip = "Hibi — Companheiro Diário"

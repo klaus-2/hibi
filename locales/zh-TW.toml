@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} 條詞條 · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi 產品導覽"
 modal_subtitle = "60fps 互動功能導覽與即時實色主題預覽"
-launch_btn = "產品導覽"
-command_desc = "開啟包含真實功能預覽的 60fps 互動產品導覽"
 surface_preview_label = "介面質感預覽"
 chapters_label = "導覽章節"
 chapter_workspace_title = "雙欄譯文與平行比較台"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "離線 XDXF 與簽章外掛"
 chapter_ecosystem_summary = "亞毫秒查詢本機詞典，並透過 Ed25519 驗證的沙盒外掛擴充工作流程。"
 chapter_craft_title = "實色質感主題與 20 種語言"
 chapter_craft_summary = "在 Cozy Dark、OLED、石墨與淺色間切換，兼具 OKLCH AA 對比度與完整 RTL 支援。"
-try_onboarding_cta = "觀看 15 秒產品導覽"
 
 [tray_menu]
 tooltip = "Hibi — 日常翻譯助手"

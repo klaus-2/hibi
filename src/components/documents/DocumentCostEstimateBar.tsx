@@ -77,11 +77,20 @@ export function DocumentCostEstimateBar({
             </span>
             <span
               data-testid="doc-cost-total"
+              title={
+                isFree
+                  ? undefined
+                  : estimate.pricing.isEstimatedFallback
+                    ? t("doc_cost.rate_fallback_note")
+                    : t("doc_cost.rate_reference_note")
+              }
               className={`font-semibold ${
                 isFree ? "text-emerald-400" : "text-[var(--hibi-accent-text)]"
               }`}
             >
-              {formattedTotal}
+              {isFree || formattedTotal.startsWith("~") || formattedTotal.startsWith("<")
+                ? formattedTotal
+                : `~${formattedTotal}`}
             </span>
           </div>
 

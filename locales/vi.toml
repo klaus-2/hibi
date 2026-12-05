@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} mục từ · {processed} / {total}"
 [ui_tour]
 modal_title = "Khám phá sản phẩm Hibi"
 modal_subtitle = "Trình diễn tính năng 60 fps tương tác với xem trước giao diện trực tiếp"
-launch_btn = "Khám phá"
-command_desc = "Mở trình diễn sản phẩm 60 fps tương tác với bản xem trước tính năng thực"
 surface_preview_label = "Xem trước bề mặt"
 chapters_label = "Các chương trình diễn"
 chapter_workspace_title = "Hai khung & Bảng so sánh song song"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "XDXF ngoại tuyến & Plugin có chữ ký"
 chapter_ecosystem_summary = "Tra từ điển cục bộ dưới 1 ms và mở rộng quy trình với plugin hộp cát xác thực Ed25519."
 chapter_craft_title = "Bề mặt đặc & 20 ngôn ngữ"
 chapter_craft_summary = "Chuyển đổi giữa Cozy Dark, OLED, Graphite và Sáng với độ tương phản OKLCH AA và hỗ trợ RTL."
-try_onboarding_cta = "Xem tour sản phẩm 15 giây"
 
 [tray_menu]
 tooltip = "Hibi — Trợ lý hằng ngày"

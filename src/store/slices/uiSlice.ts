@@ -34,7 +34,6 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   commandPaletteOpen: false,
   topmost: false,
   onboardingOpen: false,
-  productTourOpen: false,
   comparisonMode: loadComparisonModeInitial(),
   extraOutputMode: null,
   ocrWorkspaceOpen: false,
@@ -81,10 +80,6 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   setTopmost: (topmost: boolean) => set({ topmost }),
 
   setOnboardingOpen: (open: boolean) => set({ onboardingOpen: open }),
-
-  openProductTour: () => set({ productTourOpen: true }),
-
-  closeProductTour: () => set({ productTourOpen: false }),
 
   setComparisonMode: (enabled: boolean) => {
     try {

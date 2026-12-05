@@ -111,6 +111,25 @@ describe("windowPerformance policies & lifecycle helpers", () => {
     assert.equal(parseBootstrapCacheSnapshot("{bad json", now), null);
     assert.equal(parseBootstrapCacheSnapshot('{"v":2,"savedAt":1,"payload":{}}', now), null);
     assert.equal(parseBootstrapCacheSnapshot(null, now), null);
+
+    // Partial payload missing required BootstrapPayload fields is rejected
+    const incomplete = JSON.stringify({
+      v: 1,
+      savedAt: now,
+      payload: { options: {}, languages: [], services: [] },
+    });
+    assert.equal(parseBootstrapCacheSnapshot(incomplete, now), null);
+
+    // Payload with malformed language entry is rejected
+    const badLang = JSON.stringify({
+      v: 1,
+      savedAt: now,
+      payload: {
+        ...payload,
+        languages: [{ id: "bad", name: "Auto", code: "auto" }],
+      },
+    });
+    assert.equal(parseBootstrapCacheSnapshot(badLang, now), null);
   });
 
   it("narrows binary screenshot metadata and byte arrays safely", () => {
@@ -136,6 +155,13 @@ describe("windowPerformance policies & lifecycle helpers", () => {
     const fromArrayBuffer = normalizeBinaryImageBytes(new Uint8Array([0xff, 0xd8, 0xff]).buffer);
     assert.ok(fromArrayBuffer instanceof Uint8Array);
     assert.equal(fromArrayBuffer.byteLength, 3);
+    const fromValidArray = normalizeBinaryImageBytes([0, 128, 255]);
+    assert.deepEqual(fromValidArray ? Array.from(fromValidArray) : null, [0, 128, 255]);
+    assert.equal(normalizeBinaryImageBytes([1, "x"]), null);
+    assert.equal(normalizeBinaryImageBytes([1, -1]), null);
+    assert.equal(normalizeBinaryImageBytes([1, 256]), null);
+    assert.equal(normalizeBinaryImageBytes([1, 1.5]), null);
+    assert.equal(normalizeBinaryImageBytes([]), null);
     assert.equal(normalizeBinaryImageBytes(new Uint8Array(0)), null);
     assert.equal(normalizeBinaryImageBytes("not-bytes"), null);
   });

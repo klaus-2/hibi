@@ -671,7 +671,13 @@ export function PopupWindow({
             setToLang(nextLang);
             const latestOpts = useHibiStore.getState().options ?? options;
             if (latestOpts) {
-              void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(() => {});
+              void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(
+                (err: unknown) => {
+                  const detail = err instanceof Error ? err.message : String(err);
+                  console.warn("[Hibi Popup] Failed to persist target language option:", err);
+                  showToast(t("common.error"), detail, "error");
+                }
+              );
             }
             void translateNow(srcText, serviceId, nextLang);
           }}

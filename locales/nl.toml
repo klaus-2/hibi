@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} items · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi Productrondleiding"
 modal_subtitle = "Interactieve 60 fps functietour met live oppervlaktevoorbeeld"
-launch_btn = "Producttour"
-command_desc = "Open de interactieve 60 fps productrondleiding met echte functievoorbeelden"
 surface_preview_label = "Oppervlaktevoorbeeld"
 chapters_label = "Hoofdstukken"
 chapter_workspace_title = "Dubbel paneel & vergelijkingsdeck"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "Offline XDXF & gesigneerde plug-ins"
 chapter_ecosystem_summary = "Raadpleeg lokale woordenboeken onder 1 ms en breid uit met Ed25519-geverifieerde sandbox-plug-ins."
 chapter_craft_title = "Solide thema’s & 20 talen"
 chapter_craft_summary = "Wissel tussen Cozy Dark, OLED, Grafiet en Licht met AA OKLCH-contrast en volledige RTL-ondersteuning."
-try_onboarding_cta = "Bekijk 15s producttour"
 
 [tray_menu]
 tooltip = "Hibi — Dagelijkse metgezel"

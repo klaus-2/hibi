@@ -7,7 +7,12 @@ import {
   normalizeQuotaConfig,
   recordUsageInLedger,
   summarizeUsageLedger,
+  type UsageEventInput,
 } from "./usageTracker";
+import {
+  interceptUsageTracking,
+  registerUsageTrackingBridge,
+} from "./usageInterceptor";
 
 test("usageTracker — tracks daily and monthly chars/tokens per native engine and BYOK key", () => {
   let ledger = createEmptyUsageLedger();
@@ -132,6 +137,61 @@ test("usageTracker — evaluates quota warning and exceeded alerts without dupli
 test("usageTracker — CJK-aware token estimation and protected secret masking", () => {
   assert.ok(estimateTokensFromText("こんにちは世界") >= 5);
   assert.equal(estimateTokensFromText("hello world!"), 3);
-  assert.equal(maskApiKeyHint("__HIBI_PROTECTED__secret"), undefined);
+  assert.equal(maskApiKeyHint("dpapi:v1:AQAAANCMnd8BFdERjHoAwE"), undefined);
+  assert.equal(maskApiKeyHint("enc:v1:9f2a8b1c4d5e6f70"), undefined);
   assert.equal(maskApiKeyHint("sk-live-9876"), "••••9876");
+});
+
+test("usageInterceptor — skips failed or cached calls and prefers native token counts when present", () => {
+  const recorded: UsageEventInput[] = [];
+  registerUsageTrackingBridge(() => ({
+    boot: null,
+    options: null,
+    recordProviderUsage: (ev) => recorded.push(ev),
+  }));
+
+  // Failed translation with error must not be counted
+  interceptUsageTracking(
+    "translate_text",
+    { text: "Hello world", serviceId: 1 },
+    { translation: "", error: "HTTP 429 rate limited" }
+  );
+  // Empty translation without error must not be counted
+  interceptUsageTracking(
+    "translate_text",
+    { text: "Hello world", serviceId: 1 },
+    { translation: "   ", error: null }
+  );
+  // Local cache hit must not be counted
+  interceptUsageTracking(
+    "translate_text",
+    { text: "Hello world", serviceId: 1 },
+    { translation: "Olá mundo", error: null, from_cache: true }
+  );
+  assert.equal(recorded.length, 0);
+
+  // Successful call with native token usage sets tokenEstimated = false
+  interceptUsageTracking(
+    "translate_text",
+    { text: "Hello world", serviceId: 1 },
+    {
+      translation: "Olá mundo",
+      error: null,
+      usage: { prompt_tokens: 18, completion_tokens: 7 },
+    }
+  );
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]?.inputTokens, 18);
+  assert.equal(recorded[0]?.outputTokens, 7);
+  assert.equal(recorded[0]?.tokenEstimated, false);
+
+  // Successful call without native token usage falls back to estimation
+  interceptUsageTracking(
+    "translate_text",
+    { text: "Hello world!", serviceId: 1 },
+    { translation: "Olá mundo!", error: null }
+  );
+  assert.equal(recorded.length, 2);
+  assert.equal(recorded[1]?.tokenEstimated, true);
+  assert.equal(recorded[1]?.inputTokens, 3);
 });

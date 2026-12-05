@@ -86,3 +86,105 @@ test("blocklistEngine — allowlist mode blocks non-listed apps and deduplicates
   assert.equal(evaluatePopupTriggers("chrome.exe", "", opts).ctrlCCAllowed, true);
   assert.equal(evaluatePopupTriggers("wt.exe", "", opts).ctrlCCAllowed, false);
 });
+
+test("blocklistEngine — maintains 1:1 behavioral and structural parity with Rust win32_hooks.rs", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const rustSrc = fs.readFileSync(
+    path.join(process.cwd(), "src-tauri", "src", "win32_hooks.rs"),
+    "utf8"
+  );
+
+  // Structural contract: Rust win32_hooks.rs must keep the exact matching primitives mirrored by TS
+  assert.ok(rustSrc.includes("fn normalize_exe_basename(raw: &str)"));
+  assert.ok(rustSrc.includes("fn strip_exe_ext(name: &str)"));
+  assert.ok(rustSrc.includes("bytes.len() > 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b\".exe\")"));
+  assert.ok(rustSrc.includes("fn exe_rule_matches(rule_exe: &str, candidate_exe: &str)"));
+  assert.ok(rustSrc.includes("pub fn is_window_allowed_by_exceptions("));
+  assert.ok(rustSrc.includes("pub fn is_trigger_allowed_by_exceptions("));
+
+  // Mirror of Rust win32_hooks::is_trigger_allowed_by_exceptions
+  const rustNormalizeExe = (raw: string): string => {
+    const trimmed = raw.trim();
+    const parts = trimmed.split(/[\\/]/);
+    return (parts[parts.length - 1] ?? trimmed).trim();
+  };
+  const rustStripExe = (name: string): string =>
+    name.length > 4 && name.slice(-4).toLowerCase() === ".exe" ? name.slice(0, -4) : name;
+  const rustExeMatches = (ruleExe: string, candExe: string): boolean => {
+    const r = rustNormalizeExe(ruleExe);
+    if (!r) return true;
+    const c = rustNormalizeExe(candExe);
+    if (!c) return false;
+    return (
+      r.toLowerCase() === c.toLowerCase() ||
+      rustStripExe(r).toLowerCase() === rustStripExe(c).toLowerCase()
+    );
+  };
+  const rustEval = (exe: string, cls: string, opts: ExceptionsOptions) => {
+    const list = opts.DisabledMode ? opts.Disabled : opts.Enabled;
+    const matched = list.some(([reRaw, rcRaw]) => {
+      const re = reRaw.trim();
+      const rc = rcRaw.trim();
+      if (!re && !rc) return false;
+      const exeOk = !re || rustExeMatches(re, exe);
+      const clsOk = !rc || rc.toLowerCase() === cls.trim().toLowerCase();
+      return exeOk && clsOk;
+    });
+    const allowed = opts.DisabledMode ? !matched : matched;
+    return {
+      ctrlCCAllowed: opts.BlockCtrlCC ? allowed : true,
+      mouseSelectionAllowed: opts.BlockMouseSelection ? allowed : true,
+    };
+  };
+
+  const matrix: Array<{ label: string; exe: string; cls: string; opts: ExceptionsOptions }> = [
+    {
+      label: "empty rule ignored in blocklist",
+      exe: "chrome.exe",
+      cls: "Chrome_WidgetWin_1",
+      opts: { Disabled: [["", ""]], Enabled: [], DisabledMode: true, BlockCtrlCC: true, BlockMouseSelection: true },
+    },
+    {
+      label: "literal .exe edge case (len == 4)",
+      exe: ".exe",
+      cls: "",
+      opts: { Disabled: [["", ""], ["app.exe", ""]], Enabled: [], DisabledMode: true, BlockCtrlCC: true, BlockMouseSelection: true },
+    },
+    {
+      label: "exe + class conjunction requires both",
+      exe: "C:\\Windows\\System32\\cmd.exe",
+      cls: "OtherClass",
+      opts: { Disabled: [["cmd.exe", "ConsoleWindowClass"]], Enabled: [], DisabledMode: true, BlockCtrlCC: true, BlockMouseSelection: true },
+    },
+    {
+      label: "exe + class conjunction matches case-insensitively",
+      exe: "/usr/bin/CMD",
+      cls: "  consolewindowclass  ",
+      opts: { Disabled: [["cmd.exe", "ConsoleWindowClass"]], Enabled: [], DisabledMode: true, BlockCtrlCC: true, BlockMouseSelection: true },
+    },
+    {
+      label: "class-only rule matches regardless of exe",
+      exe: "",
+      cls: "ConsoleWindowClass",
+      opts: { Disabled: [["", "consolewindowclass"]], Enabled: [], DisabledMode: true, BlockCtrlCC: true, BlockMouseSelection: false },
+    },
+    {
+      label: "allowlist mode with independent trigger flags",
+      exe: "firefox.exe",
+      cls: "MozillaWindowClass",
+      opts: { Disabled: [], Enabled: [["chrome.exe", ""]], DisabledMode: false, BlockCtrlCC: false, BlockMouseSelection: true },
+    },
+  ];
+
+  for (const tc of matrix) {
+    const tsRes = evaluatePopupTriggers(tc.exe, tc.cls, tc.opts);
+    const rsRes = rustEval(tc.exe, tc.cls, tc.opts);
+    assert.equal(tsRes.ctrlCCAllowed, rsRes.ctrlCCAllowed, `ctrlCC parity failed: ${tc.label}`);
+    assert.equal(
+      tsRes.mouseSelectionAllowed,
+      rsRes.mouseSelectionAllowed,
+      `mouseSelection parity failed: ${tc.label}`
+    );
+  }
+});

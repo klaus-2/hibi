@@ -11,7 +11,6 @@ import {
   Eraser,
   ExternalLink,
   Eye,
-  Compass,
   ImagePlus,
   Languages,
   LayoutPanelTop,
@@ -310,7 +309,6 @@ export function TranslateView({
   const [lastResult, setLastResult] = useState<TranslationOutput | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [translateTriggerSeq, setTranslateTriggerSeq] = useState(0);
-  const openProductTour = useHibiStore((s) => s.openProductTour);
   const [mascotPetCount, setMascotPetCount] = useState(0);
   const [mascotCelebrateSeq, setMascotCelebrateSeq] = useState(0);
   const [mascotSleeping, setMascotSleeping] = useState(false);
@@ -3074,15 +3072,6 @@ export function TranslateView({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            <button
-              type="button"
-              data-testid="status-product-tour-btn"
-              onClick={() => openProductTour()}
-              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-[11px] font-medium text-[var(--hibi-accent-text)] hover:text-[var(--hibi-text)]"
-            >
-              <Compass className="h-3 w-3" />
-              <span>{t("ui_tour.launch_btn")}</span>
-            </button>
             <button
               type="button"
               onClick={toggleToolbarVisible}

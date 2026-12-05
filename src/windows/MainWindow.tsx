@@ -38,8 +38,6 @@ const loadThemeStudioView = () => import("@/views/ThemeStudioView");
 const loadSettingsView = () => import("@/views/SettingsView");
 const loadOnboardingView = () => import("@/views/OnboardingView");
 const loadCommandPalette = () => import("@/components/effects/CommandPalette");
-const loadHibiMascotStudioModal = () =>
-  import("@/components/mascot/HibiMascotStudioModal");
 const loadWhatsNewModal = () => import("@/components/updates/WhatsNewModal");
 const loadOcrWorkspaceOverlay = () => import("@/components/ocr/OcrWorkspaceOverlay");
 const loadContinuousOcrModal = () => import("@/components/ocr/ContinuousOcrModal");
@@ -80,9 +78,6 @@ const OnboardingView = lazy(() =>
 );
 const CommandPalette = lazy(() =>
   loadCommandPalette().then((m) => ({ default: m.CommandPalette }))
-);
-const HibiMascotStudioModal = lazy(() =>
-  loadHibiMascotStudioModal().then((m) => ({ default: m.HibiMascotStudioModal }))
 );
 const WhatsNewModal = lazy(() =>
   loadWhatsNewModal().then((m) => ({ default: m.WhatsNewModal }))
@@ -147,8 +142,6 @@ export function MainWindow() {
   const initialized = useHibiStore((s) => s.initialized);
   const options = useHibiStore((s) => s.options);
   const onboardingOpen = useHibiStore((s) => s.onboardingOpen);
-  const productTourOpen = useHibiStore((s) => s.productTourOpen);
-  const closeProductTour = useHibiStore((s) => s.closeProductTour);
   const whatsNewOpen = useHibiStore((s) => s.whatsNewOpen);
   const ocrWorkspaceOpen = useHibiStore((s) => s.ocrWorkspaceOpen);
   const continuousOcrOpen = useHibiStore((s) => s.continuousOcrOpen);
@@ -530,11 +523,6 @@ export function MainWindow() {
       {paletteOpen ? (
         <Suspense fallback={null}>
           <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-        </Suspense>
-      ) : null}
-      {productTourOpen ? (
-        <Suspense fallback={null}>
-          <HibiMascotStudioModal open={productTourOpen} onClose={closeProductTour} />
         </Suspense>
       ) : null}
       {whatsNewOpen ? (

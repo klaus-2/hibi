@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} 件 · {processed} / {total}"
 [ui_tour]
 modal_title = "Hibi プロダクトツアー"
 modal_subtitle = "60fps のインタラクティブ機能ツアーとサーフェス切替プレビュー"
-launch_btn = "製品ツアー"
-command_desc = "60fps のインタラクティブな製品ツアーと機能プレビューを開く"
 surface_preview_label = "サーフェスプレビュー"
 chapters_label = "ツアーチャプター"
 chapter_workspace_title = "デュアルペイン & 並列比較デッキ"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "オフライン XDXF & 署名プラグイン"
 chapter_ecosystem_summary = "ローカル辞書を 1ms 未満で検索し、Ed25519 検証済みサンドボックスプラグインで拡張できます。"
 chapter_craft_title = "ソリッドテーマ & 20言語対応"
 chapter_craft_summary = "Cozy Dark・OLED・Graphite・Light を切り替え、OKLCH AA コントラストと RTL に完全対応します。"
-try_onboarding_cta = "15秒製品ツアーを見る"
 
 [tray_menu]
 tooltip = "Hibi — デイリーコンパニオン"

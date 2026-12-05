@@ -3090,8 +3090,6 @@ progress_entries_parsed = "{entries} entradas · {processed} / {total}"
 [ui_tour]
 modal_title = "Recorrido del producto Hibi"
 modal_subtitle = "Recorrido interactivo a 60 fps con vista previa real de funciones y superficies"
-launch_btn = "Recorrido"
-command_desc = "Abrir el recorrido interactivo a 60 fps con vista previa real de funciones"
 surface_preview_label = "Vista previa de superficie"
 chapters_label = "Capítulos del recorrido"
 chapter_workspace_title = "Panel doble y Deck comparativo"
@@ -3104,7 +3102,6 @@ chapter_ecosystem_title = "XDXF sin conexión y plugins firmados"
 chapter_ecosystem_summary = "Consulta diccionarios locales en menos de 1 ms y amplía flujos con plugins verificados con Ed25519."
 chapter_craft_title = "Superficies sólidas y 20 idiomas"
 chapter_craft_summary = "Alterna entre Cozy Dark, OLED, Grafito y Claro con contraste OKLCH AA y soporte RTL completo."
-try_onboarding_cta = "Ver recorrido de 15s"
 
 [tray_menu]
 tooltip = "Hibi — Compañero diario"

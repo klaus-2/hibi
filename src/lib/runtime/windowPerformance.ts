@@ -159,6 +159,54 @@ export function serializeBootstrapCacheSnapshot(
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isLanguageInfoItem(value: unknown): boolean {
+  return (
+    isPlainRecord(value) &&
+    typeof value.id === "number" &&
+    Number.isFinite(value.id) &&
+    typeof value.name === "string" &&
+    typeof value.code === "string"
+  );
+}
+
+function isServiceMetaItem(value: unknown): boolean {
+  return (
+    isPlainRecord(value) &&
+    typeof value.id === "number" &&
+    Number.isFinite(value.id) &&
+    typeof value.name === "string"
+  );
+}
+
+function isBootstrapPayload(value: unknown): value is BootstrapPayload {
+  if (!isPlainRecord(value)) return false;
+  if (!isPlainRecord(value.options)) return false;
+  if (!isStringArray(value.available_themes)) return false;
+  if (!isPlainRecord(value.locale) || typeof value.locale.name !== "string") return false;
+  if (!isStringArray(value.available_locales)) return false;
+  if (!Array.isArray(value.languages) || !value.languages.every(isLanguageInfoItem)) {
+    return false;
+  }
+  if (!isPlainRecord(value.keyboard_layouts)) return false;
+  if (!isPlainRecord(value.ocr_languages)) return false;
+  if (!isPlainRecord(value.ui_icons)) return false;
+  if (!Array.isArray(value.services) || !value.services.every(isServiceMetaItem)) {
+    return false;
+  }
+  if (!Array.isArray(value.history_plugins)) return false;
+  if (typeof value.license_text !== "string") return false;
+  if (typeof value.data_dir !== "string") return false;
+  return true;
+}
+
 export function parseBootstrapCacheSnapshot(
   raw: string | null,
   nowMs: number = Date.now()
@@ -166,24 +214,14 @@ export function parseBootstrapCacheSnapshot(
   if (!raw || raw.length > BOOTSTRAP_CACHE_MAX_CHARS) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    const rec = parsed as Record<string, unknown>;
-    if (rec.v !== 1 || typeof rec.savedAt !== "number") return null;
-    if (nowMs - rec.savedAt > BOOTSTRAP_CACHE_TTL_MS || rec.savedAt > nowMs + 60_000) {
+    if (!isPlainRecord(parsed)) return null;
+    if (parsed.v !== 1 || typeof parsed.savedAt !== "number" || !Number.isFinite(parsed.savedAt)) {
       return null;
     }
-    const payload = rec.payload;
-    if (!payload || typeof payload !== "object") return null;
-    const p = payload as Record<string, unknown>;
-    if (
-      !p.options ||
-      typeof p.options !== "object" ||
-      !Array.isArray(p.languages) ||
-      !Array.isArray(p.services)
-    ) {
+    if (nowMs - parsed.savedAt > BOOTSTRAP_CACHE_TTL_MS || parsed.savedAt > nowMs + 60_000) {
       return null;
     }
-    return payload as BootstrapPayload;
+    return isBootstrapPayload(parsed.payload) ? parsed.payload : null;
   } catch {
     return null;
   }
@@ -232,8 +270,16 @@ export function normalizeBinaryImageBytes(raw: unknown): Uint8Array | null {
   if (raw instanceof ArrayBuffer) {
     return raw.byteLength > 0 ? new Uint8Array(raw) : null;
   }
-  if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === "number") {
-    return new Uint8Array(raw as number[]);
+  if (Array.isArray(raw) && raw.length > 0) {
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) {
+      const value: unknown = raw[i];
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 255) {
+        return null;
+      }
+      out[i] = value;
+    }
+    return out;
   }
   return null;
 }

@@ -251,6 +251,38 @@ pub struct WindowInspectInfo {
     pub allowed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupTriggerKind {
+    HotkeyCtrlCC,
+    MouseSelection,
+}
+
+fn normalize_exe_basename(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed).trim()
+}
+
+fn strip_exe_ext(name: &str) -> &str {
+    let bytes = name.as_bytes();
+    if bytes.len() > 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
+fn exe_rule_matches(rule_exe: &str, candidate_exe: &str) -> bool {
+    let r = normalize_exe_basename(rule_exe);
+    if r.is_empty() {
+        return true;
+    }
+    let c = normalize_exe_basename(candidate_exe);
+    if c.is_empty() {
+        return false;
+    }
+    r.eq_ignore_ascii_case(c) || strip_exe_ext(r).eq_ignore_ascii_case(strip_exe_ext(c))
+}
+
 pub fn is_window_allowed_by_exceptions(
     exe: &str,
     class_name: &str,
@@ -263,8 +295,8 @@ pub fn is_window_allowed_by_exceptions(
             if re.is_empty() && rc.is_empty() {
                 return false;
             }
-            let exe_ok = re.is_empty() || re.eq_ignore_ascii_case(exe);
-            let cls_ok = rc.is_empty() || rc.eq_ignore_ascii_case(class_name);
+            let exe_ok = re.is_empty() || exe_rule_matches(re, exe);
+            let cls_ok = rc.is_empty() || rc.eq_ignore_ascii_case(class_name.trim());
             exe_ok && cls_ok
         })
     };
@@ -274,6 +306,22 @@ pub fn is_window_allowed_by_exceptions(
     } else {
         matches_any(&exceptions.enabled)
     }
+}
+
+pub fn is_trigger_allowed_by_exceptions(
+    exe: &str,
+    class_name: &str,
+    exceptions: &ExceptionsOptions,
+    trigger: PopupTriggerKind,
+) -> bool {
+    let trigger_blocked = match trigger {
+        PopupTriggerKind::HotkeyCtrlCC => exceptions.block_ctrl_cc,
+        PopupTriggerKind::MouseSelection => exceptions.block_mouse_selection,
+    };
+    if !trigger_blocked {
+        return true;
+    }
+    is_window_allowed_by_exceptions(exe, class_name, exceptions)
 }
 
 #[cfg(target_os = "windows")]
@@ -1940,7 +1988,14 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
 
             let fg = GetForegroundWindow();
             let (exe, cls, pid) = query_hwnd_exe_and_class(fg);
-            if pid != own_pid && !is_window_allowed_by_exceptions(&exe, &cls, &exceptions) {
+            if pid != own_pid
+                && !is_trigger_allowed_by_exceptions(
+                    &exe,
+                    &cls,
+                    &exceptions,
+                    PopupTriggerKind::HotkeyCtrlCC,
+                )
+            {
                 if let Ok(mut swallowed) = SWALLOWED_VKS.lock() {
                     swallowed[vk_idx] = None;
                 }
@@ -2001,7 +2056,13 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                     if let Some((action, own_pid, exceptions, cb)) = match_info {
                         let fg = GetForegroundWindow();
                         let (exe, cls, pid) = query_hwnd_exe_and_class(fg);
-                        if pid == own_pid || is_window_allowed_by_exceptions(&exe, &cls, &exceptions)
+                        if pid == own_pid
+                            || is_trigger_allowed_by_exceptions(
+                                &exe,
+                                &cls,
+                                &exceptions,
+                                PopupTriggerKind::HotkeyCtrlCC,
+                            )
                         {
                             let win_dur = double_tap_window();
                             let mut trigger = false;
@@ -2092,7 +2153,12 @@ unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             let fg = GetForegroundWindow();
                             let (exe, cls, pid) = query_hwnd_exe_and_class(fg);
                             if pid != own_pid
-                                && is_window_allowed_by_exceptions(&exe, &cls, &exceptions)
+                                && is_trigger_allowed_by_exceptions(
+                                    &exe,
+                                    &cls,
+                                    &exceptions,
+                                    PopupTriggerKind::MouseSelection,
+                                )
                             {
                                 let x = ms.pt.x;
                                 let y = ms.pt.y;

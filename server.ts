@@ -119,6 +119,11 @@ import {
 import type { ServerLocaleSummary } from "./src/lib/i18n/i18nTypes";
 import type { AiServiceConfig } from "./src/types/ai";
 import type { GitHubReleaseEntry } from "./src/types/hibi";
+import {
+  getXdxfCatalogPayload,
+  isValidXdxfCatalogId,
+  listXdxfCatalogSpecs,
+} from "./src/lib/offlineDict/xdxfCatalog";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1608,6 +1613,37 @@ async function createServer() {
         fs.unlinkSync(overridePath);
       }
       res.json({ ok: true, code });
+    } catch (err) {
+      sendError(res, err, 500);
+    }
+  });
+
+  app.get("/api/dictionaries/xdxf/catalog", (_req, res) => {
+    try {
+      const dictionaries = listXdxfCatalogSpecs();
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.json({ dictionaries });
+    } catch (err) {
+      sendError(res, err, 500);
+    }
+  });
+
+  app.get("/api/dictionaries/xdxf/:id", (req, res) => {
+    try {
+      const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+      if (!isValidXdxfCatalogId(id)) {
+        res.status(404).json({ error: "XDXF catalog dictionary not found." });
+        return;
+      }
+      const payload = getXdxfCatalogPayload(id);
+      if (!payload) {
+        res.status(404).json({ error: "XDXF catalog dictionary not found." });
+        return;
+      }
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("X-Content-SHA256", payload.spec.sha256);
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.send(Buffer.from(payload.bytes));
     } catch (err) {
       sendError(res, err, 500);
     }

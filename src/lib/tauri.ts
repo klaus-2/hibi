@@ -9,6 +9,7 @@ import {
   stripInternalPluginIpcArgs,
 } from "@/lib/plugins/pluginAutoPipeline";
 import { shouldHideWindowOnClose } from "@/lib/runtime/windowPerformance";
+import { interceptUsageTracking } from "@/lib/usage/usageInterceptor";
 
 interface MockInternals {
   mock?: boolean;
@@ -76,7 +77,12 @@ export async function invoke<T = unknown>(
   }
 
   // 2. Automatic `onOCR` post-processing for all OCR entry points
-  return interceptOcrInvokeResult<T>(cmd, args, rawResult);
+  const finalResult = await interceptOcrInvokeResult<T>(cmd, args, rawResult);
+
+  // 3. Automatic non-blocking per-provider usage & quota tracking
+  interceptUsageTracking(cmd, args, finalResult);
+
+  return finalResult;
 }
 
 export async function listen<T = unknown>(

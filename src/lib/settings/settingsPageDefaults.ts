@@ -322,6 +322,8 @@ export function resetSettingsPageOptions(current: Options, page: SettingsPageId)
         Disabled: DEFAULT_EXCEPTIONS_OPTIONS.Disabled.map(([p, c]) => [p, c]),
         Enabled: [],
         DisabledMode: true,
+        BlockCtrlCC: true,
+        BlockMouseSelection: true,
       };
       next.General = {
         ...next.General,
@@ -439,6 +441,8 @@ export function countPageDiffsFromDefaults(
     }
     case 5: {
       if (current.Exceptions.DisabledMode !== true) diffs++;
+      if (current.Exceptions.BlockCtrlCC === false) diffs++;
+      if (current.Exceptions.BlockMouseSelection === false) diffs++;
       if (current.Exceptions.Enabled.length > 0) diffs++;
       if (
         JSON.stringify(current.Exceptions.Disabled) !==

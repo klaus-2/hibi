@@ -26,6 +26,8 @@ import { SingleInstanceSettingsSection } from "@/components/system/SingleInstanc
 import { CrossPlatformEnginesCard } from "@/components/system/CrossPlatformEnginesCard";
 import { OfflineOcrModelsCard } from "@/components/ocr/OfflineOcrModelsCard";
 import { SettingsSearchResults } from "@/components/settings/SettingsSearchResults";
+import { UsageQuotaPanel } from "@/components/settings/UsageQuotaPanel";
+import { PopupBlocklistPanel } from "@/components/settings/PopupBlocklistPanel";
 import {
   HotkeyConflictModalNotice,
   HotkeyConflictSummaryBanner,
@@ -86,7 +88,6 @@ import { Select } from "@/components/ui/Select";
 import { ModalDialog } from "@/components/ui/Dialog";
 import { HibiCompanion } from "@/components/mascot/HibiCompanion";
 import type {
-  ExceptionRule,
   HotKeyField,
   HotkeyRecordedPayload,
   Options,
@@ -157,6 +158,8 @@ export function SettingsView({
   const setActiveTab = useHibiStore((s) => s.setActiveTab);
   const setOnboardingOpen = useHibiStore((s) => s.setOnboardingOpen);
   const showToast = useHibiStore((s) => s.showToast);
+  const servicesSubTab = useHibiStore((s) => s.servicesSubTab);
+  const setServicesSubTab = useHibiStore((s) => s.setServicesSubTab);
   const [draft, setDraft] = useState<Options | null>(() =>
     options ? JSON.parse(JSON.stringify(options)) : null
   );
@@ -583,7 +586,6 @@ export function SettingsView({
   }, [commitHotkey, editingHk]);
 
   /* --------------------------------------------------- Exceptions modal state */
-  const [selExIdx, setSelExIdx] = useState(-1);
   const [exEditor, setExEditor] = useState<{ idx: number; prog: string; cls: string } | null>(null);
 
   /* ------------------------------- Settings Search, Per-Page Reset & Conflicts */
@@ -714,8 +716,10 @@ export function SettingsView({
       setSearchQuery("");
       setSearchSelectedIdx(0);
       setPage(match.item.page);
-      if (match.item.subTab) {
+      if (match.item.subTab === "ui" || match.item.subTab === "translator") {
         setLanguagesSubTab(match.item.subTab);
+      } else if (match.item.subTab === "providers" || match.item.subTab === "usage") {
+        setServicesSubTab(match.item.subTab);
       }
       if (match.item.hotkeyField) {
         const idx = HOTKEY_ROW_DEFINITIONS.findIndex((r) => r.field === match.item.hotkeyField);
@@ -723,7 +727,7 @@ export function SettingsView({
       }
       triggerSettingHighlight(match.item.id);
     },
-    [triggerSettingHighlight]
+    [setServicesSubTab, triggerSettingHighlight]
   );
 
   const activePageId = sanitizeSettingsPage(page) as SettingsPageId;
@@ -1569,21 +1573,66 @@ export function SettingsView({
           ) : null}
 
           {!isSearching && page === 2 ? (
-            <div
-              data-setting-id="services-manager"
-              data-setting-highlight={highlightedSettingId === "services-manager" ? "true" : undefined}
-              className="space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-end">
-                {pageResetButton}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="tablist"
+                  aria-label={t("settings.tabs.services")}
+                  className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={servicesSubTab === "providers"}
+                    data-testid="settings-services-subtab-providers"
+                    onClick={() => setServicesSubTab("providers")}
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      servicesSubTab === "providers"
+                        ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                        : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+                    }`}
+                  >
+                    {t("usage_panel.subtab_providers")}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={servicesSubTab === "usage"}
+                    data-testid="settings-services-subtab-usage"
+                    onClick={() => setServicesSubTab("usage")}
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      servicesSubTab === "usage"
+                        ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                        : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+                    }`}
+                  >
+                    {t("usage_panel.subtab_usage")}
+                  </button>
+                </div>
+                {servicesSubTab === "providers" ? pageResetButton : null}
               </div>
-              <ServicesManagerPanel
-                draft={draft}
-                allServices={boot?.services ?? []}
-                onMutateOptions={mutate}
-                onPersistAiOptions={persistAiOptions}
-                onToast={showToast}
-              />
+
+              {servicesSubTab === "usage" ? (
+                <div
+                  data-setting-id="services-usage"
+                  data-setting-highlight={highlightedSettingId === "services-usage" ? "true" : undefined}
+                >
+                  <UsageQuotaPanel />
+                </div>
+              ) : (
+                <div
+                  data-setting-id="services-manager"
+                  data-setting-highlight={highlightedSettingId === "services-manager" ? "true" : undefined}
+                >
+                  <ServicesManagerPanel
+                    draft={draft}
+                    allServices={boot?.services ?? []}
+                    onMutateOptions={mutate}
+                    onPersistAiOptions={persistAiOptions}
+                    onToast={showToast}
+                  />
+                </div>
+              )}
             </div>
           ) : null}
 
@@ -1807,81 +1856,24 @@ export function SettingsView({
             <div
               data-setting-id="exceptions-list"
               data-setting-highlight={highlightedSettingId === "exceptions-list" ? "true" : undefined}
-              className="space-y-4"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <PageHeading
-                  title={t("settings.tabs.exceptions")}
-                  subtitle={t("ui_settings.defina_onde_os_atalhos_e_captura_de_mouse_")}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  {pageResetButton}
-                  <Select
-                    aria-label={t("settings.tabs.exceptions")}
-                    value={draft.Exceptions.DisabledMode ? "disabled" : "enabled"}
-                    onValueChange={(v) => {
-                      setSelExIdx(-1);
-                      mutate((d) => {
-                        d.Exceptions.DisabledMode = v === "disabled";
-                      });
-                    }}
-                    options={[
-                      { value: "disabled", label: t("ui_settings.exceptions_disabled_in") },
-                      { value: "enabled", label: t("ui_settings.exceptions_enabled_only_in") },
-                    ]}
-                    className="min-w-[230px]"
-                  />
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setExEditor({ idx: -1, prog: "", cls: "" })}
-                  >
-                    {t("common.add")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={selExIdx < 0}
-                    onClick={() =>
-                      mutate((d) => {
-                        const arr = d.Exceptions.DisabledMode ? d.Exceptions.Disabled : d.Exceptions.Enabled;
-                        if (selExIdx >= 0 && selExIdx < arr.length) arr.splice(selExIdx, 1);
-                        setSelExIdx(-1);
-                      })
-                    }
-                  >
-                    {t("common.remove")}
-                  </Button>
-                </div>
-              </div>
-
-              <div className="divide-y divide-[var(--hibi-border)] overflow-hidden rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)]">
-                {(draft.Exceptions.DisabledMode
-                  ? draft.Exceptions.Disabled
-                  : draft.Exceptions.Enabled
-                ).map(([prog, cls]: ExceptionRule, idx: number) => (
-                  <div
-                    key={`${prog}-${cls}-${idx}`}
-                    onClick={() => setSelExIdx(idx)}
-                    onDoubleClick={() => setExEditor({ idx, prog, cls })}
-                    className={`flex min-h-[44px] cursor-pointer items-center justify-between px-4 py-2 text-xs ${
-                      idx === selExIdx ? "bg-[var(--hibi-accent-pill-bg)]/60" : "hover:bg-white/[0.025]"
-                    }`}
-                  >
-                    <span className="font-mono font-medium">{prog || t("ui_settings.todos_wildcard")}</span>
-                    <span className="font-mono text-[var(--hibi-text-muted)]">
-                      {cls || t("ui_settings.todas_as_classes_wildcard")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <GroupedSection>
-                <ToggleRow
-                  label={t("ui_settings.habilitar_deteccao_inteligente")}
-                  checked={draft.General.UseSmartDetection}
-                  onChange={(v) => mutate((d) => { d.General.UseSmartDetection = v; })}
-                />
-              </GroupedSection>
+              <PopupBlocklistPanel
+                exceptions={draft.Exceptions}
+                useSmartDetection={draft.General.UseSmartDetection}
+                onChangeExceptions={(nextExceptions) =>
+                  mutate((d) => {
+                    d.Exceptions = nextExceptions;
+                  })
+                }
+                onChangeSmartDetection={(enabled) =>
+                  mutate((d) => {
+                    d.General.UseSmartDetection = enabled;
+                  })
+                }
+                onOpenRuleEditor={setExEditor}
+                onToast={showToast}
+                pageResetButton={pageResetButton}
+              />
             </div>
           ) : null}
 

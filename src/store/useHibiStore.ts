@@ -18,7 +18,9 @@ import { createLayoutSlice } from "@/store/slices/layoutSlice";
 import { createVoiceSlice } from "@/store/slices/voiceSlice";
 import { createHealthSlice } from "@/store/slices/healthSlice";
 import { createSingleInstanceSlice } from "@/store/slices/singleInstanceSlice";
+import { createUsageSlice } from "@/store/slices/usageSlice";
 import { registerDefaultRequirePinnedSha256 } from "@/lib/ocr/ocrModelStore";
+import { registerUsageTrackingBridge } from "@/lib/usage/usageInterceptor";
 
 export const useHibiStore = create<HibiStoreState>()(
   subscribeWithSelector((...args) => ({
@@ -34,12 +36,22 @@ export const useHibiStore = create<HibiStoreState>()(
     ...createVoiceSlice(...args),
     ...createHealthSlice(...args),
     ...createSingleInstanceSlice(...args),
+    ...createUsageSlice(...args),
   }))
 );
 
 registerDefaultRequirePinnedSha256(() =>
   Boolean(useHibiStore.getState().options?.Ocr?.RequirePinnedSha256)
 );
+
+registerUsageTrackingBridge(() => {
+  const s = useHibiStore.getState();
+  return {
+    boot: s.boot,
+    options: s.options,
+    recordProviderUsage: s.recordProviderUsage,
+  };
+});
 
 export {
   selectEnabledLanguages,

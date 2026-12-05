@@ -57,6 +57,19 @@ import type {
   SingleInstanceRole,
   SingleInstanceStatus,
 } from "@/lib/singleInstance/singleInstanceEngine";
+import type {
+  ProviderQuotaConfig,
+  UsageEventInput,
+  UsageLedgerState,
+} from "@/lib/usage/usageTracker";
+
+export interface ContinuousOcrInitialRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  ocrLangId?: number;
+}
 
 export interface PendingMainTranslate {
   text: string;
@@ -135,6 +148,8 @@ export interface UiSlice {
   extraOutputMode: TransformMode | null;
   ocrWorkspaceOpen: boolean;
   ocrWorkspaceSession: OcrWorkspaceSession | null;
+  continuousOcrOpen: boolean;
+  continuousOcrInitialRegion: ContinuousOcrInitialRegion | null;
   floatingPopupText: string | null;
   pendingMainTranslate: PendingMainTranslate | null;
   pendingDictionaryLookup: PendingDictionaryLookup | null;
@@ -160,6 +175,8 @@ export interface UiSlice {
   setExtraOutputMode: (mode: TransformMode | null) => void;
   openOcrWorkspace: (session?: OcrWorkspaceSession | null) => void;
   closeOcrWorkspace: () => void;
+  openContinuousOcr: (region?: ContinuousOcrInitialRegion | null) => void;
+  closeContinuousOcr: () => void;
   openFloatingPopup: (text: string) => void;
   closeFloatingPopup: () => void;
   sendTextToMainTranslator: (payload: Omit<PendingMainTranslate, "nonce">) => void;
@@ -459,6 +476,18 @@ export interface SingleInstanceSlice {
   dismissSecondaryBanner: () => void;
 }
 
+export interface UsageSlice {
+  usageLedger: UsageLedgerState;
+  usageVersion: number;
+  servicesSubTab: "providers" | "usage";
+  setServicesSubTab: (tab: "providers" | "usage") => void;
+  openUsagePanel: () => void;
+  recordProviderUsage: (event: UsageEventInput) => void;
+  setProviderQuota: (providerKey: string, quotaInput: Partial<ProviderQuotaConfig>) => void;
+  clearProviderQuota: (providerKey: string) => void;
+  resetProviderUsage: (providerKey?: string) => void;
+}
+
 export type HibiStoreState = CoreSlice &
   ThemeSlice &
   UiSlice &
@@ -470,4 +499,5 @@ export type HibiStoreState = CoreSlice &
   LayoutSlice &
   VoiceSlice &
   HealthSlice &
-  SingleInstanceSlice;
+  SingleInstanceSlice &
+  UsageSlice;

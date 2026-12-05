@@ -39,6 +39,8 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   extraOutputMode: null,
   ocrWorkspaceOpen: false,
   ocrWorkspaceSession: null,
+  continuousOcrOpen: false,
+  continuousOcrInitialRegion: null,
   floatingPopupText: null,
   pendingMainTranslate: null,
   pendingDictionaryLookup: null,
@@ -116,6 +118,14 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
     })),
 
   closeOcrWorkspace: () => set({ ocrWorkspaceOpen: false }),
+
+  openContinuousOcr: (region) =>
+    set((state) => ({
+      continuousOcrOpen: true,
+      continuousOcrInitialRegion: region !== undefined ? region : state.continuousOcrInitialRegion,
+    })),
+
+  closeContinuousOcr: () => set({ continuousOcrOpen: false }),
 
   openFloatingPopup: (text: string) =>
     set({

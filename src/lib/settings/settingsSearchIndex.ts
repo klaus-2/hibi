@@ -12,7 +12,7 @@ export interface SettingsSearchItem {
   label: string;
   description: string;
   keywords: readonly string[];
-  subTab?: "ui" | "translator";
+  subTab?: "ui" | "translator" | "providers" | "usage";
   hotkeyField?: HotKeyField;
 }
 
@@ -275,6 +275,36 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "stt",
         "voz",
       ],
+      subTab: "providers",
+    },
+    {
+      id: "services-usage",
+      page: 2,
+      pageTitle: pageServices,
+      section: t("usage_panel.subtab_usage", undefined, "Uso & Cotas"),
+      label: t("usage_panel.title", undefined, "Painel de uso e cotas por provedor"),
+      description: t(
+        "usage_panel.subtitle",
+        undefined,
+        "Acompanhe caracteres e tokens enviados no dia e no mês por motor e chave BYOK, com alertas de limite."
+      ),
+      keywords: [
+        "uso",
+        "usage",
+        "cota",
+        "cotas",
+        "quota",
+        "quotas",
+        "token",
+        "tokens",
+        "caracteres",
+        "chars",
+        "limite",
+        "alerta",
+        "byok",
+        "gasto",
+      ],
+      subTab: "usage",
     },
 
     // Page 3: Languages & i18n
@@ -412,6 +442,18 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "ignorar",
         "smart detection",
         "deteccao inteligente",
+        "blocklist",
+        "bloqueio",
+        "lista de bloqueio",
+        "ctrl+c+c",
+        "1password",
+        "bitwarden",
+        "keepass",
+        "senha",
+        "password",
+        "terminal",
+        "powershell",
+        "wt.exe",
       ],
     },
 

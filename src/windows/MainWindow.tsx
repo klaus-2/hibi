@@ -11,11 +11,12 @@ import {
   Palette,
   PanelLeft,
   Puzzle,
+  ScanEye,
   ScanText,
   Settings,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
-import { invoke, windowControls } from "@/lib/tauri";
+import { invoke, listen, windowControls } from "@/lib/tauri";
 import { GlobalFileDropController } from "@/components/fileDrop/GlobalFileDropController";
 import { DuplicateInstanceBanner } from "@/components/system/DuplicateInstanceBanner";
 import { SidebarPeekMotion } from "@/components/mascot/SidebarPeekMotion";
@@ -41,6 +42,7 @@ const loadHibiMascotStudioModal = () =>
   import("@/components/mascot/HibiMascotStudioModal");
 const loadWhatsNewModal = () => import("@/components/updates/WhatsNewModal");
 const loadOcrWorkspaceOverlay = () => import("@/components/ocr/OcrWorkspaceOverlay");
+const loadContinuousOcrModal = () => import("@/components/ocr/ContinuousOcrModal");
 const loadFloatingPopupPreview = () => import("@/components/ocr/FloatingPopupPreview");
 
 const DocumentsView = lazy(() =>
@@ -87,6 +89,9 @@ const WhatsNewModal = lazy(() =>
 );
 const OcrWorkspaceOverlay = lazy(() =>
   loadOcrWorkspaceOverlay().then((m) => ({ default: m.OcrWorkspaceOverlay }))
+);
+const ContinuousOcrModal = lazy(() =>
+  loadContinuousOcrModal().then((m) => ({ default: m.ContinuousOcrModal }))
 );
 const FloatingPopupPreview = lazy(() =>
   loadFloatingPopupPreview().then((m) => ({ default: m.FloatingPopupPreview }))
@@ -146,6 +151,8 @@ export function MainWindow() {
   const closeProductTour = useHibiStore((s) => s.closeProductTour);
   const whatsNewOpen = useHibiStore((s) => s.whatsNewOpen);
   const ocrWorkspaceOpen = useHibiStore((s) => s.ocrWorkspaceOpen);
+  const continuousOcrOpen = useHibiStore((s) => s.continuousOcrOpen);
+  const openContinuousOcr = useHibiStore((s) => s.openContinuousOcr);
   const floatingPopupText = useHibiStore((s) => s.floatingPopupText);
   const layoutConfig = useHibiStore((s) => s.layoutConfig);
   const updateLayoutConfig = useHibiStore((s) => s.updateLayoutConfig);
@@ -199,6 +206,23 @@ export function MainWindow() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [minimizeToTrayOnClose, setActiveTab, toggleStatusBarVisible, toggleToolbarVisible]);
+
+  useEffect(() => {
+    let unsub: (() => void) | null = null;
+    void listen<{ x: number; y: number; width: number; height: number; ocrLangId?: number }>(
+      "hibi://continuous-ocr-region",
+      (payload) => {
+        if (payload && payload.width > 0 && payload.height > 0) {
+          openContinuousOcr(payload);
+        }
+      }
+    ).then((fn) => {
+      unsub = fn;
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [openContinuousOcr]);
 
   // Warm the highest-frequency chunks (Settings + OCR overlay) lazily once the main window is idle
   useEffect(() => {
@@ -305,6 +329,18 @@ export function MainWindow() {
                     <ScanText className="h-[18px] w-[18px] shrink-0" />
                   </button>
                 </Tooltip>
+
+                <Tooltip content={t("continuous_ocr.nav_tooltip")} side="inline-end">
+                  <button
+                    type="button"
+                    data-testid="open-continuous-ocr-btn"
+                    aria-label={t("continuous_ocr.nav_tooltip")}
+                    onClick={() => openContinuousOcr(null)}
+                    className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-10 sm:w-full"
+                  >
+                    <ScanEye className="h-[18px] w-[18px] shrink-0" />
+                  </button>
+                </Tooltip>
               </nav>
 
               <div className="flex flex-row items-center gap-1 sm:w-full sm:flex-col sm:gap-1.5 sm:border-t sm:border-[var(--hibi-border)] sm:pt-3">
@@ -397,6 +433,17 @@ export function MainWindow() {
                 >
                   <ScanText className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden xl:inline">OCR</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="open-continuous-ocr-topbar-btn"
+                  aria-label={t("continuous_ocr.nav_tooltip")}
+                  title={t("continuous_ocr.nav_tooltip")}
+                  onClick={() => openContinuousOcr(null)}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--hibi-radius-ctrl)] px-2.5 text-xs font-medium whitespace-nowrap text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)]"
+                >
+                  <ScanEye className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden xl:inline">{t("continuous_ocr.short_label")}</span>
                 </button>
               </div>
               <div className="flex shrink-0 items-center gap-1 border-s border-[var(--hibi-border)] ps-2">
@@ -498,6 +545,11 @@ export function MainWindow() {
       {ocrWorkspaceOpen ? (
         <Suspense fallback={null}>
           <OcrWorkspaceOverlay />
+        </Suspense>
+      ) : null}
+      {continuousOcrOpen ? (
+        <Suspense fallback={null}>
+          <ContinuousOcrModal />
         </Suspense>
       ) : null}
       {floatingPopupText ? (

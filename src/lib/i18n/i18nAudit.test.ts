@@ -1436,6 +1436,11 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
     maxOutsideT: 57,
     rationale: "Bundled offline XDXF & CSV starter dictionary fixtures (EN/JP→PT)",
   },
+  "src/lib/offlineDict/xdxfCatalog.ts": {
+    category: "functional-linguistic-data",
+    maxOutsideT: 49,
+    rationale: "Curated built-in open-license multilingual XDXF dictionary catalog entries (EN/ES/FR/DE/JA→PT)",
+  },
   "src/lib/mascot/hibiMascotEngine.ts": {
     category: "functional-linguistic-data",
     maxOutsideT: 4,

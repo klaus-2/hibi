@@ -7,6 +7,7 @@ import {
   FilePlus2,
   Image as ImageIcon,
   Languages,
+  Library,
   Pencil,
   Plus,
   RotateCcw,
@@ -34,6 +35,7 @@ import type {
 import { invoke } from "@/lib/tauri";
 import { CsvImportWizardModal } from "@/components/dictionary/CsvImportWizardModal";
 import { OfflineEntryEditorModal } from "@/components/dictionary/OfflineEntryEditorModal";
+import { XdxfCatalogPanel } from "@/components/dictionary/XdxfCatalogPanel";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/useI18n";
 
@@ -88,6 +90,7 @@ export function OfflineDictionaryWorkspace({
   );
 
   const [selectedDictId, setSelectedDictId] = useState<string>("all");
+  const [rightPaneTab, setRightPaneTab] = useState<"search" | "catalog">("search");
   const [searchMode, setSearchMode] = useState<OfflineSearchMode>("smart");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -373,20 +376,35 @@ export function OfflineDictionaryWorkspace({
               {offlineIndexStats.buildMs} {t("ui_dictionary.ms_indice")}
             </p>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              setEditingDict(null);
-              setImportModalOpen(true);
-            }}
-            data-testid="open-csv-import-btn"
-            className="w-full justify-center whitespace-nowrap"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span>{t("ui_dictionary.importar_xdxf_csv")}</span>
-          </Button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setEditingDict(null);
+                setImportModalOpen(true);
+              }}
+              data-testid="open-csv-import-btn"
+              className="w-full justify-center whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{t("ui_dictionary.importar_xdxf_csv")}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={rightPaneTab === "catalog" ? "secondary" : "ghost"}
+              onClick={() =>
+                setRightPaneTab((prev) => (prev === "catalog" ? "search" : "catalog"))
+              }
+              data-testid="open-xdxf-catalog-btn"
+              className="w-full justify-center whitespace-nowrap border border-[var(--hibi-border)]"
+            >
+              <Library className="h-3.5 w-3.5" />
+              <span>{t("xdxf_catalog.tab_label")}</span>
+            </Button>
+          </div>
         </div>
 
         <div className="hibi-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
@@ -548,8 +566,63 @@ export function OfflineDictionaryWorkspace({
         </div>
       </aside>
 
-      {/* Right Column: Instant Offline Search & Entry Browser */}
+      {/* Right Column: Instant Offline Search & Integrated XDXF Catalog */}
       <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-bg)]">
+        {/* Segmented Sub-view Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hibi-border)] bg-[var(--hibi-surface)] px-4 py-2">
+          <div
+            role="tablist"
+            aria-label={t("xdxf_catalog.workspace_tabs_aria")}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-bg)] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPaneTab === "search"}
+              data-testid="offline-tab-search"
+              onClick={() => setRightPaneTab("search")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                rightPaneTab === "search"
+                  ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                  : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>{t("xdxf_catalog.tab_search")}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPaneTab === "catalog"}
+              data-testid="offline-tab-catalog"
+              onClick={() => setRightPaneTab("catalog")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                rightPaneTab === "catalog"
+                  ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                  : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+              }`}
+            >
+              <Library className="h-3.5 w-3.5" />
+              <span>{t("xdxf_catalog.tab_label")}</span>
+            </button>
+          </div>
+
+          <span className="font-mono text-[11px] tabular-nums text-[var(--hibi-text-muted)]">
+            {offlineIndexStats.enabledDictionaryCount} {t("ui_dictionary.dicionario_s_ativo_s")} ·{" "}
+            {formatNumber(offlineIndexStats.uniqueTerms)} {t("ui_dictionary.termos_unicos_indexados")}
+          </span>
+        </div>
+
+        {rightPaneTab === "catalog" ? (
+          <XdxfCatalogPanel
+            onLookupInstalled={(dictId, sampleTerm) => {
+              setSelectedDictId(dictId);
+              onQueryChange(sampleTerm);
+              setRightPaneTab("search");
+            }}
+          />
+        ) : (
+          <>
         {/* Search & Match Mode Bar */}
         <div className="space-y-2 border-b border-[var(--hibi-border)] bg-[var(--hibi-surface)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -751,6 +824,8 @@ export function OfflineDictionaryWorkspace({
             </div>
           )}
         </div>
+          </>
+        )}
       </section>
 
       {/* Modals */}

@@ -2056,6 +2056,25 @@ fn get_captured_screen_bytes(state: State<'_, AppState>) -> Result<tauri::ipc::R
 }
 
 #[tauri::command]
+async fn capture_screen_region_fast(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<String, String> {
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err("Invalid screen capture region dimensions".to_string());
+    }
+    let png_bytes = tauri::async_runtime::spawn_blocking(move || {
+        win32_hooks::capture_screen_region_png(x, y, width, height)
+    })
+    .await
+    .map_err(|e| format!("Screen region capture join error: {e}"))??;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    Ok(format!("data:image/png;base64,{b64}"))
+}
+
+#[tauri::command]
 async fn get_captured_screen(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -5193,6 +5212,7 @@ pub fn run() {
             get_captured_screen,
             get_captured_screen_meta,
             get_captured_screen_bytes,
+            capture_screen_region_fast,
             ocr_capture_region,
             screen_capture_translate,
             screen_capture_open_workspace,

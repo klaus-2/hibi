@@ -156,6 +156,8 @@ export interface ExceptionsOptions {
   Disabled: ExceptionRule[];
   Enabled: ExceptionRule[];
   DisabledMode: boolean;
+  BlockCtrlCC?: boolean;
+  BlockMouseSelection?: boolean;
 }
 
 export interface OfflineDictionary {

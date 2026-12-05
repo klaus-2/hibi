@@ -47,6 +47,10 @@ pub struct ExceptionsOptions {
     pub disabled: Vec<(String, String)>,
     pub enabled: Vec<(String, String)>,
     pub disabled_mode: bool,
+    #[serde(default = "default_true_flag")]
+    pub block_ctrl_cc: bool,
+    #[serde(default = "default_true_flag")]
+    pub block_mouse_selection: bool,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -66,6 +70,8 @@ impl Default for ExceptionsOptions {
             ],
             enabled: Vec::new(),
             disabled_mode: true,
+            block_ctrl_cc: true,
+            block_mouse_selection: true,
             extra: BTreeMap::new(),
         }
     }

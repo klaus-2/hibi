@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Image as ImageIcon, Languages, Save, ScanText, X } from "lucide-react";
+import { Copy, Image as ImageIcon, Languages, Save, ScanEye, ScanText, X } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { emit, invoke, isTauriRuntime, listen, saveFilePathDialog, windowControls } from "@/lib/tauri";
 import {
@@ -236,6 +236,19 @@ export function ScreenCaptureWindow() {
       setBusy(false);
     }
   }, [busy, ocrLangId, sel, toPhysical]);
+
+  const doPinContinuousRegion = useCallback(async () => {
+    if (!sel || busy) return;
+    const pr = toPhysical(sel);
+    await emit("hibi://continuous-ocr-region", {
+      x: cap.x + pr.x,
+      y: cap.y + pr.y,
+      width: pr.width,
+      height: pr.height,
+      ocrLangId,
+    });
+    await windowControls.closeSelf("screen-capture", false);
+  }, [busy, cap.x, cap.y, ocrLangId, sel, toPhysical]);
 
   const doCopyText = useCallback(async () => {
     if (!sel || busy) return;
@@ -564,6 +577,17 @@ export function ScreenCaptureWindow() {
           >
             <Languages className="h-3.5 w-3.5" />
             <span>{t("translate.translate_action")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void doPinContinuousRegion()}
+            disabled={busy}
+            title={t("continuous_ocr.pin_region_tooltip")}
+            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+          >
+            <ScanEye className="h-3.5 w-3.5" />
+            <span>{t("continuous_ocr.pin_region_btn")}</span>
           </button>
 
           <button

@@ -7,6 +7,10 @@ import {
   parseHibiDeepLink,
   parseWebLaunchSearch,
 } from "@/lib/singleInstance/singleInstanceEngine";
+import {
+  emitWebBusEvent,
+  listenWebBusEvent,
+} from "@/lib/runtime/webEventBus";
 
 const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, "src");
@@ -153,5 +157,28 @@ describe("Runtime IPC event & deep-link protocol contract", () => {
       parseWebLaunchSearch("", "#hibi://settings?tab=network"),
       ["hibi://settings?tab=network"]
     );
+  });
+
+  it("delivers and unsubscribes web runtime events cleanly via shared webEventBus", () => {
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const target = new EventTarget();
+    (globalThis as { window?: unknown }).window = target;
+    try {
+      const received: Array<{ count: number }> = [];
+      const unlisten = listenWebBusEvent<{ count: number }>("hibi://history-updated", (payload) => {
+        received.push(payload);
+      });
+      emitWebBusEvent("hibi://history-updated", { count: 1 });
+      emitWebBusEvent("hibi://options-updated", { count: 99 });
+      unlisten();
+      emitWebBusEvent("hibi://history-updated", { count: 2 });
+      assert.deepEqual(received, [{ count: 1 }]);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
   });
 });

@@ -1,9 +1,14 @@
 use crate::config::{InternetOptions, ProxyOptions};
+use crate::resilience::{execute_resilient_request, ResilienceContext};
+use crate::system_health::SystemHealthManager;
 use crate::token_fetcher::build_http_client_for_internet;
+use crate::updater::APP_VERSION;
 use serde_json::Value;
-use std::time::Duration;
+use std::sync::Arc;
 
-const DICT_USER_AGENT: &str = "HibiDictionary/2.0 (https://github.com/klaus-2/hibi)";
+fn dict_user_agent() -> String {
+    format!("HibiDictionary/{APP_VERSION} (https://github.com/klaus-2/hibi)")
+}
 
 /// Legacy dictionary service IDs whose original 2017–2021 HTML/SOAP endpoints
 /// are permanently defunct, CAPTCHA-walled, or return hidden template markup.
@@ -171,19 +176,26 @@ pub fn normalize_wiki_lang(raw: &str) -> &'static str {
     }
 }
 
-async fn get_json(client: &reqwest::Client, url: &str) -> Option<Value> {
-    let resp = client
+async fn get_json(
+    client: &reqwest::Client,
+    url: &str,
+    resilience: &ResilienceContext,
+    circuit_key: &str,
+    pacer_hint: Option<&str>,
+) -> Option<Value> {
+    let ua = dict_user_agent();
+    let req = client
         .get(url)
-        .timeout(Duration::from_secs(8))
         .header("Accept", "application/json")
-        .header("User-Agent", DICT_USER_AGENT)
-        .send()
+        .header("User-Agent", &ua)
+        .header("Api-User-Agent", &ua);
+    let resp = execute_resilient_request(client, req, resilience, circuit_key, pacer_hint)
         .await
         .ok()?;
-    if !resp.status().is_success() {
+    if !resp.is_success() {
         return None;
     }
-    resp.json::<Value>().await.ok()
+    serde_json::from_slice::<Value>(&resp.bytes).ok()
 }
 
 fn clean_urban_brackets(raw: &str) -> String {
@@ -207,12 +219,23 @@ fn render_header(word: &str, phonetic: Option<&str>, badge: &str) -> String {
     s
 }
 
-async fn lookup_urban(client: &reqwest::Client, word: &str) -> Option<ModernDictOutput> {
+async fn lookup_urban(
+    client: &reqwest::Client,
+    word: &str,
+    resilience: &ResilienceContext,
+) -> Option<ModernDictOutput> {
     let url = format!(
         "https://api.urbandictionary.com/v0/define?term={}",
         urlencoding::encode(word)
     );
-    let data = get_json(client, &url).await?;
+    let data = get_json(
+        client,
+        &url,
+        resilience,
+        "modern-dict:urban",
+        Some("modern-dict:urban"),
+    )
+    .await?;
     let mut entries = data.get("list")?.as_array()?.clone();
     if entries.is_empty() {
         return None;
@@ -298,6 +321,7 @@ async fn lookup_wikipedia(
     word: &str,
     to_lang_code: &str,
     badge_prefix: &str,
+    resilience: &ResilienceContext,
 ) -> Option<ModernDictOutput> {
     let primary = normalize_wiki_lang(to_lang_code);
     let langs: &[&str] = if primary == "en" {
@@ -316,8 +340,20 @@ async fn lookup_wikipedia(
             urlencoding::encode(word)
         );
         let (summary_opt, search_opt) = tokio::join!(
-            get_json(client, &summary_url),
-            get_json(client, &search_url),
+            get_json(
+                client,
+                &summary_url,
+                resilience,
+                "modern-dict:wikipedia",
+                Some("wikipedia"),
+            ),
+            get_json(
+                client,
+                &search_url,
+                resilience,
+                "modern-dict:wikipedia",
+                Some("wikipedia"),
+            ),
         );
 
         let snippets: Vec<(String, String, String)> = search_opt
@@ -449,6 +485,7 @@ async fn lookup_free_dictionary_and_wiktionary(
     word: &str,
     service_name: &str,
     to_lang_code: &str,
+    resilience: &ResilienceContext,
 ) -> Option<ModernDictOutput> {
     let wiki_lang = normalize_wiki_lang(to_lang_code);
     let free_url = format!(
@@ -465,11 +502,30 @@ async fn lookup_free_dictionary_and_wiktionary(
     );
 
     let (free_opt, en_wikt_opt, local_wikt_opt) = tokio::join!(
-        get_json(client, &free_url),
-        get_json(client, &en_wikt_url),
+        get_json(
+            client,
+            &free_url,
+            resilience,
+            "modern-dict:dictionaryapi",
+            Some("modern-dict:dictionaryapi"),
+        ),
+        get_json(
+            client,
+            &en_wikt_url,
+            resilience,
+            "modern-dict:wiktionary",
+            Some("wikimedia"),
+        ),
         async {
             if wiki_lang != "en" {
-                get_json(client, &local_wikt_url).await
+                get_json(
+                    client,
+                    &local_wikt_url,
+                    resilience,
+                    "modern-dict:wiktionary",
+                    Some("wikimedia"),
+                )
+                .await
             } else {
                 None
             }
@@ -680,39 +736,54 @@ pub async fn run_modern_dictionary_lookup(
     to_lang_code: &str,
     internet: &InternetOptions,
     proxy: &ProxyOptions,
+    health: &Arc<SystemHealthManager>,
 ) -> Option<ModernDictOutput> {
     let clean = word.trim();
     if clean.is_empty() {
         return None;
     }
     let client = build_http_client_for_internet(internet, proxy, None).ok()?;
+    let resilience = ResilienceContext::from_internet(internet, Arc::clone(health));
 
     if service_id == 24 || service_name.to_ascii_lowercase().contains("urban") {
-        if let Some(res) = lookup_urban(&client, clean).await {
+        if let Some(res) = lookup_urban(&client, clean, &resilience).await {
             return Some(res);
         }
     }
 
     if service_id == 14 || service_name.to_ascii_lowercase().contains("wikipedia") {
-        if let Some(res) = lookup_wikipedia(&client, clean, to_lang_code, "Wikipedia").await {
-            return Some(res);
-        }
-    }
-
-    if service_id == 10 || service_name.to_ascii_lowercase().contains("google search") {
         if let Some(res) =
-            lookup_wikipedia(&client, clean, to_lang_code, &format!("{service_name} · Reference"))
-                .await
+            lookup_wikipedia(&client, clean, to_lang_code, "Wikipedia", &resilience).await
         {
             return Some(res);
         }
     }
 
-    if let Some(res) =
-        lookup_free_dictionary_and_wiktionary(&client, clean, service_name, to_lang_code).await
+    if service_id == 10 || service_name.to_ascii_lowercase().contains("google search") {
+        if let Some(res) = lookup_wikipedia(
+            &client,
+            clean,
+            to_lang_code,
+            &format!("{service_name} · Reference"),
+            &resilience,
+        )
+        .await
+        {
+            return Some(res);
+        }
+    }
+
+    if let Some(res) = lookup_free_dictionary_and_wiktionary(
+        &client,
+        clean,
+        service_name,
+        to_lang_code,
+        &resilience,
+    )
+    .await
     {
         return Some(res);
     }
 
-    lookup_wikipedia(&client, clean, to_lang_code, service_name).await
+    lookup_wikipedia(&client, clean, to_lang_code, service_name, &resilience).await
 }

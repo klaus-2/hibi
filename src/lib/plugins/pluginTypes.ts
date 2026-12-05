@@ -49,7 +49,7 @@ export type {
 
 export const HIBI_PLUGIN_MANIFEST_SCHEMA: HibiManifestSchemaVersion = "hibi.plugin.manifest/v1";
 export const HIBI_PLUGIN_API_VERSION = "1.2.0" as const;
-export const HIBI_HOST_APP_VERSION = "1.0.6" as const;
+export const HIBI_HOST_APP_VERSION = "1.1.0" as const;
 export const PLUGIN_MAX_BUNDLE_BYTES = 512 * 1024;
 export const PLUGIN_MAX_OUTPUT_CHARS = 256 * 1024;
 export const PLUGIN_DEFAULT_TIMEOUT_MS = 3000;

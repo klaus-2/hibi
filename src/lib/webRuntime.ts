@@ -102,6 +102,7 @@ import {
 } from "@/lib/githubUpdater";
 import { formatHkLocal } from "@/lib/utils";
 import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleInstanceCoordinator";
+import { emitWebBusEvent } from "@/lib/runtime/webEventBus";
 import type {
   AppUpdateStatus,
   GitHubReleaseEntry,
@@ -661,7 +662,7 @@ function persistHistory(entries: HistoryEntry[]): HistoryEntry[] {
   } catch {
   }
   try {
-    window.dispatchEvent(new CustomEvent("hibi:bus:hibi://history-updated", { detail: entries }));
+    emitWebBusEvent("hibi://history-updated", entries);
   } catch {
   }
   return entries;
@@ -841,7 +842,7 @@ export async function invokeWebRuntime<T>(
       const assets = await ensureBootstrapAssets();
       const payload = buildBootstrapPayload(saved, assets);
       try {
-        window.dispatchEvent(new CustomEvent("hibi:bus:hibi://options-updated", { detail: payload }));
+        emitWebBusEvent("hibi://options-updated", payload);
       } catch {
       }
       return payload as T;

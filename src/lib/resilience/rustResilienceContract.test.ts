@@ -207,6 +207,7 @@ describe("Desktop Rust resilience & RequestPacer contract parity", () => {
       "pdf_fonts.rs",
       "plugin_registry.rs",
       "services_extra.rs",
+      "modern_dictionary.rs",
     ];
 
     for (const file of guardedModules) {
@@ -619,6 +620,7 @@ describe("Desktop Rust resilience & RequestPacer contract parity", () => {
       "updater.rs",
       "plugin_registry.rs",
       "pdf_fonts.rs",
+      "modern_dictionary.rs",
     ];
 
     for (const file of httpModules) {

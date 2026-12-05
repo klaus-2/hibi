@@ -1391,6 +1391,7 @@ async fn dictionary_lookup(
             to_code,
             &options.internet,
             &options.proxy,
+            &state.health,
         )
         .await
         {
@@ -1435,6 +1436,7 @@ async fn dictionary_lookup(
         to_code,
         &options.internet,
         &options.proxy,
+        &state.health,
     )
     .await
     {

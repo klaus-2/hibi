@@ -14,6 +14,10 @@ import {
   lookupCachedTranslation,
   storeCachedTranslation,
 } from "@/lib/cache/translationCache";
+import {
+  emitWebBusEvent,
+  listenWebBusEvent,
+} from "@/lib/runtime/webEventBus";
 import type { TranslationOutput } from "@/types/hibi";
 
 interface MockInternals {
@@ -140,15 +144,7 @@ export async function listen<T = unknown>(
     if (mockListen) {
       return mockListen<T>(event, (ev) => handler(ev.payload));
     }
-    const busName = `hibi:bus:${event}`;
-    const listener = (ev: Event) => {
-      const custom = ev as CustomEvent<T>;
-      handler(custom.detail);
-    };
-    window.addEventListener(busName, listener);
-    return () => {
-      window.removeEventListener(busName, listener);
-    };
+    return listenWebBusEvent<T>(event, handler);
   }
   return tauriListen<T>(event, (ev) => handler(ev.payload));
 }
@@ -160,7 +156,7 @@ export async function emit(event: string, payload?: unknown): Promise<void> {
       await mockEmit(event, payload);
       return;
     }
-    window.dispatchEvent(new CustomEvent(`hibi:bus:${event}`, { detail: payload }));
+    emitWebBusEvent(event, payload);
     return;
   }
   await tauriEmit(event, payload);

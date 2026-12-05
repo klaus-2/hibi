@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-05
+
+### Added
+- Modern live dictionary engine across Rust (`modern_dictionary.rs`) and Express (`dictionaryEngine.ts`) routing defunct legacy dictionary services through Urban Dictionary, Free Dictionary API, Wiktionary, and Wikipedia with full resilience pipeline integration (exponential backoff, jitter, RFC 9110 `Retry-After`, per-provider circuit breakers, `RequestPacer`, and per-host timeouts).
+- Full test runner coverage for `server/services/dictionaryEngine.test.ts` and `src/lib/popup/popupBehavior.test.ts` in `package.json` `scripts.test`.
+
+### Fixed
+- Replaced hardcoded synthetic `hibi:bus:hibi://` `CustomEvent` dispatches in `src/lib/webRuntime.ts` with a shared typed web event bus (`src/lib/runtime/webEventBus.ts`) used by both `tauri.ts` and `webRuntime.ts`.
+- Restored the canonical `packageManager` (`bun@1.4.5`) pin in root `package.json` and synchronized all version manifests (`package.json`, `Cargo.toml`, `tauri.conf.json`, `APP_VERSION`, and `HIBI_HOST_APP_VERSION`) to `1.1.0`.
+
 ## [1.0.6] - 2026-12-04
 
 ### Changed
@@ -53,7 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OS-backed secret storage (Windows DPAPI, macOS Keychain, Linux Secret Service) and owner-only config file permissions.
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
-[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.0.6...HEAD
+[Unreleased]: https://github.com/klaus-2/hibi/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/klaus-2/hibi/releases/tag/v1.1.0
 [1.0.6]: https://github.com/klaus-2/hibi/releases/tag/v1.0.6
 [1.0.5]: https://github.com/klaus-2/hibi/releases/tag/v1.0.5
 [1.0.4]: https://github.com/klaus-2/hibi/releases/tag/v1.0.4

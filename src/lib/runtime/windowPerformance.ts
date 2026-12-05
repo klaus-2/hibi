@@ -24,17 +24,11 @@ export type WindowHydrationTier = "minimal" | "compact" | "dialog" | "full";
 export interface WindowHydrationProfile {
   label: string;
   tier: WindowHydrationTier;
-  /** Hydrate immediately from warm localStorage snapshot before fresh IPC completes. */
   hydrateFromCacheFirst: boolean;
-  /** Whether to fetch /api/health or Rust health snapshot at startup. */
   runHealthCheck: boolean;
-  /** Delay non-critical startup health & update checks until idle. */
   deferBackgroundChecks: boolean;
-  /** Whether this window displays or manages update status at startup. */
   runUpdateStatusCheck: boolean;
-  /** Whether single-instance coordination belongs to this window. */
   runSingleInstance: boolean;
-  /** Whether this window needs navigation & mouse-mode global event listeners. */
   listenNavigationEvents: boolean;
 }
 
@@ -108,7 +102,6 @@ export function getWindowHydrationProfile(rawLabel: string): WindowHydrationProf
     };
   }
 
-  // Secondary dialog windows: options, about, dictionary, history, keyboard, languages, ocr-workspace
   return {
     label,
     tier: "dialog",

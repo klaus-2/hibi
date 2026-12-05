@@ -4,9 +4,7 @@ export const SOURCE_LANG_ROUTING_STORAGE_KEY = "hibi:source-lang-routes:v1";
 
 export interface SourceLanguageRouteRule {
   id: string;
-  /** Canonical BCP-47 / ISO source language code (e.g. "ko", "de", "ja", "zh-CN") */
   sourceLangCode: string;
-  /** Target translation engine ID (native or BYOK >= 10000) */
   serviceId: number;
   enabled: boolean;
 }
@@ -242,7 +240,6 @@ export function detectSourceLanguageCode(
     return { code: null, confidence: "low" };
   }
 
-  // Count non-Latin script characters first (unambiguous high-confidence signals)
   let hangul = 0;
   let kana = 0;
   let han = 0;
@@ -298,7 +295,6 @@ export function detectSourceLanguageCode(
   if (devanagari >= 2) return { code: "hi", confidence: "high" };
   if (thai >= 2) return { code: "th", confidence: "high" };
 
-  // Latin script scoring (Unicode letter tokenization preserves Vietnamese & extended diacritics)
   const words = trimmed
     .toLowerCase()
     .split(/[^\p{L}]+/u)
@@ -312,7 +308,6 @@ export function detectSourceLanguageCode(
     if (profile.diacriticsRe) {
       const diacriticMatches = trimmed.match(profile.diacriticsRe);
       if (diacriticMatches) {
-        // Strong unique markers get higher boost
         const uniqueBoost =
           profile.code === "de" && trimmed.includes("ß")
             ? 4

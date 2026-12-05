@@ -13,9 +13,7 @@ export interface ProviderPricingRate {
   id: string;
   label: string;
   unit: PricingBillingUnit;
-  /** USD per 1,000,000 input tokens (for per-1m-tokens) or per 1,000,000 input chars (for per-1m-chars) */
   inputUsdPer1M: number;
-  /** USD per 1,000,000 output tokens (for per-1m-tokens; 0 for char-billed / free) */
   outputUsdPer1M: number;
   isEstimatedFallback: boolean;
 }
@@ -56,7 +54,6 @@ interface PricingRule {
 }
 
 const PRICING_RULES: readonly PricingRule[] = [
-  // Local / Self-hosted AI
   {
     id: "local-llm",
     label: "Local / Self-Hosted",
@@ -70,7 +67,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 0,
     outputUsdPer1M: 0,
   },
-  // OpenAI family (Dec 2026)
   {
     id: "openai-gpt-5-mini",
     label: "OpenAI GPT-5 mini",
@@ -127,7 +123,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 2.5,
     outputUsdPer1M: 10.0,
   },
-  // Anthropic Claude
   {
     id: "claude-haiku",
     label: "Anthropic Claude Haiku",
@@ -152,7 +147,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 3.0,
     outputUsdPer1M: 15.0,
   },
-  // Google Gemini
   {
     id: "gemini-flash-lite",
     label: "Google Gemini Flash-Lite",
@@ -185,7 +179,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 0.15,
     outputUsdPer1M: 0.6,
   },
-  // DeepSeek
   {
     id: "deepseek-reasoner",
     label: "DeepSeek Reasoner",
@@ -202,7 +195,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 0.27,
     outputUsdPer1M: 1.1,
   },
-  // Groq / Mistral / xAI
   {
     id: "groq",
     label: "Groq Cloud",
@@ -227,7 +219,6 @@ const PRICING_RULES: readonly PricingRule[] = [
     inputUsdPer1M: 2.0,
     outputUsdPer1M: 10.0,
   },
-  // DeepL API (BYOK)
   {
     id: "deepl-api",
     label: "DeepL API",
@@ -289,7 +280,6 @@ export function resolveProviderPricing(
     }
   }
 
-  // Generic BYOK LLM fallback (OpenAI-compatible / OpenRouter / custom)
   return {
     id: "byok-generic-llm",
     label: service.ai_model || service.name,

@@ -20,6 +20,7 @@ import {
   PanelTop,
   Plus,
   Puzzle,
+  RefreshCw,
   ScanText,
   Sparkles,
   SpellCheck2,
@@ -84,6 +85,10 @@ import {
 } from "@/store/useHibiStore";
 import { invoke, listen, openExternalUrl } from "@/lib/tauri";
 import { getActiveExclusiveService } from "@/lib/aiRouting";
+import {
+  resolveActiveSourceLanguageRouting,
+  resolveEngineForSourceLanguage,
+} from "@/lib/routing/sourceLangRouting";
 import { ServiceBadgeIcon, ServiceDockBar } from "@/components/services/ServiceDockBar";
 import { LayoutQuickMenu } from "@/components/layout/LayoutQuickMenu";
 import { VoiceQuickPopover } from "@/components/voices/VoiceQuickPopover";
@@ -418,6 +423,7 @@ export function TranslateView({
   }, [activeSecondaryDescriptors, comparisonSupervisor]);
 
   const translateSeqRef = useRef(0);
+  const preRouteServiceIdRef = useRef<number | null>(null);
   const instantTimerRef = useRef<number | null>(null);
   const spellTimerRef = useRef<number | null>(null);
   const spellGenRef = useRef(0);
@@ -480,10 +486,21 @@ export function TranslateView({
     };
   }, [stopRecordingMedia]);
 
+  const [routedNotice, setRoutedNotice] = useState<{
+    langCode: string;
+    serviceName: string;
+  } | null>(null);
+
   const doTranslate = useCallback(
     async (
       pushNav: boolean,
-      overrides?: { text?: string; from?: number; to?: number; svc?: number }
+      overrides?: {
+        text?: string;
+        from?: number;
+        to?: number;
+        svc?: number;
+        bypassCache?: boolean;
+      }
     ) => {
       const txt = overrides?.text ?? sourceText;
       if (!txt.trim()) {
@@ -491,6 +508,7 @@ export function TranslateView({
         setBackText("");
         setLastResult(null);
         setErrorMsg(null);
+        setRoutedNotice(null);
         if (isComparisonActive) {
           comparisonSupervisor.clear(activeSecondaryDescriptors);
         }
@@ -500,11 +518,51 @@ export function TranslateView({
       const seq = ++translateSeqRef.current;
       let f = overrides?.from ?? fromLang;
       const t = overrides?.to ?? toLang;
-      const svc = overrides?.svc ?? serviceId;
+      let svc = overrides?.svc ?? serviceId;
 
       if (options?.General?.AlwaysDetectLanguage && f !== 1) {
         f = 1;
         setFromLang(1);
+      }
+
+      // Source-language automatic engine routing (only when engine wasn't manually overridden)
+      if (overrides?.svc === undefined) {
+        const baselineSvcId = preRouteServiceIdRef.current ?? svc;
+        const routingCfg = resolveActiveSourceLanguageRouting(options?.SourceLanguageRoutes);
+        const route = resolveEngineForSourceLanguage({
+          text: txt,
+          explicitFromLangId: f,
+          languages: boot?.languages ?? [],
+          availableTranslators: translators,
+          config: routingCfg,
+          surface: "main",
+          fallbackServiceId: baselineSvcId,
+        });
+        if (route.matchedRule && route.detectedLangCode && route.serviceName) {
+          if (preRouteServiceIdRef.current === null && route.serviceId !== baselineSvcId) {
+            preRouteServiceIdRef.current = baselineSvcId;
+          }
+          svc = route.serviceId;
+          if (route.serviceId !== serviceId) {
+            setServiceId(route.serviceId);
+          }
+          setRoutedNotice({
+            langCode: route.detectedLangCode,
+            serviceName: route.serviceName,
+          });
+        } else {
+          if (preRouteServiceIdRef.current !== null) {
+            svc = preRouteServiceIdRef.current;
+            if (svc !== serviceId) {
+              setServiceId(svc);
+            }
+            preRouteServiceIdRef.current = null;
+          }
+          setRoutedNotice(null);
+        }
+      } else if (!overrides?.bypassCache) {
+        preRouteServiceIdRef.current = null;
+        setRoutedNotice(null);
       }
 
       setTranslateTriggerSeq((n) => n + 1);
@@ -546,6 +604,7 @@ export function TranslateView({
           text: pre.text,
           fromLang: f,
           toLang: t,
+          ...(overrides?.bypassCache ? { bypassCache: true } : {}),
         });
         if (seq !== translateSeqRef.current) return;
         setLastResult(res);
@@ -640,6 +699,7 @@ export function TranslateView({
       serviceId,
       sourceText,
       toLang,
+      translators,
     ]
   );
 
@@ -1473,6 +1533,7 @@ export function TranslateView({
   };
 
   const selectEngine = (svc: ServiceMeta) => {
+    preRouteServiceIdRef.current = null;
     setServiceId(svc.id);
     if (options) {
       void saveOptions({
@@ -2610,6 +2671,37 @@ export function TranslateView({
                 {activeService?.is_ai && activeService.ai_model ? (
                   <span className="hidden truncate font-mono text-[10.5px] text-[var(--hibi-text-muted)] sm:inline">
                     · {activeService.ai_model}
+                  </span>
+                ) : null}
+                {routedNotice ? (
+                  <span
+                    data-testid="translate-routed-indicator"
+                    className="truncate text-[10.5px] text-[var(--hibi-accent-text)]"
+                  >
+                    ·{" "}
+                    {t("source_routing.routed_notice", {
+                      lang: routedNotice.langCode.toUpperCase(),
+                      engine: routedNotice.serviceName,
+                    })}
+                  </span>
+                ) : null}
+                {lastResult?.from_cache ? (
+                  <span
+                    data-testid="translate-cache-indicator"
+                    className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-[var(--hibi-text-muted)]"
+                  >
+                    <span>· {t("translation_cache.from_cache_badge")}</span>
+                    <button
+                      type="button"
+                      data-testid="translate-bypass-cache-btn"
+                      title={t("translation_cache.retranslate_fresh")}
+                      aria-label={t("translation_cache.retranslate_fresh")}
+                      disabled={busy}
+                      onClick={() => void doTranslate(false, { svc: serviceId, bypassCache: true })}
+                      className="cursor-pointer rounded p-0.5 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
                   </span>
                 ) : null}
                 {lastResult?.service_link ? (

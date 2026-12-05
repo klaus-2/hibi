@@ -12,7 +12,7 @@ export interface SettingsSearchItem {
   label: string;
   description: string;
   keywords: readonly string[];
-  subTab?: "ui" | "translator" | "providers" | "usage";
+  subTab?: "ui" | "translator" | "providers" | "routing" | "usage";
   hotkeyField?: HotKeyField;
 }
 
@@ -276,6 +276,36 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "voz",
       ],
       subTab: "providers",
+    },
+    {
+      id: "services-routing",
+      page: 2,
+      pageTitle: pageServices,
+      section: t("source_routing.subtab_label", undefined, "Regras por Idioma"),
+      label: t("source_routing.title", undefined, "Regras de motor por idioma de origem"),
+      description: t(
+        "source_routing.subtitle",
+        undefined,
+        "Escolhe automaticamente o motor conforme o idioma detectado (ex.: Papago para coreano, DeepL para alemão), no tradutor e no popup."
+      ),
+      keywords: [
+        "roteamento",
+        "routing",
+        "regras",
+        "rules",
+        "idioma de origem",
+        "source language",
+        "papago",
+        "naver",
+        "deepl",
+        "coreano",
+        "korean",
+        "alemao",
+        "german",
+        "japones",
+        "popup",
+      ],
+      subTab: "routing",
     },
     {
       id: "services-usage",
@@ -603,6 +633,30 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "audio lento",
         "bandeja",
         "flyout",
+      ],
+    },
+    {
+      id: "advanced-translation-cache",
+      page: 7,
+      pageTitle: pageAdvanced,
+      section: t("translation_cache.title", undefined, "Cache local de traduções"),
+      label: t("translation_cache.title", undefined, "Cache local de traduções"),
+      description: t(
+        "translation_cache.subtitle",
+        undefined,
+        "Armazena traduções por texto, par de idiomas e motor para reutilizar instantaneamente em consultas repetidas."
+      ),
+      keywords: [
+        "cache",
+        "local",
+        "repetidas",
+        "limpar cache",
+        "clear cache",
+        "lru",
+        "ttl",
+        "instantaneo",
+        "economia",
+        "historico",
       ],
     },
     {

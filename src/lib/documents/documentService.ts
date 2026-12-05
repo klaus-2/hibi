@@ -11,6 +11,7 @@ import type {
 import { buildDocxFromSegments, exportTranslatedDocx, parseDocxDocument } from "@/lib/documents/docxFormat";
 import { exportTranslatedPdf, parsePdfDocument } from "@/lib/documents/pdfFormat";
 import { parseSubtitleDocument, serializeSubtitleDocument } from "@/lib/documents/subtitleFormat";
+import { buildRawTimingLine } from "@/lib/documents/subtitleEditorEngine";
 import { parseTxtDocument, serializeTxtDocument } from "@/lib/documents/txtFormat";
 import { translateNow } from "@/lib/i18n/i18nEngine";
 
@@ -181,7 +182,11 @@ export async function exportTranslatedDocument(
   exportFormat: ExportFormat,
   bilingual: boolean,
   targetLangCode: string,
-  options?: { pdfLayoutMode?: PdfExportLayoutMode; pageNumbers?: readonly number[] }
+  options?: {
+    pdfLayoutMode?: PdfExportLayoutMode;
+    pageNumbers?: readonly number[];
+    subtitleBilingualOrder?: "translation-first" | "source-first";
+  }
 ): Promise<ExportResult> {
   const fileName = sanitizeExportFileName(doc.fileName, targetLangCode, exportFormat, bilingual);
   const mimeType = MIME_BY_FORMAT[exportFormat];
@@ -202,14 +207,54 @@ export async function exportTranslatedDocument(
   }
 
   if (exportFormat === "srt" || exportFormat === "vtt") {
-    const effectiveDoc =
-      doc.format === exportFormat
-        ? doc
-        : {
-            ...doc,
-            subtitleMeta: undefined,
-          };
-    const text = serializeSubtitleDocument(effectiveDoc, bilingual);
+    let effectiveDoc = doc;
+    if (doc.format !== exportFormat) {
+      const convertedSegments = doc.segments.map((seg, idx) => {
+        const startMs = seg.subtitleMeta?.startMs ?? idx * 2500;
+        const endMs = seg.subtitleMeta?.endMs ?? startMs + 2000;
+        const rawTiming = buildRawTimingLine(
+          startMs,
+          endMs,
+          exportFormat,
+          exportFormat === "vtt" ? (seg.subtitleMeta?.settings ?? "") : ""
+        );
+        return {
+          ...seg,
+          subtitleMeta: seg.subtitleMeta
+            ? { ...seg.subtitleMeta, rawTiming }
+            : {
+                cueId: String(idx + 1),
+                startMs,
+                endMs,
+                rawTiming,
+                settings: "",
+                cpsSource: 0,
+              },
+        };
+      });
+      effectiveDoc = {
+        ...doc,
+        format: exportFormat,
+        segments: convertedSegments,
+        subtitleMeta: {
+          format: exportFormat,
+          lineEnding: doc.subtitleMeta?.lineEnding ?? "\n",
+          headerText: exportFormat === "vtt" ? "WEBVTT" : "",
+          blocks: convertedSegments.map((seg, idx) => ({
+            kind: "cue" as const,
+            rawBlock: "",
+            segmentId: seg.id,
+            cueIdentifier: exportFormat === "srt" ? String(idx + 1) : seg.subtitleMeta?.cueId ?? "",
+            timingLine: seg.subtitleMeta?.rawTiming ?? "",
+          })),
+        },
+      };
+    }
+    const text = serializeSubtitleDocument(
+      effectiveDoc,
+      bilingual,
+      options?.subtitleBilingualOrder ?? "translation-first"
+    );
     return { bytes: encoder.encode(text), fileName, mimeType, warnings: [] };
   }
 

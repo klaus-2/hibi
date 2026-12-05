@@ -139,6 +139,11 @@ export interface TranslationBatch {
   totalChars: number;
 }
 
+export const DOC_BATCH_LIMITS = {
+  ai: { maxCharsPerBatch: 4200, maxItemsPerBatch: 16 },
+  native: { maxCharsPerBatch: 2000, maxItemsPerBatch: 10 },
+} as const;
+
 export function packTranslationBatches(
   items: TranslationBatchItem[],
   options: { maxCharsPerBatch: number; maxItemsPerBatch: number }
@@ -233,6 +238,10 @@ export interface RunDocumentTranslationParams {
   ) => void;
   onStatsUpdate?: (stats: { cacheHits: number; apiCalls: number }) => void;
   onlySegmentIds?: Set<string>;
+  /** Optional persistent local cache lookup (checked before packing API batches when glossary is empty). */
+  lookupExternalCache?: (text: string) => string | null;
+  /** Optional persistent local cache writer called per successfully translated segment. */
+  storeExternalCache?: (text: string, translated: string) => void;
 }
 
 export interface RunDocumentTranslationSummary {
@@ -315,7 +324,11 @@ export async function runDocumentTranslation(
     onSegmentUpdate,
     onStatsUpdate,
     onlySegmentIds,
+    lookupExternalCache,
+    storeExternalCache,
   } = params;
+
+  const canUseExternalCache = options.glossary.length === 0;
 
   const tmCache = new Map<string, string>();
   const pendingItems: TranslationBatchItem[] = [];
@@ -361,7 +374,14 @@ export async function runDocumentTranslation(
     }
 
     const cacheKey = seg.sourceText.trim();
-    const cached = tmCache.get(cacheKey);
+    let cached = tmCache.get(cacheKey);
+    if (cached === undefined && canUseExternalCache && lookupExternalCache && !onlySegmentIds) {
+      const externalHit = lookupExternalCache(cacheKey);
+      if (externalHit !== null && externalHit.trim().length > 0) {
+        cached = externalHit;
+        tmCache.set(cacheKey, externalHit);
+      }
+    }
     if (cached !== undefined) {
       cacheHits++;
       translated++;
@@ -398,16 +418,15 @@ export async function runDocumentTranslation(
     }
   }
 
-  const maxCharsPerBatch = isAiEngine ? 4200 : 2000;
-  const maxItemsPerBatch = isAiEngine ? 16 : 10;
-  const batches = packTranslationBatches(pendingItems, {
-    maxCharsPerBatch,
-    maxItemsPerBatch,
-  });
+  const batchLimits = isAiEngine ? DOC_BATCH_LIMITS.ai : DOC_BATCH_LIMITS.native;
+  const batches = packTranslationBatches(pendingItems, batchLimits);
 
   const applyItemSuccess = (item: TranslationBatchItem, rawTranslated: string) => {
     const finalText = restoreProtectedSpans(rawTranslated.trim(), item.tokens);
     tmCache.set(item.cacheKey, finalText);
+    if (canUseExternalCache && storeExternalCache && finalText.trim().length > 0) {
+      storeExternalCache(item.cacheKey, finalText);
+    }
     translated++;
     onSegmentUpdate?.(item.segmentId, {
       status: "done",

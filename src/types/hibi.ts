@@ -2,6 +2,7 @@ import type { AiApiFormat, AiServicesConfig } from "@/types/ai";
 import type { SpellcheckProvider } from "@/lib/spellcheck";
 import type { SingleWordAutoLookupOptions } from "@/lib/singleWordLookup";
 import type { InternetOptions } from "@/lib/resilience/resilienceConfig";
+import type { SourceLanguageRoutingConfig } from "@/lib/routing/sourceLangRouting";
 
 export type SurfaceMode = "cozy-dark" | "oled" | "graphite" | "light";
 export type DensityMode = "compact" | "comfortable" | "spacious";
@@ -222,6 +223,7 @@ export interface Options {
   ServicesOrder: number[];
   AutoDetection: { LanguageFirst: number; LanguageSecond: number; LanguageSpeechRecognition: number };
   AiServices?: AiServicesConfig;
+  SourceLanguageRoutes?: SourceLanguageRoutingConfig;
 }
 
 
@@ -315,6 +317,7 @@ export interface TranslationOutput {
   data: string;
   service_link: string;
   error: string | null;
+  from_cache?: boolean;
 }
 
 export type HistoryTranslation = [number, number, number, string];

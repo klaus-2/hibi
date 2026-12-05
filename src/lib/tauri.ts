@@ -10,6 +10,11 @@ import {
 } from "@/lib/plugins/pluginAutoPipeline";
 import { shouldHideWindowOnClose } from "@/lib/runtime/windowPerformance";
 import { interceptUsageTracking } from "@/lib/usage/usageInterceptor";
+import {
+  lookupCachedTranslation,
+  storeCachedTranslation,
+} from "@/lib/cache/translationCache";
+import type { TranslationOutput } from "@/types/hibi";
 
 interface MockInternals {
   mock?: boolean;
@@ -53,13 +58,49 @@ export function isTauriRuntime(): boolean {
   return isRealTauriRuntime();
 }
 
+function extractTranslateCacheKey(args?: Record<string, unknown>): {
+  serviceId: number;
+  fromLang: number;
+  toLang: number;
+  text: string;
+} | null {
+  if (!args) return null;
+  const serviceId = Number(args.serviceId);
+  const fromLang = Number(args.fromLang ?? 1);
+  const toLang = Number(args.toLang);
+  const text = typeof args.text === "string" ? args.text : "";
+  if (!Number.isFinite(serviceId) || !Number.isFinite(toLang) || !text.trim()) return null;
+  return { serviceId, fromLang, toLang, text };
+}
+
+function isTranslationOutputLike(value: unknown): value is TranslationOutput {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  return typeof obj.translation === "string" && "error" in obj;
+}
+
 export async function invoke<T = unknown>(
   cmd: string,
   args?: Record<string, unknown>
 ): Promise<T> {
+  // 0. Local translation cache lookup for repeated queries (text + pair + engine)
+  const bypassCache = Boolean(args && args.bypassCache === true);
+  const translateCacheKey = cmd === "translate_text" ? extractTranslateCacheKey(args) : null;
+  if (translateCacheKey && !bypassCache) {
+    const cached = lookupCachedTranslation(translateCacheKey);
+    if (cached) {
+      return cached as unknown as T;
+    }
+  }
+
   // 1. Automatic `onTTS` pre-processing for all TTS entry points (`listen_tts`, `speak_native_voice`)
   const ttsProcessedArgs = await interceptTtsInvokeArgs(cmd, args);
-  const dispatchArgs = stripInternalPluginIpcArgs(ttsProcessedArgs);
+  const rawDispatchArgs = stripInternalPluginIpcArgs(ttsProcessedArgs);
+  // Strip internal client-only flags before sending over Tauri IPC
+  const dispatchArgs =
+    rawDispatchArgs && "bypassCache" in rawDispatchArgs
+      ? (({ bypassCache: _omitted, ...rest }) => rest)(rawDispatchArgs)
+      : rawDispatchArgs;
 
   let rawResult: T;
   if (!isRealTauriRuntime()) {
@@ -79,8 +120,13 @@ export async function invoke<T = unknown>(
   // 2. Automatic `onOCR` post-processing for all OCR entry points
   const finalResult = await interceptOcrInvokeResult<T>(cmd, args, rawResult);
 
-  // 3. Automatic non-blocking per-provider usage & quota tracking
-  interceptUsageTracking(cmd, args, finalResult);
+  // 3. Persist successful translate_text result in local cache for instant reuse
+  if (translateCacheKey && isTranslationOutputLike(finalResult)) {
+    storeCachedTranslation(translateCacheKey, finalResult);
+  }
+
+  // 4. Automatic non-blocking per-provider usage & quota tracking (only on real non-cached calls)
+  interceptUsageTracking(cmd, dispatchArgs, finalResult);
 
   return finalResult;
 }

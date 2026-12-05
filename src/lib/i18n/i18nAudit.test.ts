@@ -1466,6 +1466,11 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
     maxOutsideT: 1,
     rationale: "Latin-diacritic Unicode word-boundary regex for glossary replacement",
   },
+  "src/lib/routing/sourceLangRouting.ts": {
+    category: "functional-linguistic-data",
+    maxOutsideT: 11,
+    rationale: "Multilingual Latin stopword heuristics and preset sample sentences (DE/FR/ES/PT/IT) for client-side source-language detection",
+  },
 };
 
 function countAccentedLiteralsOutsideTranslation(filePath: string): number {

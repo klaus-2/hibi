@@ -479,8 +479,8 @@ export interface SingleInstanceSlice {
 export interface UsageSlice {
   usageLedger: UsageLedgerState;
   usageVersion: number;
-  servicesSubTab: "providers" | "usage";
-  setServicesSubTab: (tab: "providers" | "usage") => void;
+  servicesSubTab: "providers" | "routing" | "usage";
+  setServicesSubTab: (tab: "providers" | "routing" | "usage") => void;
   openUsagePanel: () => void;
   recordProviderUsage: (event: UsageEventInput) => void;
   setProviderQuota: (providerKey: string, quotaInput: Partial<ProviderQuotaConfig>) => void;

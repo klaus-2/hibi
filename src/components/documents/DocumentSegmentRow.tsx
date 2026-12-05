@@ -1,44 +1,117 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
   Loader2,
+  Pencil,
   RefreshCw,
   SkipForward,
 } from "lucide-react";
-import { calculateSubtitleCps } from "@/lib/documents/subtitleFormat";
-import type { DocumentSegment } from "@/types/documents";
+import {
+  auditSubtitleCue,
+  formatSubtitleTimecode,
+  parseSubtitleTimecode,
+  SUBTITLE_MAX_LINE_CHARS,
+} from "@/lib/documents/subtitleEditorEngine";
+import type { DocumentFormat, DocumentSegment } from "@/types/documents";
 import { translateNow } from "@/lib/i18n/useI18n";
 
 interface DocumentSegmentRowProps {
   segment: DocumentSegment;
+  docFormat?: DocumentFormat;
   disabled: boolean;
   onEdit: (segmentId: string, nextValue: string) => void;
+  onEditSource?: (segmentId: string, nextSource: string) => void;
+  onEditTiming?: (segmentId: string, nextStartMs: number, nextEndMs: number) => void;
   onRetranslate: (segmentId: string) => void;
   onCopy: (text: string) => void;
 }
 
 export const DocumentSegmentRow = memo(function DocumentSegmentRow({
   segment,
+  docFormat,
   disabled,
   onEdit,
+  onEditSource,
+  onEditTiming,
   onRetranslate,
   onCopy,
 }: DocumentSegmentRowProps) {
   const [copied, setCopied] = useState(false);
+  const [editingSource, setEditingSource] = useState(false);
+
+  const subFormat: "srt" | "vtt" = docFormat === "vtt" ? "vtt" : "srt";
+  const subMeta = segment.subtitleMeta;
+
+  const [startDraft, setStartDraft] = useState(() =>
+    subMeta ? formatSubtitleTimecode(subMeta.startMs, subFormat) : ""
+  );
+  const [endDraft, setEndDraft] = useState(() =>
+    subMeta ? formatSubtitleTimecode(subMeta.endMs, subFormat) : ""
+  );
+  const [timingError, setTimingError] = useState(false);
+
+  useEffect(() => {
+    if (!subMeta) return;
+    setStartDraft(formatSubtitleTimecode(subMeta.startMs, subFormat));
+    setEndDraft(formatSubtitleTimecode(subMeta.endMs, subFormat));
+    setTimingError(false);
+  }, [subFormat, subMeta?.endMs, subMeta?.startMs, subMeta]);
+
+  const subtitleAudit = subMeta
+    ? auditSubtitleCue(
+        segment.translatedText.trim() ? segment.translatedText : segment.sourceText,
+        subMeta.startMs,
+        subMeta.endMs
+      )
+    : null;
 
   const cpsTranslated =
-    segment.subtitleMeta && segment.translatedText.trim()
-      ? calculateSubtitleCps(
-          segment.translatedText,
-          segment.subtitleMeta.startMs,
-          segment.subtitleMeta.endMs
-        )
-      : null;
+    subMeta && segment.translatedText.trim() && subtitleAudit ? subtitleAudit.cps : null;
+  const cpsWarning = subtitleAudit ? subtitleAudit.issues.includes("high-cps") : false;
+  const lineWarning = subtitleAudit
+    ? subtitleAudit.issues.includes("line-too-long") || subtitleAudit.issues.includes("too-many-lines")
+    : false;
 
-  const cpsWarning = cpsTranslated !== null && cpsTranslated > 22;
+  const durationSec = subMeta
+    ? Math.max(0, (subMeta.endMs - subMeta.startMs) / 1000).toFixed(1)
+    : null;
+
+  const commitTimingEdit = (editedField: "start" | "end") => {
+    if (!subMeta || !onEditTiming) return;
+    const parsedStart = parseSubtitleTimecode(startDraft);
+    const parsedEnd = parseSubtitleTimecode(endDraft);
+    if (parsedStart === null || parsedEnd === null) {
+      setTimingError(true);
+      setStartDraft(formatSubtitleTimecode(subMeta.startMs, subFormat));
+      setEndDraft(formatSubtitleTimecode(subMeta.endMs, subFormat));
+      return;
+    }
+
+    let finalStart = parsedStart;
+    let finalEnd = parsedEnd;
+    if (finalEnd <= finalStart) {
+      if (editedField === "start") {
+        // User shifted start time forward before updating end time -> preserve cue duration smoothly
+        const prevDuration = Math.max(500, subMeta.endMs - subMeta.startMs);
+        finalEnd = finalStart + prevDuration;
+        setEndDraft(formatSubtitleTimecode(finalEnd, subFormat));
+      } else {
+        setTimingError(true);
+        setStartDraft(formatSubtitleTimecode(subMeta.startMs, subFormat));
+        setEndDraft(formatSubtitleTimecode(subMeta.endMs, subFormat));
+        return;
+      }
+    }
+
+    setTimingError(false);
+    if (finalStart !== subMeta.startMs || finalEnd !== subMeta.endMs) {
+      onEditTiming(segment.id, finalStart, finalEnd);
+    }
+  };
 
   const handleCopy = () => {
     const val = segment.translatedText.trim() || segment.sourceText;
@@ -46,6 +119,16 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
     onCopy(val);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1200);
+  };
+
+  const focusNextCueTextarea = (currentEl: HTMLTextAreaElement) => {
+    const row = currentEl.closest("[data-segment-id]");
+    const nextRow = row?.nextElementSibling;
+    const nextArea = nextRow?.querySelector<HTMLTextAreaElement>("textarea[data-translation-input]");
+    if (nextArea) {
+      nextArea.focus();
+      nextArea.select();
+    }
   };
 
   return (
@@ -56,28 +139,118 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
       {/* Source Column */}
       <div className="flex flex-col gap-1.5 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--hibi-text-muted)]">
-          <span className="font-mono tabular-nums">
-            #{segment.index + 1} · {segment.contextLabel}
-          </span>
-          {segment.subtitleMeta ? (
-            <span className="font-mono tabular-nums opacity-80">
-              {segment.subtitleMeta.cpsSource} CPS
+          {subMeta && onEditTiming ? (
+            <div className="flex flex-wrap items-center gap-1 font-mono tabular-nums">
+              <span className="font-semibold text-[var(--hibi-text)]">#{segment.index + 1}</span>
+              <input
+                type="text"
+                value={startDraft}
+                disabled={disabled}
+                data-testid={`subtitle-start-${segment.index + 1}`}
+                aria-label={translateNow("subtitle_editor.start_time_aria", { index: segment.index + 1 })}
+                onChange={(e) => {
+                  setStartDraft(e.target.value);
+                  setTimingError(false);
+                }}
+                onBlur={() => commitTimingEdit("start")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className={`h-6 w-[98px] rounded border bg-[var(--hibi-input-bg)]/80 px-1.5 text-[11px] text-[var(--hibi-text)] outline-none focus:border-[var(--hibi-accent)] ${
+                  timingError ? "border-rose-400" : "border-[var(--hibi-border)]"
+                }`}
+              />
+              <span aria-hidden="true">→</span>
+              <input
+                type="text"
+                value={endDraft}
+                disabled={disabled}
+                data-testid={`subtitle-end-${segment.index + 1}`}
+                aria-label={translateNow("subtitle_editor.end_time_aria", { index: segment.index + 1 })}
+                onChange={(e) => {
+                  setEndDraft(e.target.value);
+                  setTimingError(false);
+                }}
+                onBlur={() => commitTimingEdit("end")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className={`h-6 w-[98px] rounded border bg-[var(--hibi-input-bg)]/80 px-1.5 text-[11px] text-[var(--hibi-text)] outline-none focus:border-[var(--hibi-accent)] ${
+                  timingError ? "border-rose-400" : "border-[var(--hibi-border)]"
+                }`}
+              />
+              <span className="ms-1 text-[10.5px] opacity-80">{durationSec}s</span>
+            </div>
+          ) : (
+            <span className="font-mono tabular-nums">
+              #{segment.index + 1} · {segment.contextLabel}
             </span>
-          ) : null}
+          )}
+
+          <div className="flex items-center gap-1.5">
+            {subMeta ? (
+              <span className="font-mono tabular-nums opacity-80">
+                {subMeta.cpsSource} CPS
+              </span>
+            ) : null}
+            {subMeta && onEditSource ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => setEditingSource((v) => !v)}
+                title={translateNow("subtitle_editor.edit_source_btn")}
+                aria-label={translateNow("subtitle_editor.edit_source_btn")}
+                className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)] disabled:opacity-40 ${
+                  editingSource
+                    ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                    : "text-[var(--hibi-text-muted)]"
+                }`}
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+            ) : null}
+            {subMeta ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onEdit(segment.id, segment.sourceText)}
+                title={translateNow("subtitle_editor.copy_source_to_target")}
+                aria-label={translateNow("subtitle_editor.copy_source_to_target")}
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)] disabled:opacity-40"
+              >
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            ) : null}
+          </div>
         </div>
-        <p
-          className={`whitespace-pre-wrap break-words text-[13px] leading-[1.58] text-[var(--hibi-text)] ${
-            segment.kind === "heading" ? "font-semibold" : "font-normal"
-          }`}
-        >
-          {segment.sourceText}
-        </p>
+
+        {editingSource && onEditSource ? (
+          <textarea
+            value={segment.sourceText}
+            onChange={(e) => onEditSource(segment.id, e.target.value)}
+            rows={Math.min(6, Math.max(2, segment.sourceText.split("\n").length))}
+            aria-label={translateNow("subtitle_editor.source_textarea_aria", { index: segment.index + 1 })}
+            className="hibi-scroll w-full resize-y rounded-lg border border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-surface)] px-2 py-1 text-[13px] leading-[1.58] text-[var(--hibi-text)] outline-none"
+          />
+        ) : (
+          <p
+            className={`whitespace-pre-wrap break-words text-[13px] leading-[1.58] text-[var(--hibi-text)] ${
+              segment.kind === "heading" ? "font-semibold" : "font-normal"
+            }`}
+          >
+            {segment.sourceText}
+          </p>
+        )}
       </div>
 
       {/* Translation Column */}
       <div className="flex flex-col gap-1.5 bg-[var(--hibi-input-bg)]/30 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {segment.status === "translating" ? (
               <span className="inline-flex items-center gap-1 text-[var(--hibi-accent-text)]">
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -114,6 +287,16 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
                 }`}
               >
                 · {cpsTranslated} CPS{cpsWarning ? translateNow("ui_documents.rapida") : ""}
+              </span>
+            ) : null}
+
+            {subMeta && subtitleAudit && segment.translatedText.trim() ? (
+              <span
+                className={`font-mono tabular-nums ${
+                  lineWarning ? "font-medium text-amber-400" : "text-[var(--hibi-text-muted)]"
+                }`}
+              >
+                · {subtitleAudit.lineCount}L · {subtitleAudit.maxLineChars}/{SUBTITLE_MAX_LINE_CHARS}
               </span>
             ) : null}
           </div>
@@ -153,8 +336,16 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
         ) : null}
 
         <textarea
+          data-translation-input="true"
+          data-testid={`segment-translation-${segment.index + 1}`}
           value={segment.translatedText}
           onChange={(e) => onEdit(segment.id, e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              e.preventDefault();
+              focusNextCueTextarea(e.currentTarget);
+            }
+          }}
           disabled={segment.status === "translating"}
           rows={Math.min(8, Math.max(2, segment.sourceText.split("\n").length + (segment.sourceText.length > 90 ? 1 : 0)))}
           placeholder={

@@ -44,6 +44,25 @@ import { resolveInitialOcrProviderId } from "@/lib/ocrWorkspace";
 import { ServiceDockBar } from "@/components/services/ServiceDockBar";
 import { GlossaryPopover } from "@/components/documents/GlossaryPopover";
 import { DocumentSegmentRow } from "@/components/documents/DocumentSegmentRow";
+import { DocumentCostEstimateBar } from "@/components/documents/DocumentCostEstimateBar";
+import { SubtitleStudioBar } from "@/components/documents/SubtitleStudioBar";
+import {
+  estimateDocumentTranslationCost,
+  type CustomCostRateOverride,
+} from "@/lib/documents/costEstimator";
+import {
+  auditSubtitleCue,
+  shiftAllSubtitleTimings,
+  updateSubtitleCueSource,
+  updateSubtitleCueTiming,
+  type SubtitleBilingualOrder,
+} from "@/lib/documents/subtitleEditorEngine";
+import {
+  hasCachedTranslation,
+  lookupCachedTranslation,
+  storeCachedTranslation,
+  translationCache,
+} from "@/lib/cache/translationCache";
 import {
   PdfPageNavigator,
   PdfPagePreviewPane,
@@ -145,6 +164,13 @@ export function DocumentsView() {
   const [ocrBusyPage, setOcrBusyPage] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [subtitleBilingualOrder, setSubtitleBilingualOrder] =
+    useState<SubtitleBilingualOrder>("translation-first");
+  const [onlySubtitleIssues, setOnlySubtitleIssues] = useState(false);
+  const [customCostRatesByService, setCustomCostRatesByService] = useState<
+    Record<number, CustomCostRateOverride>
+  >({});
+  const [cacheVersion, setCacheVersion] = useState(0);
 
   const [runStats, setRunStats] = useState<{
     cacheHits: number;
@@ -167,6 +193,12 @@ export function DocumentsView() {
     return () => {
       abortRef.current?.abort();
     };
+  }, []);
+
+  useEffect(() => {
+    return translationCache.subscribe(() => {
+      setCacheVersion((v) => v + 1);
+    });
   }, []);
 
   const activeService = useMemo(
@@ -213,6 +245,7 @@ export function DocumentsView() {
       setActivePdfPage(null);
       setPdfPageRangeInput("");
       setPdfPreviewOpen(false);
+      setOnlySubtitleIssues(false);
       setRunStats({ cacheHits: 0, apiCalls: 0, elapsedMs: 0 });
       setParsing(true);
 
@@ -325,12 +358,15 @@ export function DocumentsView() {
 
       const startedAt = performance.now();
 
+      const isSingleSegmentForceRetry = Boolean(onlySegmentIds && onlySegmentIds.size === 1);
+
       const translateOne = async (text: string): Promise<string> => {
         const res = await invoke<TranslationOutput>("translate_text", {
           serviceId,
           text,
           fromLang,
           toLang,
+          ...(isSingleSegmentForceRetry ? { bypassCache: true } : {}),
         });
         if (res.error && !res.translation) {
           throw new Error(res.error);
@@ -347,6 +383,35 @@ export function DocumentsView() {
           signal: controller.signal,
           waitIfPaused,
           onlySegmentIds,
+          lookupExternalCache: (text) => {
+            const hit = lookupCachedTranslation({
+              serviceId,
+              fromLang,
+              toLang,
+              text,
+            });
+            return hit?.translation ?? null;
+          },
+          storeExternalCache: (text, translated) => {
+            storeCachedTranslation(
+              {
+                serviceId,
+                fromLang,
+                toLang,
+                text,
+              },
+              {
+                service_id: serviceId,
+                service_name: activeService?.name ?? "",
+                translation: translated,
+                source_language: fromLang,
+                target_language: toLang,
+                data: "",
+                service_link: "",
+                error: null,
+              }
+            );
+          },
           onSegmentUpdate: (segmentId, patch) => {
             setDoc((prev) => {
               if (!prev) return null;
@@ -416,7 +481,7 @@ export function DocumentsView() {
         setRunning(false);
       }
     },
-    [activeService?.is_ai, doc, docOptions, fromLang, serviceId, showToast, toLang, waitIfPaused]
+    [activeService?.is_ai, activeService?.name, doc, docOptions, fromLang, serviceId, showToast, t, toLang, waitIfPaused]
   );
 
   const handleEditSegment = useCallback((segmentId: string, nextValue: string) => {
@@ -438,6 +503,33 @@ export function DocumentsView() {
       };
     });
   }, []);
+
+  const handleEditSegmentSource = useCallback((segmentId: string, nextSource: string) => {
+    setDoc((prev) => (prev ? updateSubtitleCueSource(prev, segmentId, nextSource) : null));
+  }, []);
+
+  const handleEditSegmentTiming = useCallback(
+    (segmentId: string, nextStartMs: number, nextEndMs: number) => {
+      setDoc((prev) =>
+        prev ? updateSubtitleCueTiming(prev, segmentId, nextStartMs, nextEndMs) : null
+      );
+    },
+    []
+  );
+
+  const handleShiftSubtitleTimings = useCallback(
+    (deltaMs: number) => {
+      setDoc((prev) => (prev ? shiftAllSubtitleTimings(prev, deltaMs) : null));
+      showToast(
+        t("subtitle_editor.shifted_toast", {
+          delta: `${deltaMs > 0 ? "+" : ""}${(deltaMs / 1000).toFixed(1)}s`,
+        }),
+        undefined,
+        "info"
+      );
+    },
+    [showToast, t]
+  );
 
   const handleRetranslateSegment = useCallback(
     (segmentId: string) => {
@@ -533,6 +625,7 @@ export function DocumentsView() {
         const result = await exportTranslatedDocument(doc, format, bilingual, targetLangCode, {
           pdfLayoutMode: docOptions.pdfLayoutMode ?? "preserve-layout",
           pageNumbers: format === "pdf" && activePdfRangeSubset ? activePdfRangeSubset : undefined,
+          subtitleBilingualOrder,
         });
         triggerFileDownload(result.bytes, result.fileName, result.mimeType);
         setLastExportName(result.fileName);
@@ -555,7 +648,16 @@ export function DocumentsView() {
         setExporting(false);
       }
     },
-    [activePdfRangeSubset, doc, docOptions.bilingual, docOptions.pdfLayoutMode, showToast, t, targetLangCode]
+    [
+      activePdfRangeSubset,
+      doc,
+      docOptions.bilingual,
+      docOptions.pdfLayoutMode,
+      showToast,
+      subtitleBilingualOrder,
+      t,
+      targetLangCode,
+    ]
   );
 
   const selectEngine = useCallback(
@@ -589,6 +691,53 @@ export function DocumentsView() {
     );
   }, [activePdfRangeSubset, doc]);
 
+  const activeCustomCostRate = customCostRatesByService[serviceId] ?? null;
+
+  const handleChangeCustomCostRate = useCallback(
+    (next: CustomCostRateOverride | null) => {
+      setCustomCostRatesByService((prev) => {
+        if (!next) {
+          if (!(serviceId in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[serviceId];
+          return copy;
+        }
+        return { ...prev, [serviceId]: next };
+      });
+    },
+    [serviceId]
+  );
+
+  const costEstimate = useMemo(() => {
+    void cacheVersion;
+    return estimateDocumentTranslationCost({
+      doc,
+      service: activeService,
+      options: docOptions,
+      targetLangCode,
+      scopedSegmentIds: scopedPdfSegmentIds,
+      isTextCached: (text) =>
+        hasCachedTranslation({
+          serviceId,
+          fromLang,
+          toLang,
+          text,
+        }),
+      customRate: activeCustomCostRate,
+    });
+  }, [
+    activeCustomCostRate,
+    activeService,
+    cacheVersion,
+    doc,
+    docOptions,
+    fromLang,
+    scopedPdfSegmentIds,
+    serviceId,
+    targetLangCode,
+    toLang,
+  ]);
+
   const filteredSegments = useMemo(() => {
     if (!doc) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -599,6 +748,14 @@ export function DocumentsView() {
         if (activePdfPage === null && rangeSet && seg.pageNumber !== undefined && !rangeSet.has(seg.pageNumber)) {
           return false;
         }
+      }
+      if (onlySubtitleIssues && seg.subtitleMeta) {
+        const audit = auditSubtitleCue(
+          seg.translatedText.trim() ? seg.translatedText : seg.sourceText,
+          seg.subtitleMeta.startMs,
+          seg.subtitleMeta.endMs
+        );
+        if (audit.issues.length === 0) return false;
       }
       if (filter === "done" && seg.status !== "done") return false;
       if (filter === "pending" && seg.status !== "pending" && seg.status !== "translating") {
@@ -615,7 +772,7 @@ export function DocumentsView() {
       }
       return true;
     });
-  }, [activePdfPage, activePdfRangeSubset, doc, filter, searchQuery]);
+  }, [activePdfPage, activePdfRangeSubset, doc, filter, onlySubtitleIssues, searchQuery]);
 
   const hasUntranslated = useMemo(() => {
     if (!doc) return false;
@@ -1141,6 +1298,32 @@ export function DocumentsView() {
               </div>
             ) : null}
 
+            {/* Pre-Translation Cost & Token Estimate Strip */}
+            <DocumentCostEstimateBar
+              estimate={costEstimate}
+              customRate={activeCustomCostRate}
+              onChangeCustomRate={handleChangeCustomCostRate}
+            />
+
+            {/* Bilingual Subtitle Studio Bar for SRT & VTT */}
+            {doc.format === "srt" || doc.format === "vtt" ? (
+              <SubtitleStudioBar
+                doc={doc}
+                bilingual={docOptions.bilingual}
+                bilingualOrder={subtitleBilingualOrder}
+                onlyIssues={onlySubtitleIssues}
+                disabled={running}
+                onChangeExportMode={(bilingualNext, orderNext) => {
+                  setDocOptions((p) => ({ ...p, bilingual: bilingualNext }));
+                  setSubtitleBilingualOrder(orderNext);
+                }}
+                onToggleOnlyIssues={() => setOnlySubtitleIssues((v) => !v)}
+                onShiftTimings={handleShiftSubtitleTimings}
+                onExportNow={() => void handleExport(doc.format)}
+                onCopyPreview={handleCopyText}
+              />
+            ) : null}
+
             {/* Filter, Search & Bilingual Toggle Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hibi-border)] px-4 py-2">
               <div
@@ -1188,14 +1371,16 @@ export function DocumentsView() {
               </div>
 
               <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-                <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-[var(--hibi-text-muted)] @[740px]:flex">
-                  <Switch
-                    checked={docOptions.bilingual}
-                    onCheckedChange={(v) => setDocOptions((p) => ({ ...p, bilingual: v }))}
-                    aria-label={t("documents.bilingual_mode")}
-                  />
-                  <span className="whitespace-nowrap">{t("documents.bilingual_mode")}</span>
-                </label>
+                {!(doc.format === "srt" || doc.format === "vtt") ? (
+                  <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-[var(--hibi-text-muted)] @[740px]:flex">
+                    <Switch
+                      checked={docOptions.bilingual}
+                      onCheckedChange={(v) => setDocOptions((p) => ({ ...p, bilingual: v }))}
+                      aria-label={t("documents.bilingual_mode")}
+                    />
+                    <span className="whitespace-nowrap">{t("documents.bilingual_mode")}</span>
+                  </label>
+                ) : null}
 
                 <div className="relative w-full max-w-[220px]">
                   <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--hibi-text-muted)]" />
@@ -1302,8 +1487,19 @@ export function DocumentsView() {
                       <DocumentSegmentRow
                         key={seg.id}
                         segment={seg}
+                        docFormat={doc.format}
                         disabled={running}
                         onEdit={handleEditSegment}
+                        onEditSource={
+                          doc.format === "srt" || doc.format === "vtt"
+                            ? handleEditSegmentSource
+                            : undefined
+                        }
+                        onEditTiming={
+                          doc.format === "srt" || doc.format === "vtt"
+                            ? handleEditSegmentTiming
+                            : undefined
+                        }
                         onRetranslate={handleRetranslateSegment}
                         onCopy={handleCopyText}
                       />

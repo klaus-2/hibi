@@ -27,6 +27,8 @@ import { CrossPlatformEnginesCard } from "@/components/system/CrossPlatformEngin
 import { OfflineOcrModelsCard } from "@/components/ocr/OfflineOcrModelsCard";
 import { SettingsSearchResults } from "@/components/settings/SettingsSearchResults";
 import { UsageQuotaPanel } from "@/components/settings/UsageQuotaPanel";
+import { SourceLanguageRoutingPanel } from "@/components/settings/SourceLanguageRoutingPanel";
+import { TranslationCacheCard } from "@/components/settings/TranslationCacheCard";
 import { PopupBlocklistPanel } from "@/components/settings/PopupBlocklistPanel";
 import {
   HotkeyConflictModalNotice,
@@ -54,7 +56,16 @@ import {
   type SettingsSearchMatch,
 } from "@/lib/settings/settingsSearchIndex";
 import { useI18n } from "@/lib/i18n/useI18n";
-import { selectOrderedDictionaries, useHibiStore } from "@/store/useHibiStore";
+import {
+  selectOrderedDictionaries,
+  selectOrderedTranslators,
+  useHibiStore,
+} from "@/store/useHibiStore";
+import {
+  resolveActiveSourceLanguageRouting,
+  saveStoredSourceLanguageRouting,
+  type SourceLanguageRoutingConfig,
+} from "@/lib/routing/sourceLangRouting";
 import { invoke, listen } from "@/lib/tauri";
 import { describeSecretStorageBackend } from "@/lib/secretStorage";
 import {
@@ -255,6 +266,32 @@ export function SettingsView({
             }
           : mergedToSave
       );
+    },
+    [draft, options, saveOptions]
+  );
+
+  const persistSourceLanguageRoutes = useCallback(
+    async (nextRouting: SourceLanguageRoutingConfig) => {
+      const stamped = saveStoredSourceLanguageRouting({
+        ...nextRouting,
+        updatedAt: Date.now(),
+      });
+      const base = options ?? draft;
+      if (base) {
+        const mergedToSave: Options = {
+          ...base,
+          SourceLanguageRoutes: stamped,
+        };
+        await saveOptions(mergedToSave);
+        setDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                SourceLanguageRoutes: stamped,
+              }
+            : mergedToSave
+        );
+      }
     },
     [draft, options, saveOptions]
   );
@@ -718,7 +755,11 @@ export function SettingsView({
       setPage(match.item.page);
       if (match.item.subTab === "ui" || match.item.subTab === "translator") {
         setLanguagesSubTab(match.item.subTab);
-      } else if (match.item.subTab === "providers" || match.item.subTab === "usage") {
+      } else if (
+        match.item.subTab === "providers" ||
+        match.item.subTab === "routing" ||
+        match.item.subTab === "usage"
+      ) {
         setServicesSubTab(match.item.subTab);
       }
       if (match.item.hotkeyField) {
@@ -764,6 +805,16 @@ export function SettingsView({
   const dictionaryServices = useMemo(
     () => selectOrderedDictionaries(boot, draft ?? options),
     [boot, draft, options]
+  );
+
+  const orderedTranslators = useMemo(
+    () => selectOrderedTranslators(boot, draft ?? options),
+    [boot, draft, options]
+  );
+
+  const activeSourceRouting = useMemo(
+    () => resolveActiveSourceLanguageRouting(draft?.SourceLanguageRoutes ?? options?.SourceLanguageRoutes),
+    [draft?.SourceLanguageRoutes, options?.SourceLanguageRoutes]
   );
 
   const draftAutoLookup = useMemo(
@@ -1597,6 +1648,20 @@ export function SettingsView({
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={servicesSubTab === "routing"}
+                    data-testid="settings-services-subtab-routing"
+                    onClick={() => setServicesSubTab("routing")}
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      servicesSubTab === "routing"
+                        ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                        : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+                    }`}
+                  >
+                    {t("source_routing.subtab_label")}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={servicesSubTab === "usage"}
                     data-testid="settings-services-subtab-usage"
                     onClick={() => setServicesSubTab("usage")}
@@ -1618,6 +1683,22 @@ export function SettingsView({
                   data-setting-highlight={highlightedSettingId === "services-usage" ? "true" : undefined}
                 >
                   <UsageQuotaPanel />
+                </div>
+              ) : servicesSubTab === "routing" ? (
+                <div
+                  data-setting-id="services-routing"
+                  data-setting-highlight={highlightedSettingId === "services-routing" ? "true" : undefined}
+                >
+                  <SourceLanguageRoutingPanel
+                    config={activeSourceRouting}
+                    languages={boot?.languages ?? []}
+                    translators={orderedTranslators}
+                    fallbackServiceId={
+                      draft.General.ActiveServices?.[0] ?? orderedTranslators[0]?.id ?? 1
+                    }
+                    onChangeConfig={(next) => void persistSourceLanguageRoutes(next)}
+                    onToast={showToast}
+                  />
                 </div>
               ) : (
                 <div
@@ -2161,6 +2242,18 @@ export function SettingsView({
                   onChange={(v) => mutate((d) => { d.Advanced.SwitchMouseModeOnTrayClick = v; })}
                 />
               </GroupedSection>
+              <div
+                data-setting-id="advanced-translation-cache"
+                data-setting-highlight={
+                  highlightedSettingId === "advanced-translation-cache" ? "true" : undefined
+                }
+              >
+                <TranslationCacheCard
+                  languages={boot?.languages ?? []}
+                  services={orderedTranslators}
+                  onToast={showToast}
+                />
+              </div>
               <CrossPlatformEnginesCard />
               <div
                 data-setting-id="advanced-ocr-offline"

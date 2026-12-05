@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown, Copy, Pin, Volume2, Wand2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Pin, RefreshCw, Volume2, Wand2, X } from "lucide-react";
 import {
   selectEnabledLanguages,
   selectOrderedTranslators,
@@ -14,6 +14,10 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { Popover } from "@/components/ui/Popover";
 import { useI18n } from "@/lib/i18n/useI18n";
+import {
+  resolveActiveSourceLanguageRouting,
+  resolveEngineForSourceLanguage,
+} from "@/lib/routing/sourceLangRouting";
 import type { TranslationOutput } from "@/types/hibi";
 
 function shortEngineLabel(name: string): string {
@@ -58,6 +62,11 @@ export function PopupWindow({
   const [copied, setCopied] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [popupTriggerSeq, setPopupTriggerSeq] = useState(0);
+  const [routedNotice, setRoutedNotice] = useState<{
+    langCode: string;
+    serviceName: string;
+  } | null>(null);
+  const [servedFromCache, setServedFromCache] = useState(false);
 
   const singleWordLookup = useSingleWordAutoLookup({
     text: srcText,
@@ -77,6 +86,7 @@ export function PopupWindow({
   const lastReportedHeightRef = useRef<number>(0);
   const revealedRef = useRef(false);
   const initialQueryRanRef = useRef(false);
+  const popupSeqRef = useRef(0);
 
   const closePopup = useCallback(() => {
     if (onRequestClose) {
@@ -101,14 +111,24 @@ export function PopupWindow({
   );
 
   const translateNow = useCallback(
-    async (text: string, svcId: number, targetLang: number, autoRead = false) => {
+    async (
+      text: string,
+      svcId: number,
+      targetLang: number,
+      autoRead = false,
+      bypassCache = false
+    ) => {
+      const seq = ++popupSeqRef.current;
       if (!text.trim()) {
         setResultText("");
+        setRoutedNotice(null);
+        setServedFromCache(false);
         setLoading(false);
         return;
       }
       setPopupTriggerSeq((n) => n + 1);
       setLoading(true);
+      setServedFromCache(false);
       setResultText(t("translate.translating"));
       try {
         const res = await invoke<TranslationOutput>("translate_text", {
@@ -116,9 +136,12 @@ export function PopupWindow({
           text,
           fromLang: options?.General?.LanguageFrom ?? 1,
           toLang: targetLang,
+          ...(bypassCache ? { bypassCache: true } : {}),
         });
+        if (seq !== popupSeqRef.current) return;
         const out = res.translation || res.error || "";
         setResultText(out);
+        setServedFromCache(Boolean(res.from_cache));
         if (res.target_language > 1) {
           setToLang(res.target_language);
         }
@@ -132,12 +155,40 @@ export function PopupWindow({
         }
         scheduleHide(pinnedRef.current);
       } catch (err: unknown) {
+        if (seq !== popupSeqRef.current) return;
         setResultText(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (seq === popupSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [options?.General?.LanguageFrom, scheduleHide, t]
+  );
+
+  const resolvePopupService = useCallback(
+    (txt: string, fallbackId: number) => {
+      const routingCfg = resolveActiveSourceLanguageRouting(options?.SourceLanguageRoutes);
+      const route = resolveEngineForSourceLanguage({
+        text: txt,
+        explicitFromLangId: options?.General?.LanguageFrom ?? 1,
+        languages: boot?.languages ?? [],
+        availableTranslators: translators,
+        config: routingCfg,
+        surface: "popup",
+        fallbackServiceId: fallbackId,
+      });
+      if (route.matchedRule && route.detectedLangCode && route.serviceName) {
+        setRoutedNotice({
+          langCode: route.detectedLangCode,
+          serviceName: route.serviceName,
+        });
+      } else {
+        setRoutedNotice(null);
+      }
+      return route.serviceId;
+    },
+    [boot?.languages, options?.General?.LanguageFrom, options?.SourceLanguageRoutes, translators]
   );
 
   const runForQuery = useCallback(
@@ -146,13 +197,20 @@ export function PopupWindow({
       const txt = p.get("text") || "";
       const autoRead = p.get("read") === "1";
       setSrcText(txt);
-      const svcId = options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
+      const defaultSvcId = options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
+      const effectiveSvcId = resolvePopupService(txt, defaultSvcId);
       const targetLang = options?.General?.LanguageTo ?? 17;
-      setServiceId(svcId);
+      setServiceId(effectiveSvcId);
       setToLang(targetLang);
-      await translateNow(txt, svcId, targetLang, autoRead);
+      await translateNow(txt, effectiveSvcId, targetLang, autoRead);
     },
-    [options?.General?.ActiveServices, options?.General?.LanguageTo, translateNow, translators]
+    [
+      options?.General?.ActiveServices,
+      options?.General?.LanguageTo,
+      resolvePopupService,
+      translateNow,
+      translators,
+    ]
   );
 
   // Reveal native Tauri popup only AFTER active theme & initial React layout are painted.
@@ -270,6 +328,7 @@ export function PopupWindow({
                   type="button"
                   title={svc.name}
                   onClick={() => {
+                    setRoutedNotice(null);
                     setServiceId(svc.id);
                     void translateNow(srcText, svc.id, toLang);
                   }}
@@ -313,6 +372,7 @@ export function PopupWindow({
                       type="button"
                       onClick={() => {
                         setMoreOpen(false);
+                        setRoutedNotice(null);
                         setServiceId(svc.id);
                         void translateNow(srcText, svc.id, toLang);
                       }}
@@ -404,8 +464,12 @@ export function PopupWindow({
                 title={t("translate.clear_text")}
                 aria-label={t("translate.clear_text")}
                 onClick={() => {
+                  popupSeqRef.current += 1;
                   setSrcText("");
                   setResultText("");
+                  setRoutedNotice(null);
+                  setServedFromCache(false);
+                  setLoading(false);
                 }}
                 className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
               >
@@ -419,13 +483,47 @@ export function PopupWindow({
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  void translateNow(srcText, serviceId, toLang);
+                  const defaultSvcId = options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? serviceId;
+                  const effectiveSvcId = resolvePopupService(srcText, defaultSvcId);
+                  setServiceId(effectiveSvcId);
+                  void translateNow(srcText, effectiveSvcId, toLang);
                 }
               }}
               placeholder={t("windows.popup_placeholder")}
               className="h-7 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2.5 text-xs text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
             />
           )}
+          {routedNotice || (servedFromCache && !loading) ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--hibi-text-muted)]">
+              {routedNotice ? (
+                <span data-testid="popup-routed-indicator" className="text-[var(--hibi-accent-text)]">
+                  {t("source_routing.routed_notice", {
+                    lang: routedNotice.langCode.toUpperCase(),
+                    engine: routedNotice.serviceName,
+                  })}
+                </span>
+              ) : null}
+              {routedNotice && servedFromCache && !loading ? <span>·</span> : null}
+              {servedFromCache && !loading ? (
+                <span
+                  data-testid="popup-cache-indicator"
+                  className="inline-flex items-center gap-1"
+                >
+                  <span>{t("translation_cache.from_cache_badge")}</span>
+                  <button
+                    type="button"
+                    data-testid="popup-bypass-cache-btn"
+                    title={t("translation_cache.retranslate_fresh")}
+                    aria-label={t("translation_cache.retranslate_fresh")}
+                    onClick={() => void translateNow(srcText, serviceId, toLang, false, true)}
+                    className="cursor-pointer rounded p-0.5 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="hibi-scroll min-h-0 flex-1">

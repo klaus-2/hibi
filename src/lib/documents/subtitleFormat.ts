@@ -189,18 +189,27 @@ export function parseSubtitleDocument(
 
 export function serializeSubtitleDocument(
   doc: ParsedDocument,
-  bilingual: boolean
+  bilingual: boolean,
+  bilingualOrder: "translation-first" | "source-first" = "translation-first"
 ): string {
   const meta = doc.subtitleMeta;
   const eol = meta?.lineEnding ?? "\n";
   const segMap = new Map<string, DocumentSegment>(doc.segments.map((s) => [s.id, s]));
 
+  const formatBilingualBody = (sourceText: string, translatedText: string): string => {
+    const trimmedTr = translatedText.trim();
+    if (!trimmedTr) return sourceText;
+    if (!bilingual || trimmedTr === sourceText.trim()) return trimmedTr;
+    return bilingualOrder === "source-first"
+      ? `${sourceText}\n${trimmedTr}`
+      : `${trimmedTr}\n${sourceText}`;
+  };
+
   if (!meta) {
     return doc.segments
       .map((s, idx) => {
-        const text = s.translatedText.trim() || s.sourceText;
         const timing = s.subtitleMeta?.rawTiming ?? "00:00:00,000 --> 00:00:02,000";
-        const body = bilingual && s.translatedText.trim() ? `${text}\n${s.sourceText}` : text;
+        const body = formatBilingualBody(s.sourceText, s.translatedText);
         return `${idx + 1}\n${timing}\n${body}`;
       })
       .join("\n\n")
@@ -227,18 +236,15 @@ export function serializeSubtitleDocument(
       continue;
     }
 
-    const translated = seg.translatedText.trim();
-    const outText =
-      translated && bilingual && translated !== seg.sourceText.trim()
-        ? `${translated}\n${seg.sourceText}`
-        : translated || seg.sourceText;
+    const outText = formatBilingualBody(seg.sourceText, seg.translatedText);
 
     const parts: string[] = [];
     if (block.cueIdentifier) {
       parts.push(block.cueIdentifier);
     }
-    if (block.timingLine) {
-      parts.push(block.timingLine);
+    const effectiveTiming = seg.subtitleMeta?.rawTiming || block.timingLine;
+    if (effectiveTiming) {
+      parts.push(effectiveTiming);
     }
     parts.push(outText);
     renderedBlocks.push(parts.join("\n"));

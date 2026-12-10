@@ -177,6 +177,7 @@ export const DEFAULT_HOTKEYS_OPTIONS: HotKeysOptions = {
   HotKeyTranslateClipboard: 0,
   HotKeyKeyboard: 0,
   HotKeyPopupWindow: 593, // Ctrl + Q
+  HotKeyPopupWindowReverse: 849, // Ctrl + Alt + Q
   HotKeyMainWindow: 33472, // Double Ctrl
 };
 

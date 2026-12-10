@@ -11,6 +11,22 @@ export interface PopupSourceLangInput {
   optionsLanguageFrom?: number | null;
 }
 
+export interface PopupDirectionInput {
+  reverse?: boolean;
+  queryFromLang?: number | null;
+  queryToLang?: number | null;
+  optionsLanguageFrom?: number | null;
+  optionsLanguageTo?: number | null;
+  languagePairs?: readonly [number, number][] | null;
+  fallbackLang?: number;
+}
+
+export interface PopupResolvedDirection {
+  fromLang: number;
+  toLang: number;
+  reversed: boolean;
+}
+
 export interface PopupHistoryPayload {
   source: string;
   serviceId: number;
@@ -30,12 +46,19 @@ export interface BuildPopupHistoryInput {
 }
 
 const DEFAULT_FALLBACK_TARGET_LANG = 44;
+const ENGLISH_LANG_ID = 17;
 
 export function parsePositiveLangParam(raw: string | null | undefined): number | null {
   if (!raw) return null;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) return null;
   return parsed;
+}
+
+export function parseBooleanQueryFlag(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
 }
 
 export function resolvePopupTargetLanguage(input: PopupTargetLangInput): number {
@@ -71,6 +94,101 @@ export function resolvePopupSourceLanguage(input: PopupSourceLangInput): number 
     return optionsLanguageFrom;
   }
   return 1;
+}
+
+function resolveReverseFallbackTarget(
+  normalTo: number,
+  languagePairs?: readonly [number, number][] | null,
+  fallbackLang?: number
+): number {
+  if (Array.isArray(languagePairs)) {
+    for (const [fromId, toId] of languagePairs) {
+      if (fromId === normalTo && Number.isInteger(toId) && toId > 1 && toId !== normalTo) {
+        return toId;
+      }
+    }
+    for (const [fromId, toId] of languagePairs) {
+      if (toId === normalTo && Number.isInteger(fromId) && fromId > 1 && fromId !== normalTo) {
+        return fromId;
+      }
+    }
+  }
+  if (normalTo !== ENGLISH_LANG_ID) {
+    return ENGLISH_LANG_ID;
+  }
+  if (
+    typeof fallbackLang === "number" &&
+    Number.isInteger(fallbackLang) &&
+    fallbackLang > 1 &&
+    fallbackLang !== normalTo
+  ) {
+    return fallbackLang;
+  }
+  return DEFAULT_FALLBACK_TARGET_LANG;
+}
+
+/**
+ * Computes effective (fromLang, toLang) for the popup window.
+ *
+ * - Normal mode (`reverse = false`): uses explicit query params if provided,
+ *   otherwise `(optionsLanguageFrom || Auto, optionsLanguageTo || fallback)`.
+ * - Reversed mode (`reverse = true`):
+ *   - If explicit query params were already computed by the caller (e.g. Rust backend),
+ *     respects them directly.
+ *   - Otherwise swaps `optionsLanguageFrom -> optionsLanguageTo` into
+ *     `optionsLanguageTo -> optionsLanguageFrom`.
+ *   - When `optionsLanguageFrom` is Auto-Detect (`1`) or equals `optionsLanguageTo`,
+ *     picks the paired language from `languagePairs` (or English `17` when target != English,
+ *     else fallback/Portuguese `44`).
+ */
+export function resolvePopupLanguagesForMode(
+  input: PopupDirectionInput
+): PopupResolvedDirection {
+  const reversed = Boolean(input.reverse);
+  const normalFrom = resolvePopupSourceLanguage({
+    queryFromLang: null,
+    optionsLanguageFrom: input.optionsLanguageFrom,
+  });
+  const normalTo = resolvePopupTargetLanguage({
+    queryToLang: null,
+    optionsLanguageTo: input.optionsLanguageTo,
+    fallbackLang: input.fallbackLang,
+  });
+
+  if (!reversed) {
+    return {
+      fromLang: resolvePopupSourceLanguage({
+        queryFromLang: input.queryFromLang,
+        optionsLanguageFrom: input.optionsLanguageFrom,
+      }),
+      toLang: resolvePopupTargetLanguage({
+        queryToLang: input.queryToLang,
+        optionsLanguageTo: input.optionsLanguageTo,
+        fallbackLang: input.fallbackLang,
+      }),
+      reversed: false,
+    };
+  }
+
+  const hasExplicitQueryTo =
+    typeof input.queryToLang === "number" &&
+    Number.isInteger(input.queryToLang) &&
+    input.queryToLang > 1;
+  const hasExplicitQueryFrom =
+    typeof input.queryFromLang === "number" &&
+    Number.isInteger(input.queryFromLang) &&
+    input.queryFromLang >= 1;
+
+  const computedTo =
+    normalFrom > 1 && normalFrom !== normalTo
+      ? normalFrom
+      : resolveReverseFallbackTarget(normalTo, input.languagePairs, input.fallbackLang);
+
+  return {
+    fromLang: hasExplicitQueryFrom ? (input.queryFromLang as number) : normalTo,
+    toLang: hasExplicitQueryTo ? (input.queryToLang as number) : computedTo,
+    reversed: true,
+  };
 }
 
 export function resolvePopupAutoHideMs(

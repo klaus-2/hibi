@@ -4041,12 +4041,24 @@ fn resize_popup_icons_smart(app: AppHandle, state: State<'_, AppState>, width: f
 }
 
 #[tauri::command]
-fn open_popup_at_cursor(app: AppHandle, text: String, read: Option<bool>) {
+fn open_popup_at_cursor(
+    app: AppHandle,
+    text: String,
+    read: Option<bool>,
+    reverse: Option<bool>,
+) {
     if text.trim().is_empty() {
         return;
     }
     let (cx, cy) = get_cursor_position();
-    open_popup_at(&app, &text, cx as f64, cy as f64, read.unwrap_or(false));
+    open_popup_at_with_direction(
+        &app,
+        &text,
+        cx as f64,
+        cy as f64,
+        read.unwrap_or(false),
+        reverse.unwrap_or(false),
+    );
 }
 
 pub fn spawn_open_dialog_window(app: AppHandle, args: WindowOpenArgs) {
@@ -4268,16 +4280,66 @@ fn spawn_prewarm_pooled_windows(app: AppHandle) {
     });
 }
 
+fn resolve_popup_direction_langs(
+    from_lang: i32,
+    to_lang: i32,
+    pairs: &[[i32; 2]],
+    reverse: bool,
+) -> (i32, i32) {
+    let normal_from = if from_lang >= 1 { from_lang } else { 1 };
+    let normal_to = if to_lang > 1 { to_lang } else { 44 };
+    if !reverse {
+        return (normal_from, normal_to);
+    }
+
+    let reversed_to = if normal_from > 1 && normal_from != normal_to {
+        normal_from
+    } else if let Some(pair) = pairs
+        .iter()
+        .find(|p| p[0] == normal_to && p[1] > 1 && p[1] != normal_to)
+    {
+        pair[1]
+    } else if let Some(pair) = pairs
+        .iter()
+        .find(|p| p[1] == normal_to && p[0] > 1 && p[0] != normal_to)
+    {
+        pair[0]
+    } else if normal_to != 17 {
+        17
+    } else {
+        44
+    };
+
+    (normal_to, reversed_to)
+}
+
 fn open_popup_at(app: &AppHandle, text: &str, x: f64, y: f64, read: bool) {
-    let (from_lang, to_lang) = app
+    open_popup_at_with_direction(app, text, x, y, read, false);
+}
+
+fn open_popup_at_with_direction(
+    app: &AppHandle,
+    text: &str,
+    x: f64,
+    y: f64,
+    read: bool,
+    reverse: bool,
+) {
+    let (raw_from, raw_to, pairs) = app
         .try_state::<AppState>()
         .and_then(|st| {
-            st.options
-                .read()
-                .ok()
-                .map(|o| (o.general.language_from, o.general.language_to))
+            st.options.read().ok().map(|o| {
+                (
+                    o.general.language_from,
+                    o.general.language_to,
+                    o.language_pairs.clone(),
+                )
+            })
         })
-        .unwrap_or((1, 44));
+        .unwrap_or((1, 44, Vec::new()));
+    let (from_lang, to_lang) =
+        resolve_popup_direction_langs(raw_from, raw_to, &pairs, reverse);
+
     let mut query = format!("text={}", urlencoding::encode(text));
     if from_lang >= 1 {
         query.push_str(&format!("&from={from_lang}"));
@@ -4287,6 +4349,9 @@ fn open_popup_at(app: &AppHandle, text: &str, x: f64, y: f64, read: bool) {
     }
     if read {
         query.push_str("&read=1");
+    }
+    if reverse {
+        query.push_str("&reverse=1");
     }
     spawn_open_dialog_window(
         app.clone(),
@@ -5233,6 +5298,16 @@ async fn handle_hotkey_action(app: &AppHandle, action: &str) {
             if !text.trim().is_empty() {
                 let (cx, cy) = get_cursor_position();
                 open_popup_at(app, &text, cx as f64, cy as f64, false);
+            }
+        }
+        "popup_window_reverse" => {
+            let mut text = capture_selection_async(app).await;
+            if text.trim().is_empty() {
+                text = get_clipboard_text().unwrap_or_default();
+            }
+            if !text.trim().is_empty() {
+                let (cx, cy) = get_cursor_position();
+                open_popup_at_with_direction(app, &text, cx as f64, cy as f64, false, true);
             }
         }
         "dictionary" => {

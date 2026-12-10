@@ -119,7 +119,7 @@ const STORAGE_LAST_INSTALL_ERROR_KEY = "hibi:web:last_install_error:v1";
 export interface WebRuntimeUiHandlers {
   openOcrWorkspace: () => void;
   openContinuousOcr?: () => void;
-  openFloatingPopup: (text: string) => void;
+  openFloatingPopup: (text: string, opts?: { reverse?: boolean }) => void;
 }
 
 let webRuntimeUiHandlers: WebRuntimeUiHandlers | null = null;
@@ -374,6 +374,7 @@ function createDefaultOptions(): Options {
       HotKeyTranslateClipboard: 0,
       HotKeyKeyboard: 0,
       HotKeyPopupWindow: 593,
+      HotKeyPopupWindowReverse: 849,
       HotKeyMainWindow: 33472,
     },
     OfflineDictionaries: [],
@@ -588,6 +589,7 @@ function loadStoredOptions(): Options {
           HibiTheme: { ...defaults.HibiTheme, ...(rec.HibiTheme ?? {}) },
           Application: { ...defaults.Application, ...(rec.Application ?? {}) },
           General: { ...defaults.General, ...(rec.General ?? {}) },
+          HotKeys: { ...defaults.HotKeys, ...(rec.HotKeys ?? {}) },
           Advanced: { ...defaults.Advanced, ...(rec.Advanced ?? {}) },
           Appearance: { ...defaults.Appearance, ...(rec.Appearance ?? {}) },
           Internet: normalizeInternetOptions(rec.Internet),
@@ -1957,7 +1959,7 @@ export async function invokeWebRuntime<T>(
     case "open_popup_at_cursor": {
       const text = String(a.text ?? "");
       if (text) {
-        webRuntimeUiHandlers?.openFloatingPopup(text);
+        webRuntimeUiHandlers?.openFloatingPopup(text, { reverse: Boolean(a.reverse) });
       }
       return undefined as T;
     }

@@ -150,6 +150,7 @@ export interface UiSlice {
   continuousOcrOpen: boolean;
   continuousOcrInitialRegion: ContinuousOcrInitialRegion | null;
   floatingPopupText: string | null;
+  floatingPopupReverse: boolean;
   pendingMainTranslate: PendingMainTranslate | null;
   pendingDictionaryLookup: PendingDictionaryLookup | null;
   pendingImageSearchQuery: string | null;
@@ -174,7 +175,7 @@ export interface UiSlice {
   closeOcrWorkspace: () => void;
   openContinuousOcr: (region?: ContinuousOcrInitialRegion | null) => void;
   closeContinuousOcr: () => void;
-  openFloatingPopup: (text: string) => void;
+  openFloatingPopup: (text: string, opts?: { reverse?: boolean }) => void;
   closeFloatingPopup: () => void;
   sendTextToMainTranslator: (payload: Omit<PendingMainTranslate, "nonce">) => void;
   clearPendingMainTranslate: () => void;

@@ -1397,7 +1397,7 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
   },
   "src/lib/settings/hotkeyConflicts.ts": {
     category: "i18n-fallback-catalog",
-    maxOutsideT: 17,
+    maxOutsideT: 18,
     rationale: "Static pt-BR fallback labels localized via settingsSearchIndex & SettingsView i18n keys",
   },
   "src/lib/settings/settingsPageDefaults.ts": {

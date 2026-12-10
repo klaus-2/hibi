@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown, Copy, Pin, RefreshCw, Volume2, Wand2, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, Check, ChevronDown, Copy, Pin, RefreshCw, Volume2, Wand2, X } from "lucide-react";
 import {
   selectEnabledLanguages,
   selectOrderedTranslators,
@@ -20,8 +20,10 @@ import {
 } from "@/lib/routing/sourceLangRouting";
 import {
   buildPopupHistoryItem,
+  parseBooleanQueryFlag,
   parsePositiveLangParam,
   resolvePopupAutoHideMs,
+  resolvePopupLanguagesForMode,
   resolvePopupSourceLanguage,
   resolvePopupTargetLanguage,
   withUpdatedTargetLanguage,
@@ -65,12 +67,18 @@ export function PopupWindow({
   const [serviceId, setServiceId] = useState<number>(
     options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1
   );
+  const [fromLang, setFromLang] = useState<number>(() =>
+    resolvePopupSourceLanguage({
+      optionsLanguageFrom: options?.General?.LanguageFrom,
+    })
+  );
   const [toLang, setToLang] = useState<number>(() =>
     resolvePopupTargetLanguage({
       optionsLanguageTo: options?.General?.LanguageTo,
       fallbackLang: toLangs[0]?.id ?? 44,
     })
   );
+  const [isReversed, setIsReversed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -85,7 +93,7 @@ export function PopupWindow({
   const singleWordLookup = useSingleWordAutoLookup({
     text: srcText,
     surface: "popup",
-    fromLang: options?.General?.LanguageFrom ?? 1,
+    fromLang,
     toLang,
     translateTriggerSeq: popupTriggerSeq,
   });
@@ -150,13 +158,14 @@ export function PopupWindow({
     [clearHideTimer, onRequestClose, options?.Appearance]
   );
 
-  // Sync target language whenever main app options update (including cross-window sync)
+  // Sync target language whenever main app options update (only in normal non-reversed mode)
   useEffect(() => {
+    if (isReversed) return;
     const syncedTo = options?.General?.LanguageTo;
     if (typeof syncedTo === "number" && syncedTo > 1) {
       setToLang(syncedTo);
     }
-  }, [options?.General?.LanguageTo]);
+  }, [isReversed, options?.General?.LanguageTo]);
 
   useEffect(() => {
     return () => clearHideTimer();
@@ -182,7 +191,7 @@ export function PopupWindow({
       }
       const latestOpts = useHibiStore.getState().options ?? options;
       const effectiveFrom = resolvePopupSourceLanguage({
-        queryFromLang: overrideFromLang,
+        queryFromLang: overrideFromLang ?? fromLang,
         optionsLanguageFrom: latestOpts?.General?.LanguageFrom,
       });
 
@@ -235,7 +244,7 @@ export function PopupWindow({
         }
       }
     },
-    [clearHideTimer, options, t]
+    [clearHideTimer, fromLang, options, t]
   );
 
   const resolvePopupService = useCallback(
@@ -271,26 +280,29 @@ export function PopupWindow({
       const p = new URLSearchParams(rawQ.startsWith("?") ? rawQ : "?" + rawQ);
       const txt = p.get("text") || "";
       const autoRead = p.get("read") === "1";
+      const reverse = parseBooleanQueryFlag(p.get("reverse"));
       const queryToLang = parsePositiveLangParam(p.get("to"));
       const queryFromLang = parsePositiveLangParam(p.get("from"));
 
       const latestOpts = useHibiStore.getState().options ?? options;
-      const targetLang = resolvePopupTargetLanguage({
-        queryToLang,
-        optionsLanguageTo: latestOpts?.General?.LanguageTo,
-        fallbackLang: toLangs[0]?.id ?? 44,
-      });
-      const sourceLang = resolvePopupSourceLanguage({
+      const direction = resolvePopupLanguagesForMode({
+        reverse,
         queryFromLang,
+        queryToLang,
         optionsLanguageFrom: latestOpts?.General?.LanguageFrom,
+        optionsLanguageTo: latestOpts?.General?.LanguageTo,
+        languagePairs: latestOpts?.LanguagePairs,
+        fallbackLang: toLangs[0]?.id ?? 44,
       });
 
       setSrcText(txt);
+      setIsReversed(direction.reversed);
+      setFromLang(direction.fromLang);
       const defaultSvcId = latestOpts?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1;
-      const effectiveSvcId = resolvePopupService(txt, defaultSvcId, sourceLang);
+      const effectiveSvcId = resolvePopupService(txt, defaultSvcId, direction.fromLang);
       setServiceId(effectiveSvcId);
-      setToLang(targetLang);
-      await translateNow(txt, effectiveSvcId, targetLang, autoRead, false, sourceLang);
+      setToLang(direction.toLang);
+      await translateNow(txt, effectiveSvcId, direction.toLang, autoRead, false, direction.fromLang);
     },
     [clearHideTimer, options, resolvePopupService, toLangs, translateNow, translators]
   );
@@ -368,6 +380,16 @@ export function PopupWindow({
     const { primary, overflow } = partitionDockServices(translators, serviceId, 3);
     return { primaryEngines: primary, secondaryEngines: overflow };
   }, [serviceId, translators]);
+
+  const reversedDirectionLabel = useMemo(() => {
+    if (!isReversed) return null;
+    const langs = boot?.languages ?? [];
+    const fromMeta = langs.find((l) => l.id === fromLang);
+    const toMeta = langs.find((l) => l.id === toLang);
+    const fromName = fromMeta?.name || t("ui_settings.detectar_automaticamente");
+    const toName = toMeta?.name || "";
+    return t("windows.popup_reversed_direction", { from: fromName, to: toName });
+  }, [boot?.languages, fromLang, isReversed, t, toLang]);
 
   const handleCopy = () => {
     const clean = resultText.trim();
@@ -575,8 +597,20 @@ export function PopupWindow({
               className="h-7 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2.5 text-xs text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
             />
           )}
-          {routedNotice || (servedFromCache && !loading) ? (
+          {reversedDirectionLabel || routedNotice || (servedFromCache && !loading) ? (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--hibi-text-muted)]">
+              {reversedDirectionLabel ? (
+                <span
+                  data-testid="popup-reversed-indicator"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--hibi-accent-text)]"
+                >
+                  <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />
+                  <span>{reversedDirectionLabel}</span>
+                </span>
+              ) : null}
+              {reversedDirectionLabel && (routedNotice || (servedFromCache && !loading)) ? (
+                <span>·</span>
+              ) : null}
               {routedNotice ? (
                 <span data-testid="popup-routed-indicator" className="text-[var(--hibi-accent-text)]">
                   {t("source_routing.routed_notice", {
@@ -597,7 +631,7 @@ export function PopupWindow({
                     data-testid="popup-bypass-cache-btn"
                     title={t("translation_cache.retranslate_fresh")}
                     aria-label={t("translation_cache.retranslate_fresh")}
-                    onClick={() => void translateNow(srcText, serviceId, toLang, false, true)}
+                    onClick={() => void translateNow(srcText, serviceId, toLang, false, true, fromLang)}
                     className="cursor-pointer rounded p-0.5 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
                   >
                     <RefreshCw className="h-2.5 w-2.5" />
@@ -624,7 +658,7 @@ export function PopupWindow({
                 void invoke("listen_tts", {
                   serviceId,
                   text: w,
-                  langId: options?.General?.LanguageFrom ?? 1,
+                  langId: fromLang,
                   slower: false,
                 })
               }
@@ -669,17 +703,19 @@ export function PopupWindow({
           onValueChange={(v) => {
             const nextLang = Number(v);
             setToLang(nextLang);
-            const latestOpts = useHibiStore.getState().options ?? options;
-            if (latestOpts) {
-              void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(
-                (err: unknown) => {
-                  const detail = err instanceof Error ? err.message : String(err);
-                  console.warn("[Hibi Popup] Failed to persist target language option:", err);
-                  showToast(t("common.error"), detail, "error");
-                }
-              );
+            if (!isReversed) {
+              const latestOpts = useHibiStore.getState().options ?? options;
+              if (latestOpts) {
+                void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(
+                  (err: unknown) => {
+                    const detail = err instanceof Error ? err.message : String(err);
+                    console.warn("[Hibi Popup] Failed to persist target language option:", err);
+                    showToast(t("common.error"), detail, "error");
+                  }
+                );
+              }
             }
-            void translateNow(srcText, serviceId, nextLang);
+            void translateNow(srcText, serviceId, nextLang, false, false, fromLang);
           }}
           options={toLangs.map((l) => ({ value: String(l.id), label: l.name }))}
           className="h-7 max-w-[160px] rounded-lg text-[11px]"

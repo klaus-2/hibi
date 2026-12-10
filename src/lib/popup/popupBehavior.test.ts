@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   buildPopupHistoryItem,
   getEffectivePopupTimeoutSeconds,
+  parseBooleanQueryFlag,
   parsePositiveLangParam,
   resolvePopupAutoHideMs,
+  resolvePopupLanguagesForMode,
   resolvePopupSourceLanguage,
   resolvePopupTargetLanguage,
   withUpdatedTargetLanguage,
@@ -68,6 +70,92 @@ test("parsePositiveLangParam and resolvePopupSourceLanguage parse valid IDs safe
   assert.equal(
     resolvePopupSourceLanguage({ queryFromLang: null, optionsLanguageFrom: null }),
     1
+  );
+});
+
+test("parseBooleanQueryFlag parses reverse query flags safely", () => {
+  assert.equal(parseBooleanQueryFlag("1"), true);
+  assert.equal(parseBooleanQueryFlag("true"), true);
+  assert.equal(parseBooleanQueryFlag("TRUE"), true);
+  assert.equal(parseBooleanQueryFlag("yes"), true);
+  assert.equal(parseBooleanQueryFlag("0"), false);
+  assert.equal(parseBooleanQueryFlag("false"), false);
+  assert.equal(parseBooleanQueryFlag(""), false);
+  assert.equal(parseBooleanQueryFlag(null), false);
+});
+
+test("resolvePopupLanguagesForMode swaps explicit from -> to direction when reverse is enabled", () => {
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: false,
+      optionsLanguageFrom: 17, // EN
+      optionsLanguageTo: 44, // PT
+    }),
+    { fromLang: 17, toLang: 44, reversed: false }
+  );
+
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: 17, // EN
+      optionsLanguageTo: 44, // PT
+    }),
+    { fromLang: 44, toLang: 17, reversed: true }
+  );
+
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: 23, // DE
+      optionsLanguageTo: 21, // FR
+    }),
+    { fromLang: 21, toLang: 23, reversed: true }
+  );
+});
+
+test("resolvePopupLanguagesForMode resolves smart reverse target when LanguageFrom is Auto-Detect (1)", () => {
+  // Default Hibi profile: Auto (1) -> Portuguese (44) => reversed becomes Portuguese (44) -> English (17)
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: 1,
+      optionsLanguageTo: 44,
+    }),
+    { fromLang: 44, toLang: 17, reversed: true }
+  );
+
+  // Uses configured LanguagePairs when available (e.g. Auto -> Spanish with pair [21, 50])
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: 1,
+      optionsLanguageTo: 50,
+      languagePairs: [[21, 50]],
+    }),
+    { fromLang: 50, toLang: 21, reversed: true }
+  );
+
+  // When target is already English (17) and no pairs exist, falls back cleanly to non-English target
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: 1,
+      optionsLanguageTo: 17,
+      fallbackLang: 44,
+    }),
+    { fromLang: 17, toLang: 44, reversed: true }
+  );
+
+  // Explicit live query params passed by Rust open_popup_at take precedence
+  assert.deepEqual(
+    resolvePopupLanguagesForMode({
+      reverse: true,
+      queryFromLang: 44,
+      queryToLang: 17,
+      optionsLanguageFrom: 1,
+      optionsLanguageTo: 50,
+    }),
+    { fromLang: 44, toLang: 17, reversed: true }
   );
 });
 

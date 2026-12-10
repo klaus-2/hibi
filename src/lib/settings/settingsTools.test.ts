@@ -165,6 +165,11 @@ test("settingsSearch — matches currently assigned hotkey combos and counts by 
   assert.equal(matches[0]?.item.hotkeyField, "HotKeyPopupWindow");
   assert.equal(matches[0]?.hotkeyDisplay, "Ctrl + Q");
 
+  const revMatches = searchSettings("ctrl+alt+q", { hotkeys: DEFAULT_HOTKEYS_OPTIONS });
+  assert.ok(revMatches.length > 0);
+  assert.equal(revMatches[0]?.item.hotkeyField, "HotKeyPopupWindowReverse");
+  assert.equal(revMatches[0]?.hotkeyDisplay, "Ctrl + Alt + Q");
+
   const counts = countSearchMatchesByPage(matches);
   assert.ok(counts[1] >= 1);
   assert.equal(counts[6], 0);

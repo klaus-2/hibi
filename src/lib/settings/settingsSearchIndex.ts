@@ -754,6 +754,8 @@ function getLocalizedHotkeyLabel(
       return t("ui_settings.hk_main_window", undefined, fallback);
     case "HotKeyPopupWindow":
       return t("ui_settings.hk_popup_window", undefined, fallback);
+    case "HotKeyPopupWindowReverse":
+      return t("ui_settings.hk_popup_window_reverse", undefined, fallback);
     case "HotKeyDictionary":
       return t("ui_settings.hk_dictionary", undefined, fallback);
     case "HotKeyHistory":

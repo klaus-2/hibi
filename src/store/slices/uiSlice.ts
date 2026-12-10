@@ -41,6 +41,7 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   continuousOcrOpen: false,
   continuousOcrInitialRegion: null,
   floatingPopupText: null,
+  floatingPopupReverse: false,
   pendingMainTranslate: null,
   pendingDictionaryLookup: null,
   pendingImageSearchQuery: null,
@@ -122,12 +123,13 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
 
   closeContinuousOcr: () => set({ continuousOcrOpen: false }),
 
-  openFloatingPopup: (text: string) =>
+  openFloatingPopup: (text: string, opts?: { reverse?: boolean }) =>
     set({
       floatingPopupText: text.trim() || null,
+      floatingPopupReverse: Boolean(opts?.reverse),
     }),
 
-  closeFloatingPopup: () => set({ floatingPopupText: null }),
+  closeFloatingPopup: () => set({ floatingPopupText: null, floatingPopupReverse: false }),
 
   sendTextToMainTranslator: (payload: Omit<PendingMainTranslate, "nonce">) =>
     set({
@@ -147,6 +149,7 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
     set((state) => ({
       activeTab: "dictionary",
       floatingPopupText: null,
+      floatingPopupReverse: false,
       dictionaryViewMode: mode ?? state.dictionaryViewMode,
       pendingDictionaryLookup: {
         word: clean,

@@ -291,6 +291,7 @@ pub struct HotKeysOptions {
     pub hot_key_translate_clipboard: u32,
     pub hot_key_keyboard: u32,
     pub hot_key_popup_window: u32,
+    pub hot_key_popup_window_reverse: u32,
     pub hot_key_main_window: u32,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -316,6 +317,7 @@ impl Default for HotKeysOptions {
             hot_key_translate_clipboard: 0,
             hot_key_keyboard: 0,
             hot_key_popup_window: 593,
+            hot_key_popup_window_reverse: 849,
             hot_key_main_window: 33472,
             extra: BTreeMap::new(),
         }

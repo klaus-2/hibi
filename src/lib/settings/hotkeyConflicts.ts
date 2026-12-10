@@ -10,6 +10,11 @@ export interface HotkeyRowMeta {
 export const HOTKEY_ROW_DEFINITIONS: readonly HotkeyRowMeta[] = [
   { subId: 0, field: "HotKeyMainWindow", fallbackLabel: "Exibir janela principal" },
   { subId: 1, field: "HotKeyPopupWindow", fallbackLabel: "Exibir janela pop-up" },
+  {
+    subId: 17,
+    field: "HotKeyPopupWindowReverse",
+    fallbackLabel: "Exibir janela pop-up (idioma invertido)",
+  },
   { subId: 2, field: "HotKeyDictionary", fallbackLabel: "Exibir dicionário" },
   { subId: 3, field: "HotKeyHistory", fallbackLabel: "Exibir histórico" },
   { subId: 4, field: "HotKeyKeyboard", fallbackLabel: "Exibir teclado virtual" },

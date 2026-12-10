@@ -95,6 +95,7 @@ function makeOptions(ai?: Partial<AiServicesConfig>): Options {
       HotKeyTranslateClipboard: 0,
       HotKeyKeyboard: 0,
       HotKeyPopupWindow: 0,
+      HotKeyPopupWindowReverse: 0,
       HotKeyMainWindow: 0,
     },
     OfflineDictionaries: [],

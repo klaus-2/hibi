@@ -11,12 +11,16 @@ import { useI18n } from "@/lib/i18n/useI18n";
 export function FloatingPopupPreview() {
   const { t } = useI18n();
   const floatingPopupText = useHibiStore((s) => s.floatingPopupText);
+  const floatingPopupReverse = useHibiStore((s) => s.floatingPopupReverse);
   const closeFloatingPopup = useHibiStore((s) => s.closeFloatingPopup);
 
   const initialQuery = useMemo(() => {
     if (!floatingPopupText) return "";
-    return `?text=${encodeURIComponent(floatingPopupText)}`;
-  }, [floatingPopupText]);
+    const params = new URLSearchParams();
+    params.set("text", floatingPopupText);
+    if (floatingPopupReverse) params.set("reverse", "1");
+    return `?${params.toString()}`;
+  }, [floatingPopupReverse, floatingPopupText]);
 
   if (!floatingPopupText) return null;
 

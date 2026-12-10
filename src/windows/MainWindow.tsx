@@ -16,7 +16,9 @@ import {
   Settings,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
-import { invoke, windowControls } from "@/lib/tauri";
+import { invoke, isTauriRuntime, windowControls } from "@/lib/tauri";
+import { domEventToWinVk } from "@/lib/utils";
+import { encodeHotkeyCode } from "@/lib/settings/hotkeyConflicts";
 import { GlobalFileDropController } from "@/components/fileDrop/GlobalFileDropController";
 import { DuplicateInstanceBanner } from "@/components/system/DuplicateInstanceBanner";
 import { SidebarPeekMotion } from "@/components/mascot/SidebarPeekMotion";
@@ -165,8 +167,58 @@ export function MainWindow() {
     (!autostart && initialized && options !== null && !options.Application?.OnboardingCompleted);
 
   useEffect(() => {
+    const readSelectedTextForPopup = (): string => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLTextAreaElement ||
+        (active instanceof HTMLInputElement &&
+          typeof active.selectionStart === "number" &&
+          typeof active.selectionEnd === "number")
+      ) {
+        const start = active.selectionStart ?? 0;
+        const end = active.selectionEnd ?? 0;
+        if (end > start) {
+          const picked = active.value.slice(start, end).trim();
+          if (picked) return picked;
+        }
+      }
+      const domSel = window.getSelection()?.toString().trim() ?? "";
+      if (domSel) return domSel;
+      return useHibiStore.getState().activeTranslatorContext.sourceText.trim();
+    };
+
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+
+      if (!isTauriRuntime()) {
+        const hk = useHibiStore.getState().options?.HotKeys;
+        const recorderModalOpen = Boolean(document.querySelector('[role="dialog"]'));
+        if (hk?.EnableHotKeys !== false && !recorderModalOpen) {
+          const vk = domEventToWinVk(e);
+          if (vk > 0) {
+            const pressedCode = encodeHotkeyCode({
+              vk,
+              ctrl: e.ctrlKey,
+              alt: e.altKey,
+              shift: e.shiftKey,
+              win: e.metaKey,
+            });
+            const popupCode = hk?.HotKeyPopupWindow ?? 593;
+            const reversePopupCode = hk?.HotKeyPopupWindowReverse ?? 849;
+            if (pressedCode > 0 && (pressedCode === popupCode || pressedCode === reversePopupCode)) {
+              const selected = readSelectedTextForPopup();
+              if (selected) {
+                e.preventDefault();
+                useHibiStore
+                  .getState()
+                  .openFloatingPopup(selected, { reverse: pressedCode === reversePopupCode });
+                return;
+              }
+            }
+          }
+        }
+      }
+
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "l") {
         e.preventDefault();
         toggleToolbarVisible();

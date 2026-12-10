@@ -1774,9 +1774,10 @@ pub fn find_hotkey_match(hk: &HotKeysOptions, base: u32) -> Option<(&'static str
     if (base & 0x0FFF) == 0 {
         return None;
     }
-    let list: [(&'static str, u32); 17] = [
+    let list: [(&'static str, u32); 18] = [
         ("main_window", hk.hot_key_main_window),
         ("popup_window", hk.hot_key_popup_window),
+        ("popup_window_reverse", hk.hot_key_popup_window_reverse),
         ("dictionary", hk.hot_key_dictionary),
         ("listen_text", hk.hot_key_listen_text),
         ("listen_translation", hk.hot_key_listen_translation),
@@ -1808,9 +1809,10 @@ pub fn find_hotkey_match(hk: &HotKeysOptions, base: u32) -> Option<(&'static str
 }
 
 pub fn validate_hotkeys_no_conflicts(hk: &HotKeysOptions) -> Result<(), String> {
-    let entries: [(&'static str, u32); 17] = [
+    let entries: [(&'static str, u32); 18] = [
         ("HotKeyMainWindow", hk.hot_key_main_window),
         ("HotKeyPopupWindow", hk.hot_key_popup_window),
+        ("HotKeyPopupWindowReverse", hk.hot_key_popup_window_reverse),
         ("HotKeyDictionary", hk.hot_key_dictionary),
         ("HotKeyListenText", hk.hot_key_listen_text),
         ("HotKeyListenTranslation", hk.hot_key_listen_translation),
@@ -2256,6 +2258,10 @@ mod tests {
         assert_eq!(
             find_hotkey_match(&def, 0x0251),
             Some(("popup_window", false))
+        );
+        assert_eq!(
+            find_hotkey_match(&def, 0x0351),
+            Some(("popup_window_reverse", false))
         );
         assert_eq!(find_hotkey_match(&def, 0x0651), Some(("dictionary", false)));
         assert_eq!(find_hotkey_match(&def, 0x0245), Some(("listen_text", false)));

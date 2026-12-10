@@ -109,6 +109,7 @@ import type {
 const HOTKEY_ROWS: [number, HotKeyField, string][] = [
   [0, "HotKeyMainWindow", "ui_settings.hk_main_window"],
   [1, "HotKeyPopupWindow", "ui_settings.hk_popup_window"],
+  [17, "HotKeyPopupWindowReverse", "ui_settings.hk_popup_window_reverse"],
   [2, "HotKeyDictionary", "ui_settings.hk_dictionary"],
   [3, "HotKeyHistory", "ui_settings.hk_history"],
   [4, "HotKeyKeyboard", "ui_settings.hk_keyboard"],

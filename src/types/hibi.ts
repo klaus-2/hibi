@@ -104,6 +104,7 @@ export interface HotKeysOptions {
   HotKeyTranslateClipboard: number;
   HotKeyKeyboard: number;
   HotKeyPopupWindow: number;
+  HotKeyPopupWindowReverse: number;
   HotKeyMainWindow: number;
 }
 

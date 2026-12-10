@@ -110,6 +110,7 @@ function makeOptions(services: AiServiceConfig[] = []): Options {
       HotKeyTranslateClipboard: 0,
       HotKeyKeyboard: 0,
       HotKeyPopupWindow: 593,
+      HotKeyPopupWindowReverse: 849,
       HotKeyMainWindow: 33472,
     },
     Advanced: {

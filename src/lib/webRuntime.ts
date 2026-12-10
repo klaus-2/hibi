@@ -118,6 +118,7 @@ const STORAGE_LAST_INSTALL_ERROR_KEY = "hibi:web:last_install_error:v1";
 
 export interface WebRuntimeUiHandlers {
   openOcrWorkspace: () => void;
+  openContinuousOcr?: () => void;
   openFloatingPopup: (text: string) => void;
 }
 
@@ -1962,8 +1963,33 @@ export async function invokeWebRuntime<T>(
     }
 
     case "open_screen_capture": {
-      webRuntimeUiHandlers?.openOcrWorkspace();
+      if (a.mode === "continuous") {
+        webRuntimeUiHandlers?.openContinuousOcr?.();
+      } else {
+        webRuntimeUiHandlers?.openOcrWorkspace();
+      }
       return undefined as T;
+    }
+
+    case "open_continuous_ocr_overlay":
+    case "update_continuous_ocr_region":
+    case "set_continuous_ocr_click_through": {
+      return undefined as T;
+    }
+
+    case "get_continuous_ocr_region": {
+      return null as T;
+    }
+
+    case "capture_continuous_ocr_frame": {
+      return {
+        changed: false,
+        meanAbsDiff: 0,
+        changedCellRatio: 0,
+        width: Number(a.width ?? 0) || 0,
+        height: Number(a.height ?? 0) || 0,
+        imageBase64: null,
+      } as T;
     }
 
     case "get_ocr_workspace_payload":

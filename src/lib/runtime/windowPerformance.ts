@@ -2,6 +2,7 @@ import type { BootstrapPayload } from "@/types/hibi";
 
 export const POOLED_SECONDARY_WINDOW_LABELS = [
   "screen-capture",
+  "continuous-ocr",
   "options",
   "about",
   "dictionary",
@@ -39,6 +40,7 @@ export interface CapturedScreenMeta {
   width: number;
   height: number;
   mime: string;
+  mode?: "standard" | "continuous";
 }
 
 export interface PrewarmWindowStep {
@@ -76,7 +78,12 @@ export function getWindowHydrationProfile(rawLabel: string): WindowHydrationProf
     };
   }
 
-  if (label === "popup" || label === "popup-icons" || label === "tray-flyout") {
+  if (
+    label === "popup" ||
+    label === "popup-icons" ||
+    label === "tray-flyout" ||
+    label === "continuous-ocr"
+  ) {
     return {
       label,
       tier: "compact",
@@ -253,7 +260,10 @@ export function normalizeCapturedScreenMeta(raw: unknown): CapturedScreenMeta | 
   const height = typeof r.height === "number" && Number.isFinite(r.height) ? r.height : 0;
   if (width <= 0 || height <= 0) return null;
   const rawMime = typeof r.mime === "string" && r.mime.trim() ? r.mime.trim() : "image/jpeg";
-  return { seq, x, y, width, height, mime: rawMime };
+  const rawMode = r.mode === "continuous" || r.mode === "standard" ? r.mode : undefined;
+  return rawMode
+    ? { seq, x, y, width, height, mime: rawMime, mode: rawMode }
+    : { seq, x, y, width, height, mime: rawMime };
 }
 
 export function normalizeBinaryImageBytes(raw: unknown): Uint8Array | null {

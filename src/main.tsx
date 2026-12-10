@@ -26,6 +26,11 @@ const PopupIconsWindow = lazy(() =>
 const ScreenCaptureWindow = lazy(() =>
   import("@/windows/ScreenCaptureWindow").then((m) => ({ default: m.ScreenCaptureWindow }))
 );
+const ContinuousOcrOverlayWindow = lazy(() =>
+  import("@/windows/ContinuousOcrOverlayWindow").then((m) => ({
+    default: m.ContinuousOcrOverlayWindow,
+  }))
+);
 const OcrWorkspaceWindow = lazy(() =>
   import("@/windows/OcrWorkspaceWindow").then((m) => ({ default: m.OcrWorkspaceWindow }))
 );
@@ -43,7 +48,7 @@ if (typeof document !== "undefined") {
 }
 
 function WindowBootFallback({ label }: { label: string }) {
-  if (label === "screen-capture") {
+  if (label === "screen-capture" || label === "continuous-ocr") {
     return <div className="fixed inset-0 bg-transparent" aria-hidden="true" />;
   }
   return (
@@ -78,6 +83,7 @@ function HibiRoot() {
   else if (label === "popup") content = <PopupWindow initialQuery={query} />;
   else if (label === "popup-icons") content = <PopupIconsWindow initialQuery={query} />;
   else if (label === "screen-capture") content = <ScreenCaptureWindow />;
+  else if (label === "continuous-ocr") content = <ContinuousOcrOverlayWindow />;
   else if (label === "ocr-workspace") content = <OcrWorkspaceWindow />;
   else content = <StandaloneDialogWindow kind={label} query={query} />;
 

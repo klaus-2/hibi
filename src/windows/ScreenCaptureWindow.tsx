@@ -47,6 +47,10 @@ export function ScreenCaptureWindow() {
   const [dragMode, setDragMode] = useState<"none" | "draw" | "move" | "resize">("none");
   const [busy, setBusy] = useState(false);
   const [ocrLangId, setOcrLangId] = useState<number>(options?.Ocr?.OcrLanguage ?? 17);
+  const [captureMode, setCaptureMode] = useState<"standard" | "continuous">(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("mode") === "continuous" ? "continuous" : "standard";
+  });
 
   const dragDirRef = useRef("");
   const dragStartRef = useRef({ x: 0, y: 0 });
@@ -109,6 +113,9 @@ export function ScreenCaptureWindow() {
         if (!meta && isTauriRuntime()) {
           const rawMeta = await invoke<unknown>("get_captured_screen_meta").catch(() => null);
           meta = normalizeCapturedScreenMeta(rawMeta);
+        }
+        if (meta?.mode === "continuous" || meta?.mode === "standard") {
+          setCaptureMode(meta.mode);
         }
 
         if (meta && isTauriRuntime()) {
@@ -242,7 +249,7 @@ export function ScreenCaptureWindow() {
     setBusy(true);
     const pr = toPhysical(sel);
     try {
-      await emit("hibi://continuous-ocr-region", {
+      await invoke("open_continuous_ocr_overlay", {
         x: cap.x + pr.x,
         y: cap.y + pr.y,
         width: pr.width,
@@ -250,7 +257,7 @@ export function ScreenCaptureWindow() {
         ocrLangId,
       });
     } catch (err: unknown) {
-      console.warn("[Hibi ScreenCapture] Failed to emit continuous OCR region:", err);
+      console.warn("[Hibi ScreenCapture] Failed to open continuous OCR overlay:", err);
       await emit("hibi://ocr-result", { text: "", error: String(err) }).catch(() => {});
     } finally {
       setBusy(false);
@@ -371,7 +378,11 @@ export function ScreenCaptureWindow() {
         void windowControls.closeSelf("screen-capture", false);
       } else if (e.key === "Enter" && sel) {
         e.preventDefault();
-        void doOpenWorkspace();
+        if (captureMode === "continuous") {
+          void doPinContinuousRegion();
+        } else {
+          void doOpenWorkspace();
+        }
       } else if (e.key === "Delete" && sel) {
         e.preventDefault();
         setSel(null);
@@ -409,7 +420,7 @@ export function ScreenCaptureWindow() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doCopyImage, doCopyText, doOpenWorkspace, doSaveImage, sel]);
+  }, [captureMode, doCopyImage, doCopyText, doOpenWorkspace, doPinContinuousRegion, doSaveImage, sel]);
 
   const vw = Math.max(1, window.innerWidth);
   const vh = Math.max(1, window.innerHeight);
@@ -500,8 +511,13 @@ export function ScreenCaptureWindow() {
 
       {/* Hint when no selection yet */}
       {!hasSel ? (
-        <div className="hibi-glass-elevated pointer-events-none fixed left-1/2 top-6 z-20 -translate-x-1/2 px-4 py-2 text-xs font-medium text-[var(--hibi-text)] shadow-xl">
-          {t("windows.capture_hint")}
+        <div
+          data-testid="screen-capture-hint"
+          className="hibi-glass-elevated pointer-events-none fixed left-1/2 top-6 z-20 -translate-x-1/2 px-4 py-2 text-xs font-medium text-[var(--hibi-text)] shadow-xl"
+        >
+          {captureMode === "continuous"
+            ? t("continuous_ocr.overlay_select_hint")
+            : t("windows.capture_hint")}
         </div>
       ) : null}
 
@@ -565,72 +581,101 @@ export function ScreenCaptureWindow() {
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={() => void doOpenWorkspace()}
-            disabled={busy}
-            title={t("ui_windows.abrir_captura_no_workspace_ocr_editavel_en")}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--hibi-radius-ctrl)-3px)] bg-[var(--hibi-accent)] px-2.5 text-xs font-medium text-[var(--hibi-accent-fg)] hover:brightness-110"
-          >
-            <ScanText className="h-3.5 w-3.5" />
-            <span>{t("ui_windows.workspace_ocr")}</span>
-          </button>
+          {captureMode === "continuous" ? (
+            <>
+              <button
+                type="button"
+                data-testid="screen-capture-start-live-btn"
+                onClick={() => void doPinContinuousRegion()}
+                disabled={busy}
+                title={t("continuous_ocr.pin_region_tooltip")}
+                className="qt-sc-tbtn inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--hibi-radius-ctrl)-3px)] bg-[var(--hibi-accent)] px-2.5 text-xs font-medium text-[var(--hibi-accent-fg)] hover:brightness-110"
+              >
+                <ScanEye className="h-3.5 w-3.5" />
+                <span>{t("continuous_ocr.start_live_btn")}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => void doTranslate()}
-            disabled={busy}
-            title={t("translate.translate_action")}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
-          >
-            <Languages className="h-3.5 w-3.5" />
-            <span>{t("translate.translate_action")}</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => void doOpenWorkspace()}
+                disabled={busy}
+                title={t("ui_windows.abrir_captura_no_workspace_ocr_editavel_en")}
+                className="qt-sc-tbtn inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <ScanText className="h-3.5 w-3.5" />
+                <span>{t("ui_windows.workspace_ocr")}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void doOpenWorkspace()}
+                disabled={busy}
+                title={t("ui_windows.abrir_captura_no_workspace_ocr_editavel_en")}
+                className="qt-sc-tbtn inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[calc(var(--hibi-radius-ctrl)-3px)] bg-[var(--hibi-accent)] px-2.5 text-xs font-medium text-[var(--hibi-accent-fg)] hover:brightness-110"
+              >
+                <ScanText className="h-3.5 w-3.5" />
+                <span>{t("ui_windows.workspace_ocr")}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => void doPinContinuousRegion()}
-            disabled={busy}
-            title={t("continuous_ocr.pin_region_tooltip")}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
-          >
-            <ScanEye className="h-3.5 w-3.5" />
-            <span>{t("continuous_ocr.pin_region_btn")}</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => void doTranslate()}
+                disabled={busy}
+                title={t("translate.translate_action")}
+                className="qt-sc-tbtn inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>{t("translate.translate_action")}</span>
+              </button>
 
-          <button
-            type="button"
-            title={t("ui_windows.ctrl_shift_c", { v1: t("common.copy") })}
-            onClick={() => void doCopyText()}
-            disabled={busy}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
+              <button
+                type="button"
+                onClick={() => void doPinContinuousRegion()}
+                disabled={busy}
+                title={t("continuous_ocr.pin_region_tooltip")}
+                className="qt-sc-tbtn inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <ScanEye className="h-3.5 w-3.5" />
+                <span>{t("continuous_ocr.pin_region_btn")}</span>
+              </button>
 
-          <button
-            type="button"
-            title={t("ui_windows.ctrl_c", { v1: t("common.copy") })}
-            onClick={() => void doCopyImage()}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
-          >
-            <ImageIcon className="h-3.5 w-3.5" />
-          </button>
+              <button
+                type="button"
+                title={t("ui_windows.ctrl_shift_c", { v1: t("common.copy") })}
+                onClick={() => void doCopyText()}
+                disabled={busy}
+                className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
 
-          <button
-            type="button"
-            title={t("ui_windows.ctrl_s", { v1: t("common.save") })}
-            onClick={() => void doSaveImage()}
-            className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
-          >
-            <Save className="h-3.5 w-3.5" />
-          </button>
+              <button
+                type="button"
+                title={t("ui_windows.ctrl_c", { v1: t("common.copy") })}
+                onClick={() => void doCopyImage()}
+                className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                title={t("ui_windows.ctrl_s", { v1: t("common.save") })}
+                onClick={() => void doSaveImage()}
+                className="qt-sc-tbtn inline-flex h-7 items-center gap-1 rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2 text-xs text-[var(--hibi-text)] hover:bg-[var(--hibi-accent-soft)]"
+              >
+                <Save className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
 
           <button
             type="button"
             title={t("ui_windows.esc", { v1: t("common.close") })}
             onClick={() => void windowControls.closeSelf("screen-capture", false)}
-            className="qt-sc-tbtn inline-flex h-7 w-7 items-center justify-center rounded-[calc(var(--hibi-radius-ctrl)-3px)] text-[var(--hibi-text-muted)] hover:bg-red-500/20 hover:text-red-300"
+            className="qt-sc-tbtn inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[calc(var(--hibi-radius-ctrl)-3px)] text-[var(--hibi-text-muted)] hover:bg-red-500/20 hover:text-red-300"
           >
             <X className="h-3.5 w-3.5" />
           </button>

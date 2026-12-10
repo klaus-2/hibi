@@ -143,6 +143,10 @@ export function HibiStoreRuntime({ children }: { children: React.ReactNode }) {
           if (!alive) return;
           useHibiStore.getState().openOcrWorkspace();
         },
+        openContinuousOcr: () => {
+          if (!alive) return;
+          useHibiStore.getState().openContinuousOcr(null);
+        },
         openFloatingPopup: (text) => {
           if (!alive) return;
           useHibiStore.getState().openFloatingPopup(text);

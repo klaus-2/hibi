@@ -46,12 +46,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId,
     HHOOK, IsIconic, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PostThreadMessageW,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETWORKAREA,
-    SW_RESTORE, SW_SHOW, SetForegroundWindow, SetWindowsHookExW, ShowWindow,
-    SystemParametersInfoW, TranslateMessage,
+    SW_RESTORE, SW_SHOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowsHookExW,
+    ShowWindow, SystemParametersInfoW, TranslateMessage,
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WindowFromPoint,
 };
 
+#[cfg(target_os = "windows")]
+const WDA_NONE: u32 = 0x00000000;
+#[cfg(target_os = "windows")]
+const WDA_EXCLUDEFROMCAPTURE: u32 = 0x00000011;
 #[cfg(target_os = "windows")]
 const CF_DIB_ID: u32 = 8;
 #[cfg(target_os = "windows")]
@@ -738,6 +742,20 @@ pub fn bring_window_to_foreground(hwnd_raw: isize) {
 }
 
 #[cfg(target_os = "windows")]
+pub fn set_window_exclude_from_capture(hwnd_raw: isize, exclude: bool) -> bool {
+    if hwnd_raw == 0 {
+        return false;
+    }
+    let hwnd = hwnd_raw as HWND;
+    let affinity = if exclude {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
+    unsafe { SetWindowDisplayAffinity(hwnd, affinity) != 0 }
+}
+
+#[cfg(target_os = "windows")]
 pub fn is_foreground_desktop_or_own() -> (bool, bool) {
     let own_pid = HOOK_STATE
         .read()
@@ -986,6 +1004,11 @@ pub fn open_url_with_browser(url: &str, browser_id: &str) {
 
 #[cfg(not(target_os = "windows"))]
 pub fn bring_window_to_foreground(_hwnd_raw: isize) {}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_window_exclude_from_capture(_hwnd_raw: isize, _exclude: bool) -> bool {
+    false
+}
 
 #[cfg(not(target_os = "windows"))]
 pub fn is_foreground_desktop_or_own() -> (bool, bool) {

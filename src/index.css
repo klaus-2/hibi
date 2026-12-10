@@ -88,7 +88,10 @@ html[dir="rtl"] body {
 
 html[data-window="screen-capture"],
 html[data-window="screen-capture"] body,
-html[data-window="screen-capture"] #root {
+html[data-window="screen-capture"] #root,
+html[data-window="continuous-ocr"],
+html[data-window="continuous-ocr"] body,
+html[data-window="continuous-ocr"] #root {
   background: transparent;
 }
 

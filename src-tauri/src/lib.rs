@@ -86,7 +86,8 @@ use crate::win32_hooks::{
     get_virtual_screen_rect, get_window_at_cursor_info, get_work_area_rect,
     is_foreground_desktop_or_own, open_url_with_browser, replace_selected_text, send_unicode_text,
     set_clipboard_image_rgba, set_clipboard_text,
-    set_hotkey_recording as set_hook_hotkey_recording, start_global_hooks, update_hook_config,
+    set_hotkey_recording as set_hook_hotkey_recording, set_window_exclude_from_capture,
+    start_global_hooks, update_hook_config,
     validate_hotkeys_no_conflicts, HookEvent, HotkeySpec, WindowInspectInfo,
 };
 use base64::Engine;
@@ -116,6 +117,7 @@ pub struct CapturedScreen {
     pub rgba: Vec<u8>,
     pub preview_bytes: Vec<u8>,
     pub preview_mime: String,
+    pub mode: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +128,28 @@ pub struct CapturedScreenMeta {
     pub width: i32,
     pub height: i32,
     pub mime: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinuousOcrRegionDto {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub ocr_lang_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinuousOcrFrameResultDto {
+    pub changed: bool,
+    pub mean_abs_diff: f32,
+    pub changed_cell_ratio: f32,
+    pub width: u32,
+    pub height: u32,
+    pub image_base64: Option<String>,
 }
 
 impl CapturedScreen {
@@ -137,6 +161,7 @@ impl CapturedScreen {
             width: self.width,
             height: self.height,
             mime: self.preview_mime.clone(),
+            mode: self.mode.clone(),
         }
     }
 
@@ -209,6 +234,8 @@ pub struct AppState {
     pub capture_seq: Arc<AtomicU64>,
     pub app_exiting: Arc<AtomicBool>,
     pub pending_ocr_workspace: Arc<Mutex<Option<OcrWorkspacePayloadDto>>>,
+    pub continuous_ocr_region: Arc<Mutex<Option<ContinuousOcrRegionDto>>>,
+    pub continuous_ocr_prev_luma: Arc<Mutex<Option<Vec<u8>>>>,
     pub updater: Arc<UpdaterRuntime>,
     pub secret_storage: Arc<RwLock<SecretStorageStatus>>,
     pub health: Arc<system_health::SystemHealthManager>,
@@ -302,6 +329,8 @@ impl AppState {
             capture_seq: Arc::new(AtomicU64::new(0)),
             app_exiting: Arc::new(AtomicBool::new(false)),
             pending_ocr_workspace: Arc::new(Mutex::new(None)),
+            continuous_ocr_region: Arc::new(Mutex::new(None)),
+            continuous_ocr_prev_luma: Arc::new(Mutex::new(None)),
             updater: Arc::new(UpdaterRuntime::new()),
             secret_storage: Arc::new(RwLock::new(secret_storage)),
             health: Arc::new(system_health::SystemHealthManager::new()),
@@ -2136,6 +2165,286 @@ async fn capture_screen_region_fast(
     Ok(format!("data:image/png;base64,{b64}"))
 }
 
+fn compute_rgba_luma_grid_32x16(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
+    const GRID_W: usize = 32;
+    const GRID_H: usize = 16;
+    let mut grid = vec![0u8; GRID_W * GRID_H];
+    if width == 0 || height == 0 || rgba.len() < width.saturating_mul(height).saturating_mul(4) {
+        return grid;
+    }
+    for gy in 0..GRID_H {
+        let y0 = (gy * height) / GRID_H;
+        let y1 = (((gy + 1) * height) / GRID_H).max(y0 + 1).min(height);
+        for gx in 0..GRID_W {
+            let x0 = (gx * width) / GRID_W;
+            let x1 = (((gx + 1) * width) / GRID_W).max(x0 + 1).min(width);
+            let mut sum: u64 = 0;
+            let mut count: u64 = 0;
+            for py in y0..y1 {
+                let row = py * width * 4;
+                for px in x0..x1 {
+                    let i = row + px * 4;
+                    let r = rgba[i] as u64;
+                    let g = rgba[i + 1] as u64;
+                    let b = rgba[i + 2] as u64;
+                    // Rec. 709 integer luma approximation (2126*R + 7152*G + 722*B) / 10000
+                    sum += (r * 2126 + g * 7152 + b * 722) / 10000;
+                    count += 1;
+                }
+            }
+            grid[gy * GRID_W + gx] = if count > 0 { (sum / count) as u8 } else { 0 };
+        }
+    }
+    grid
+}
+
+#[tauri::command]
+async fn capture_continuous_ocr_frame(
+    state: State<'_, AppState>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    mean_diff_threshold: Option<f32>,
+    cell_delta_cutoff: Option<u8>,
+    min_changed_cell_ratio: Option<f32>,
+    reset_diff: Option<bool>,
+) -> Result<ContinuousOcrFrameResultDto, String> {
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err("Invalid continuous OCR capture region dimensions".to_string());
+    }
+    let w_u32 = width as u32;
+    let h_u32 = height as u32;
+    let rgba = tauri::async_runtime::spawn_blocking(move || {
+        capture_screen_region_rgba(x, y, width, height)
+    })
+    .await
+    .map_err(|e| format!("Continuous OCR capture join error: {e}"))??;
+
+    let grid = compute_rgba_luma_grid_32x16(&rgba, w_u32 as usize, h_u32 as usize);
+    let prev_opt = {
+        let mut guard = state
+            .continuous_ocr_prev_luma
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if reset_diff.unwrap_or(false) {
+            *guard = None;
+        }
+        let prev = guard.clone();
+        *guard = Some(grid.clone());
+        prev
+    };
+
+    let mean_thresh = mean_diff_threshold.unwrap_or(5.0).clamp(0.5, 64.0);
+    let delta_cut = cell_delta_cutoff.unwrap_or(14).clamp(2, 128);
+    let ratio_thresh = min_changed_cell_ratio.unwrap_or(0.025).clamp(0.002, 0.9);
+
+    let (changed, mean_abs_diff, changed_cell_ratio) = match prev_opt {
+        None => (true, 255.0_f32, 1.0_f32),
+        Some(prev) if prev.len() != grid.len() => (true, 255.0_f32, 1.0_f32),
+        Some(prev) => {
+            let mut sum_abs: u64 = 0;
+            let mut changed_cells: usize = 0;
+            for (&a, &b) in prev.iter().zip(grid.iter()) {
+                let d = a.abs_diff(b);
+                sum_abs += d as u64;
+                if d >= delta_cut {
+                    changed_cells += 1;
+                }
+            }
+            let total = grid.len().max(1) as f32;
+            let mean = (sum_abs as f32) / total;
+            let ratio = (changed_cells as f32) / total;
+            (mean >= mean_thresh || ratio >= ratio_thresh, mean, ratio)
+        }
+    };
+
+    if !changed {
+        return Ok(ContinuousOcrFrameResultDto {
+            changed: false,
+            mean_abs_diff,
+            changed_cell_ratio,
+            width: w_u32,
+            height: h_u32,
+            image_base64: None,
+        });
+    }
+
+    let png_bytes = tauri::async_runtime::spawn_blocking(move || {
+        encode_rgba_to_fast_png(&rgba, w_u32, h_u32)
+    })
+    .await
+    .map_err(|e| format!("Continuous OCR PNG encode join error: {e}"))??;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    Ok(ContinuousOcrFrameResultDto {
+        changed: true,
+        mean_abs_diff,
+        changed_cell_ratio,
+        width: w_u32,
+        height: h_u32,
+        image_base64: Some(b64),
+    })
+}
+
+#[tauri::command]
+fn get_continuous_ocr_region(state: State<'_, AppState>) -> Option<ContinuousOcrRegionDto> {
+    state
+        .continuous_ocr_region
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn update_continuous_ocr_region(
+    state: State<'_, AppState>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    ocr_lang_id: Option<i32>,
+) -> Result<(), String> {
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err("Invalid continuous OCR region dimensions".to_string());
+    }
+    if let Ok(mut g) = state.continuous_ocr_region.lock() {
+        let next_lang = ocr_lang_id.or_else(|| g.as_ref().and_then(|r| r.ocr_lang_id));
+        *g = Some(ContinuousOcrRegionDto {
+            x,
+            y,
+            width,
+            height,
+            ocr_lang_id: next_lang,
+        });
+    }
+    if let Ok(mut prev) = state.continuous_ocr_prev_luma.lock() {
+        *prev = None;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_continuous_ocr_click_through(app: AppHandle, ignore: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("continuous-ocr") {
+        win.set_ignore_cursor_events(ignore)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_continuous_ocr_overlay(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    ocr_lang_id: Option<i32>,
+) -> Result<(), String> {
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return Err("Invalid continuous OCR region dimensions".to_string());
+    }
+    let region = ContinuousOcrRegionDto {
+        x,
+        y,
+        width,
+        height,
+        ocr_lang_id,
+    };
+    if let Ok(mut g) = state.continuous_ocr_region.lock() {
+        *g = Some(region.clone());
+    }
+    if let Ok(mut prev) = state.continuous_ocr_prev_luma.lock() {
+        *prev = None;
+    }
+
+    let work = get_monitor_work_area_at(x + width / 2, y + height / 2);
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    let hud_w = (width as f64).clamp(440.0 * scale, 780.0 * scale);
+    let hud_h = 200.0 * scale;
+    let margin = 12.0 * scale;
+    let work_x = work.0 as f64;
+    let work_y = work.1 as f64;
+    let work_right = work_x + (work.2 as f64);
+    let work_bottom = work_y + (work.3 as f64);
+
+    let below_y = (y + height) as f64 + margin;
+    let above_y = (y as f64) - hud_h - margin;
+    let pos_y = if below_y + hud_h <= work_bottom - margin {
+        below_y
+    } else if above_y >= work_y + margin {
+        above_y
+    } else {
+        (work_bottom - hud_h - margin).max(work_y + margin)
+    };
+    let center_x = (x as f64) + (width as f64 - hud_w) / 2.0;
+    let pos_x = center_x.clamp(
+        work_x + margin,
+        (work_right - hud_w - margin).max(work_x + margin),
+    );
+
+    if let Some(existing) = app.get_webview_window("continuous-ocr") {
+        let _ = existing.set_ignore_cursor_events(false);
+        let _ = existing.set_size(Size::Physical(PhysicalSize::new(
+            hud_w.round() as u32,
+            hud_h.round() as u32,
+        )));
+        let _ = existing.set_position(Position::Physical(PhysicalPosition::new(
+            pos_x.round() as i32,
+            pos_y.round() as i32,
+        )));
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = existing.hwnd() {
+            let _ = set_window_exclude_from_capture(hwnd.0 as isize, true);
+        }
+        let _ = existing.show();
+        let _ = existing.set_always_on_top(true);
+        let _ = existing.emit("hibi://continuous-ocr-updated", &region);
+        return Ok(());
+    }
+
+    let active_theme = active_hibi_theme(&app);
+    let win = WebviewWindowBuilder::new(
+        &app,
+        "continuous-ocr",
+        WebviewUrl::App("index.html?window=continuous-ocr".into()),
+    )
+    .title("Hibi Live OCR")
+    .inner_size(hud_w / scale, hud_h / scale)
+    .position(pos_x / scale, pos_y / scale)
+    .decorations(false)
+    .transparent(true)
+    .resizable(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(true)
+    .visible(true)
+    .initialization_script(&theme_init_script(&active_theme))
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(
+        pos_x.round() as i32,
+        pos_y.round() as i32,
+    )));
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(
+        hud_w.round() as u32,
+        hud_h.round() as u32,
+    )));
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        let _ = set_window_exclude_from_capture(hwnd.0 as isize, true);
+    }
+    let _ = win.emit("hibi://continuous-ocr-updated", &region);
+    Ok(())
+}
+
 #[tauri::command]
 async fn get_captured_screen(
     app: AppHandle,
@@ -2166,6 +2475,7 @@ async fn get_captured_screen(
         rgba,
         preview_bytes,
         preview_mime,
+        mode: "standard".to_string(),
     };
     let res = VirtualScreenCapture {
         data_url: stored.to_data_url(),
@@ -3182,6 +3492,7 @@ fn is_pooled_secondary_window(label: &str) -> bool {
     matches!(
         label,
         "screen-capture"
+            | "continuous-ocr"
             | "options"
             | "about"
             | "dictionary"
@@ -3206,9 +3517,19 @@ fn hide_pooled_window(app: &AppHandle, label: &str) {
             }
         }
     }
+    if label == "continuous-ocr" {
+        if let Some(st) = app.try_state::<AppState>() {
+            if let Ok(mut prev) = st.continuous_ocr_prev_luma.lock() {
+                *prev = None;
+            }
+        }
+    }
     if let Some(win) = app.get_webview_window(label) {
+        if label == "continuous-ocr" {
+            let _ = win.set_ignore_cursor_events(false);
+        }
         let _ = win.hide();
-        if label == "screen-capture" {
+        if label == "screen-capture" || label == "continuous-ocr" {
             let _ = win.emit("hibi://window-hidden", label);
         }
     }
@@ -3766,7 +4087,16 @@ fn open_window_kind(app: &AppHandle, kind: &str, query: Option<String>) {
 }
 
 fn launch_screen_capture(app: &AppHandle) {
+    launch_screen_capture_with_mode(app, "standard");
+}
+
+fn launch_screen_capture_with_mode(app: &AppHandle, mode: &str) {
     let app_clone = app.clone();
+    let capture_mode = if mode == "continuous" {
+        "continuous".to_string()
+    } else {
+        "standard".to_string()
+    };
     tauri::async_runtime::spawn(async move {
         if let Some(existing) = app_clone.get_webview_window("screen-capture") {
             if existing.is_visible().unwrap_or(false) {
@@ -3810,6 +4140,7 @@ fn launch_screen_capture(app: &AppHandle) {
             rgba,
             preview_bytes,
             preview_mime,
+            mode: capture_mode.clone(),
         };
         let meta = stored.meta();
 
@@ -3834,10 +4165,15 @@ fn launch_screen_capture(app: &AppHandle) {
             .flatten()
             .map(|m| m.scale_factor())
             .unwrap_or(1.0);
+        let url_str = if capture_mode == "continuous" {
+            "index.html?window=screen-capture&mode=continuous"
+        } else {
+            "index.html?window=screen-capture"
+        };
         if let Ok(win) = WebviewWindowBuilder::new(
             &app_clone,
             "screen-capture",
-            WebviewUrl::App("index.html?window=screen-capture".into()),
+            WebviewUrl::App(url_str.into()),
         )
         .title("Screen Capture")
         .inner_size(vw as f64 / scale, vh as f64 / scale)
@@ -3992,8 +4328,8 @@ fn get_window_query(state: State<'_, AppState>, label: String) -> Option<String>
 }
 
 #[tauri::command]
-fn open_screen_capture(app: AppHandle) {
-    launch_screen_capture(&app);
+fn open_screen_capture(app: AppHandle, mode: Option<String>) {
+    launch_screen_capture_with_mode(&app, mode.as_deref().unwrap_or("standard"));
 }
 
 #[tauri::command]
@@ -5303,6 +5639,11 @@ pub fn run() {
             get_captured_screen_meta,
             get_captured_screen_bytes,
             capture_screen_region_fast,
+            capture_continuous_ocr_frame,
+            get_continuous_ocr_region,
+            update_continuous_ocr_region,
+            set_continuous_ocr_click_through,
+            open_continuous_ocr_overlay,
             ocr_capture_region,
             screen_capture_translate,
             screen_capture_open_workspace,

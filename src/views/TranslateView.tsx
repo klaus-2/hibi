@@ -29,8 +29,7 @@ import {
   VolumeX,
   Wand2,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { HibiTranslateMotion } from "@/components/mascot/HibiTranslateMotion";
+import { LazyHibiTranslateMotion as HibiTranslateMotion } from "@/components/mascot/LazyMascotMotion";
 import {
   MASCOT_IDLE_SLEEP_MS,
   MASCOT_SAMPLE_PHRASES,
@@ -2819,20 +2818,14 @@ export function TranslateView({
                   className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-4 text-center"
                 >
                   <div className="pointer-events-auto relative flex flex-col items-center">
-                    <AnimatePresence>
-                      {mascotBubbleText ? (
-                        <motion.div
-                          key={mascotBubbleText}
-                          initial={{ opacity: 0, y: 6, scale: 0.94 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: -4, scale: 0.95 }}
-                          transition={{ duration: 0.18 }}
-                          className="mb-1.5 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/95 px-2.5 py-1 text-[11px] font-medium text-[var(--hibi-text)] shadow-sm"
-                        >
-                          {mascotBubbleText}
-                        </motion.div>
-                      ) : null}
-                    </AnimatePresence>
+                    {mascotBubbleText ? (
+                      <div
+                        key={mascotBubbleText}
+                        className="mb-1.5 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/95 px-2.5 py-1 text-[11px] font-medium text-[var(--hibi-text)] shadow-sm transition-all duration-150"
+                      >
+                        {mascotBubbleText}
+                      </div>
+                    ) : null}
 
                     <HibiTranslateMotion
                       mood={mascotMood}

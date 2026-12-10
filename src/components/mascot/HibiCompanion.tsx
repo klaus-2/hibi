@@ -1,6 +1,6 @@
 import { HibiChibi } from "@brand/HibiChibi";
 import type { HibiPose } from "@brand/types";
-import { HibiTranslateMotion } from "./HibiTranslateMotion";
+import { LazyHibiTranslateMotion as HibiTranslateMotion } from "./LazyMascotMotion";
 import {
   getLocalizedMascotMoodLabel,
   type HibiTranslatorMood,

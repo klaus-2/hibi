@@ -46,32 +46,50 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) {
-            return "vendor-react";
-          }
-          if (id.includes("/zustand/")) return "vendor-zustand";
-          if (id.includes("/remotion/") || id.includes("/@remotion/")) {
-            return "vendor-remotion";
-          }
-          if (
-            id.includes("/pdfjs-dist/") ||
-            id.includes("/pdf-lib/") ||
-            id.includes("/@pdf-lib/") ||
-            id.includes("/jszip/")
-          ) {
-            return "vendor-pdf";
-          }
-          if (id.includes("/tesseract.js/")) return "vendor-ocr";
-          if (id.includes("/motion/") || id.includes("/framer-motion/")) {
-            return "vendor-motion";
-          }
-          if (id.includes("/radix-ui/") || id.includes("/@radix-ui/")) {
-            return "vendor-ui";
-          }
-          if (id.includes("/lucide-react/")) return "vendor-icons";
-          return undefined;
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: "vendor-react",
+              priority: 40,
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: "vendor-zustand",
+              priority: 30,
+              test: /[\\/]node_modules[\\/]zustand[\\/]/,
+            },
+            {
+              name: "vendor-ui",
+              priority: 30,
+              test: /[\\/]node_modules[\\/](radix-ui|@radix-ui)[\\/]/,
+            },
+            {
+              name: "vendor-icons",
+              priority: 25,
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+            },
+            {
+              name: "vendor-motion",
+              priority: 20,
+              test: /[\\/]node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/,
+            },
+            {
+              name: "vendor-zip",
+              priority: 22,
+              test: /[\\/]node_modules[\\/]jszip[\\/]/,
+            },
+            {
+              name: "vendor-pdf",
+              priority: 20,
+              test: /[\\/]node_modules[\\/](pdfjs-dist|pdf-lib|@pdf-lib|pako)[\\/]/,
+            },
+            {
+              name: "vendor-ocr",
+              priority: 20,
+              test: /[\\/]node_modules[\\/]tesseract\.js[\\/]/,
+            },
+          ],
         },
       },
     },

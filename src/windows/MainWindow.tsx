@@ -21,7 +21,7 @@ import { domEventToWinVk } from "@/lib/utils";
 import { encodeHotkeyCode } from "@/lib/settings/hotkeyConflicts";
 import { GlobalFileDropController } from "@/components/fileDrop/GlobalFileDropController";
 import { DuplicateInstanceBanner } from "@/components/system/DuplicateInstanceBanner";
-import { SidebarPeekMotion } from "@/components/mascot/SidebarPeekMotion";
+import { LazySidebarPeekMotion as SidebarPeekMotion } from "@/components/mascot/LazyMascotMotion";
 import { Titlebar } from "@/components/ui/Titlebar";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { TranslateView } from "@/views/TranslateView";

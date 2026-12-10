@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   AlertTriangle,
   Check,
@@ -17,20 +17,6 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { ServicesManagerPanel } from "@/components/services/ServicesManagerPanel";
-import { HealthCheckPanel } from "@/components/services/HealthCheckPanel";
-import { HostTimeoutManager } from "@/components/services/HostTimeoutManager";
-import { UpdateSettingsSection } from "@/components/updates/UpdateSettingsSection";
-import { LanguageEditorPanel } from "@/components/i18n/LanguageEditorPanel";
-import { SingleInstanceSettingsSection } from "@/components/system/SingleInstanceSettingsSection";
-import { CrossPlatformEnginesCard } from "@/components/system/CrossPlatformEnginesCard";
-import { OfflineOcrModelsCard } from "@/components/ocr/OfflineOcrModelsCard";
-import { SettingsSearchResults } from "@/components/settings/SettingsSearchResults";
-import { UsageQuotaPanel } from "@/components/settings/UsageQuotaPanel";
-import { SourceLanguageRoutingPanel } from "@/components/settings/SourceLanguageRoutingPanel";
-import { TranslationCacheCard } from "@/components/settings/TranslationCacheCard";
-import { PopupBlocklistPanel } from "@/components/settings/PopupBlocklistPanel";
-import { GlossaryPanel } from "@/components/settings/GlossaryPanel";
 import {
   HotkeyConflictModalNotice,
   HotkeyConflictSummaryBanner,
@@ -106,6 +92,126 @@ import type {
   Options,
   WindowInspectInfo,
 } from "@/types/hibi";
+
+function SettingsPanelFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="h-36 w-full animate-pulse rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/50"
+    />
+  );
+}
+
+function withSettingsSuspense<P extends object>(
+  LazyComp: ComponentType<P>
+): ComponentType<P> {
+  return function SuspendedSettingsPanel(props: P) {
+    return (
+      <Suspense fallback={<SettingsPanelFallback />}>
+        <LazyComp {...props} />
+      </Suspense>
+    );
+  };
+}
+
+const ServicesManagerPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/services/ServicesManagerPanel").then((m) => ({
+      default: m.ServicesManagerPanel,
+    }))
+  )
+);
+const HealthCheckPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/services/HealthCheckPanel").then((m) => ({
+      default: m.HealthCheckPanel,
+    }))
+  )
+);
+const HostTimeoutManager = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/services/HostTimeoutManager").then((m) => ({
+      default: m.HostTimeoutManager,
+    }))
+  )
+);
+const UpdateSettingsSection = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/updates/UpdateSettingsSection").then((m) => ({
+      default: m.UpdateSettingsSection,
+    }))
+  )
+);
+const LanguageEditorPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/i18n/LanguageEditorPanel").then((m) => ({
+      default: m.LanguageEditorPanel,
+    }))
+  )
+);
+const SingleInstanceSettingsSection = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/system/SingleInstanceSettingsSection").then((m) => ({
+      default: m.SingleInstanceSettingsSection,
+    }))
+  )
+);
+const CrossPlatformEnginesCard = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/system/CrossPlatformEnginesCard").then((m) => ({
+      default: m.CrossPlatformEnginesCard,
+    }))
+  )
+);
+const OfflineOcrModelsCard = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/ocr/OfflineOcrModelsCard").then((m) => ({
+      default: m.OfflineOcrModelsCard,
+    }))
+  )
+);
+const SettingsSearchResults = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/SettingsSearchResults").then((m) => ({
+      default: m.SettingsSearchResults,
+    }))
+  )
+);
+const UsageQuotaPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/UsageQuotaPanel").then((m) => ({
+      default: m.UsageQuotaPanel,
+    }))
+  )
+);
+const SourceLanguageRoutingPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/SourceLanguageRoutingPanel").then((m) => ({
+      default: m.SourceLanguageRoutingPanel,
+    }))
+  )
+);
+const TranslationCacheCard = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/TranslationCacheCard").then((m) => ({
+      default: m.TranslationCacheCard,
+    }))
+  )
+);
+const PopupBlocklistPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/PopupBlocklistPanel").then((m) => ({
+      default: m.PopupBlocklistPanel,
+    }))
+  )
+);
+const GlossaryPanel = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/GlossaryPanel").then((m) => ({
+      default: m.GlossaryPanel,
+    }))
+  )
+);
 
 const HOTKEY_ROWS: [number, HotKeyField, string][] = [
   [0, "HotKeyMainWindow", "ui_settings.hk_main_window"],

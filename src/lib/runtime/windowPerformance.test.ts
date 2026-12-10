@@ -267,4 +267,47 @@ describe("windowPerformance policies & lifecycle helpers", () => {
       "src/lib/tauri.ts must dynamically import @/lib/webRuntime on demand"
     );
   });
+
+  it("keeps vendor-motion out of startup entry views and code-splits heavy SettingsView sub-panels", () => {
+    const srcRoot = path.join(process.cwd(), "src");
+    const startupEntryFiles = [
+      path.join(srcRoot, "windows", "MainWindow.tsx"),
+      path.join(srcRoot, "views", "TranslateView.tsx"),
+      path.join(srcRoot, "components", "mascot", "HibiCompanion.tsx"),
+    ];
+
+    for (const filePath of startupEntryFiles) {
+      const source = fs.readFileSync(filePath, "utf8");
+      const rel = path.relative(process.cwd(), filePath).replace(/\\/g, "/");
+      assert.doesNotMatch(
+        source,
+        /^\s*import\s+(?!type\b)[\s\S]*?from\s+["']motion\/react["']/m,
+        `${rel} must not statically import motion/react (keeps 489 KB vendor-motion out of critical startup path)`
+      );
+      assert.doesNotMatch(
+        source,
+        /^\s*import\s+(?!type\b)[\s\S]*?from\s+["'](?:\.\/|@\/components\/mascot\/)(?:HibiTranslateMotion|SidebarPeekMotion)["']/m,
+        `${rel} must use LazyMascotMotion instead of eagerly importing motion mascot components`
+      );
+    }
+
+    const settingsSrc = fs.readFileSync(path.join(srcRoot, "views", "SettingsView.tsx"), "utf8");
+    for (const lazyPanel of [
+      "@/components/services/ServicesManagerPanel",
+      "@/components/i18n/LanguageEditorPanel",
+      "@/components/settings/GlossaryPanel",
+      "@/components/updates/UpdateSettingsSection",
+      "@/components/ocr/OfflineOcrModelsCard",
+    ]) {
+      assert.doesNotMatch(
+        settingsSrc,
+        new RegExp(`^\\s*import\\s+\\{[^}]+\\}\\s+from\\s+["']${lazyPanel.replace(/\//g, "\\/")}["']`, "m"),
+        `SettingsView must not statically import ${lazyPanel}`
+      );
+      assert.ok(
+        settingsSrc.includes(`import("${lazyPanel}")`),
+        `SettingsView must dynamically lazy-load ${lazyPanel}`
+      );
+    }
+  });
 });

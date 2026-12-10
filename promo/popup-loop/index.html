@@ -2,55 +2,559 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=960, height=540" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <meta name="viewport" content="width=960, height=540, initial-scale=1.0" />
+    <title>Hibi — Real Light Theme Floating Popup Loop (Hyperframes)</title>
     <style>
       * {
+        box-sizing: border-box;
         margin: 0;
         padding: 0;
-        box-sizing: border-box;
       }
+
+      :root {
+        --paper: #faf8fc;
+        --paper-card: #ffffff;
+        --paper-subtle: #f2eef8;
+        --ink: #1e1a2e;
+        --ink-muted: #645c7a;
+        --accent: #6c5ce7;
+        --accent-soft: #ede9fe;
+        --accent-sel: #ddd6fe;
+        --border: rgba(34, 26, 62, 0.11);
+      }
+
       html,
-      body,
-      #root {
+      body {
         width: 960px;
         height: 540px;
         overflow: hidden;
-        background: #13111b;
-        font-family: "Plus Jakarta Sans", "Segoe UI Variable Display", system-ui, sans-serif;
-        color: #f3effa;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .stage {
+        position: relative;
+        width: 960px;
+        height: 540px;
+        background:
+          radial-gradient(640px 380px at 15% 12%, rgba(108, 92, 231, 0.08), transparent 65%),
+          radial-gradient(620px 360px at 88% 88%, rgba(167, 139, 250, 0.1), transparent 68%),
+          var(--paper);
+        overflow: hidden;
+      }
+
+      /* Simulated host desktop app (Light Daylight Reader) */
+      .host-doc {
+        position: absolute;
+        left: 44px;
+        top: 32px;
+        right: 44px;
+        bottom: 36px;
+        border-radius: 16px;
+        background: var(--paper-card);
+        border: 1px solid var(--border);
+        box-shadow: 0 22px 48px -18px rgba(34, 26, 62, 0.12);
+        overflow: hidden;
+      }
+
+      .host-chrome {
+        height: 40px;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #f6f3fb;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .traffic-dots {
+        display: flex;
+        gap: 7px;
+      }
+
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(34, 26, 62, 0.16);
+      }
+
+      .host-title {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--ink-muted);
+      }
+
+      .host-badge {
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 10.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+
+      .host-body {
+        padding: 18px 40px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .doc-kicker {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .doc-heading {
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+      }
+
+      .doc-para {
+        font-size: 14.5px;
+        line-height: 1.62;
+        color: var(--ink-muted);
+      }
+
+      .selectable-wrap {
+        position: relative;
+        display: inline-block;
+        padding: 2px 6px;
+        margin: 0 -6px;
+        border-radius: 6px;
+        color: var(--ink);
+        font-weight: 700;
+      }
+
+      .selection-bg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 0%;
+        border-radius: 6px;
+        background: var(--accent-sel);
+        z-index: 0;
+      }
+
+      .selectable-text {
+        position: relative;
+        z-index: 1;
+      }
+
+      /* Keycaps overlay (Ctrl + C + C) */
+      .keycaps {
+        position: absolute;
+        left: 50%;
+        bottom: 52px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 16px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid rgba(108, 92, 231, 0.25);
+        box-shadow: 0 18px 34px -10px rgba(34, 26, 62, 0.2);
+        z-index: 20;
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+
+      .keycap {
+        min-width: 34px;
+        padding: 5px 11px;
+        text-align: center;
+        border-radius: 8px;
+        background: var(--paper-subtle);
+        border: 1px solid rgba(34, 26, 62, 0.16);
+        box-shadow: 0 3px 0 rgba(34, 26, 62, 0.14);
+        font-size: 13px;
+        font-weight: 800;
+        color: var(--ink);
+      }
+
+      .keycap.pressed {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
+        box-shadow: 0 1px 0 rgba(67, 56, 202, 0.6);
+        transform: translateY(2px);
+      }
+
+      .key-sep {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--ink-muted);
+      }
+
+      .key-hint {
+        margin-left: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+
+      /* Real Light-Theme Floating Popup container */
+      .popup-stage {
+        position: absolute;
+        left: 225px;
+        top: 192px;
+        width: 510px;
+        height: 316px;
+        z-index: 30;
+        opacity: 0;
+        transform-origin: center top;
+        will-change: transform, opacity;
+      }
+
+      /* Hibi peek mascot perched on top-right bezel of the popup */
+      .mascot-peek {
+        position: absolute;
+        right: 18px;
+        top: -70px;
+        width: 98px;
+        height: 98px;
+        z-index: 1;
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+
+      .mascot-peek img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        filter: drop-shadow(0 8px 16px rgba(34, 26, 62, 0.18));
+      }
+
+      .popup-frame {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        height: 100%;
+        border-radius: 16px;
+        overflow: hidden;
+        background: #ffffff;
+        box-shadow:
+          0 30px 64px -16px rgba(34, 26, 62, 0.28),
+          0 10px 24px -6px rgba(34, 26, 62, 0.12),
+          0 0 0 1px rgba(108, 92, 231, 0.22);
+      }
+
+      .popup-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      #popup-ms {
+        opacity: 0;
+      }
+
+      /* Copied toast badge floating cleanly above footer buttons */
+      .copied-pill {
+        position: absolute;
+        right: 18px;
+        bottom: 54px;
+        z-index: 40;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: #16a34a;
+        color: #ffffff;
+        font-size: 11.5px;
+        font-weight: 800;
+        box-shadow: 0 10px 22px rgba(22, 163, 74, 0.34);
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+
+      /* Crisp vector cursor + click ripple */
+      .cursor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 24px;
+        height: 24px;
+        z-index: 50;
+        pointer-events: none;
+        opacity: 0;
+        filter: drop-shadow(0 4px 6px rgba(28, 23, 43, 0.28));
+        will-change: transform, opacity;
+      }
+
+      .ripple {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 34px;
+        height: 34px;
+        margin-left: -17px;
+        margin-top: -17px;
+        border-radius: 999px;
+        border: 2.5px solid var(--accent);
+        background: rgba(108, 92, 231, 0.16);
+        z-index: 48;
+        opacity: 0;
+        pointer-events: none;
+        will-change: transform, opacity;
       }
     </style>
   </head>
   <body>
     <div
-      id="root"
-      data-composition-id="hibi-popup-loop"
-      data-start="0"
-      data-duration="6"
+      class="stage"
+      id="stage"
+      data-composition-id="hibi-light-popup-loop"
       data-width="960"
       data-height="540"
-      data-fps="30"
+      data-fps="20"
+      data-duration="6"
     >
-      <div
-        id="popup-scene"
-        data-composition-id="popup-scene"
-        data-composition-src="compositions/popup-scene.html"
-        data-start="0"
-        data-duration="6"
-        data-track-index="0"
-        data-track-kind="graphics"
-        data-width="960"
-        data-height="540"
-      ></div>
+      <!-- Simulated Light Desktop App Behind Popup -->
+      <div class="host-doc">
+        <div class="host-chrome">
+          <div class="traffic-dots">
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </div>
+          <div class="host-title">release-notes-ja.md — Notes</div>
+          <div class="host-badge">Any Desktop App</div>
+        </div>
+        <div class="host-body">
+          <div class="doc-kicker">Instant Selection Hook · Zero Focus Loss</div>
+          <div class="doc-heading">Select text anywhere and press Ctrl + C + C</div>
+          <p class="doc-para">
+            Hibi stays quietly in your system tray until you select a phrase in your browser, PDF reader, IDE, or chat client:
+          </p>
+          <p class="doc-para">
+            <span class="selectable-wrap">
+              <span class="selection-bg" id="sel-bg"></span>
+              <span class="selectable-text">毎日の翻訳をもっと速く、美しく。</span>
+            </span>
+          </p>
+          <p class="doc-para" style="opacity: 0.65;">
+            Switch engines live, pick Natural / Formal / Short rewrites, listen with neural TTS, or replace text inline without switching windows.
+          </p>
+        </div>
+      </div>
+
+      <!-- Animated Keycaps -->
+      <div class="keycaps" id="keycaps">
+        <span class="keycap" id="k-ctrl">Ctrl</span>
+        <span class="key-sep">+</span>
+        <span class="keycap" id="k-c1">C</span>
+        <span class="key-sep">+</span>
+        <span class="keycap" id="k-c2">C</span>
+        <span class="key-hint">Summon Hibi Popup</span>
+      </div>
+
+      <!-- Real Light-Theme Floating Popup + Hibi Peek Mascot -->
+      <div class="popup-stage" id="popup-stage">
+        <div class="mascot-peek" id="mascot-peek">
+          <img src="assets/mascot/hibi-peek-sticker.png" alt="Hibi Peek Mascot" />
+        </div>
+        <div class="popup-frame">
+          <img
+            class="popup-img"
+            id="popup-google"
+            src="assets/screens/02-popup-google.png"
+            alt="Hibi Real Floating Popup Google Engine"
+          />
+          <img
+            class="popup-img"
+            id="popup-ms"
+            src="assets/screens/02-popup-ms.png"
+            alt="Hibi Real Floating Popup Microsoft Engine"
+          />
+          <div class="copied-pill" id="copied-pill">Copied to clipboard</div>
+        </div>
+      </div>
+
+      <!-- Click ripple & vector cursor -->
+      <div class="ripple" id="ripple"></div>
+      <svg class="cursor" id="cursor" viewBox="0 0 24 24" fill="none">
+        <path
+          d="M5 3L19 12.2L12.6 13.7L9.8 20L5 3Z"
+          fill="#1E1A2E"
+          stroke="#FFFFFF"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+        />
+      </svg>
     </div>
+
     <script>
-      window.__timelines = window.__timelines || {};
-      if (typeof gsap !== "undefined") {
-        window.__timelines["hibi-popup-loop"] = gsap.timeline({ paused: true });
-      } else {
-        window.__timelines["hibi-popup-loop"] = { seek() {}, duration: () => 6 };
-      }
+      (() => {
+        const FPS = 20;
+        const DURATION = 6.0;
+        const TOTAL_FRAMES = FPS * DURATION; // 120
+
+        const clamp01 = (v) => Math.max(0, Math.min(1, v));
+        const prog = (t, a, b) => clamp01((t - a) / Math.max(0.0001, b - a));
+        const lerp = (a, b, p) => a + (b - a) * p;
+        const easeOutCubic = (x) => 1 - Math.pow(1 - clamp01(x), 3);
+        const easeInOutCubic = (x) => {
+          const t = clamp01(x);
+          return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        };
+        const easeOutBack = (x) => {
+          const c1 = 1.65;
+          const c3 = c1 + 1;
+          const t = clamp01(x);
+          return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+        };
+
+        const $ = (id) => document.getElementById(id);
+
+        const selBg = $("sel-bg");
+        const keycaps = $("keycaps");
+        const kCtrl = $("k-ctrl");
+        const kC1 = $("k-c1");
+        const kC2 = $("k-c2");
+        const popupStage = $("popup-stage");
+        const mascotPeek = $("mascot-peek");
+        const popupMs = $("popup-ms");
+        const copiedPill = $("copied-pill");
+        const cursor = $("cursor");
+        const ripple = $("ripple");
+
+        // Exact coordinates of Microsoft engine pill and Copy button on 510x316 scaled real popup at (225, 192)
+        const MS_X = 375;
+        const MS_Y = 214;
+        const COPY_X = 597;
+        const COPY_Y = 484;
+
+        function renderAtTime(rawT) {
+          const t = Math.max(0, Math.min(DURATION - 0.0001, rawT));
+
+          // 1. Highlight Japanese sentence (0.05s - 0.55s), clears at 5.65s
+          const selIn = easeOutCubic(prog(t, 0.05, 0.55));
+          const selOut = 1 - easeOutCubic(prog(t, 5.55, 5.9));
+          selBg.style.width = `${selIn * selOut * 100}%`;
+
+          // 2. Keycaps Ctrl + C + C (0.45s - 1.35s)
+          const kcIn = easeOutBack(prog(t, 0.42, 0.72));
+          const kcOut = 1 - easeOutCubic(prog(t, 1.25, 1.55));
+          keycaps.style.opacity = String(clamp01(kcIn) * kcOut);
+          keycaps.style.transform = `translate(-50%, ${lerp(18, 0, kcIn)}px) scale(${lerp(0.92, 1, kcIn)})`;
+
+          kCtrl.classList.toggle("pressed", t >= 0.62 && t <= 1.28);
+          kC1.classList.toggle("pressed", t >= 0.74 && t <= 0.96);
+          kC2.classList.toggle("pressed", t >= 1.0 && t <= 1.24);
+
+          // 3. Real Light Popup spring entrance (1.15s - 1.65s) and exit (5.35s - 5.88s)
+          const popIn = easeOutBack(prog(t, 1.15, 1.68));
+          const popOut = 1 - easeOutCubic(prog(t, 5.38, 5.88));
+          const popVis = clamp01(popIn) * popOut;
+          const popY = lerp(28, 0, popIn) + lerp(0, 18, 1 - popOut);
+          const popScale = lerp(0.9, 1.0, popIn) * lerp(1.0, 0.94, 1 - popOut);
+          popupStage.style.opacity = String(popVis);
+          popupStage.style.transform = `translate3d(0, ${popY}px, 0) scale(${popScale})`;
+
+          // 4. Hibi Peek mascot pops out over top bezel (1.35s - 1.85s) + happy wiggle on copy
+          const peekIn = easeOutBack(prog(t, 1.32, 1.85));
+          const wiggle = t >= 4.25 && t <= 5.15 ? Math.sin((t - 4.25) * 18) * 6 : Math.sin(t * 3.8) * 2;
+          mascotPeek.style.transform = `translate3d(0, ${lerp(56, 0, peekIn)}px, 0) rotate(${wiggle}deg)`;
+          mascotPeek.style.opacity = String(clamp01(peekIn));
+
+          // 5. Engine switch crossfade (Google -> Microsoft at 3.0s)
+          const msMix = easeOutCubic(prog(t, 2.98, 3.22));
+          popupMs.style.opacity = String(msMix);
+
+          // 6. Cursor choreography: enter -> Microsoft pill (click at 2.95s) -> Copy button (click at 4.22s) -> fade out
+          let cx = 740;
+          let cy = 360;
+          let cOp = 0;
+
+          if (t >= 2.05 && t < 5.3) {
+            const cIn = easeOutCubic(prog(t, 2.05, 2.3));
+            const cOut = 1 - easeOutCubic(prog(t, 4.95, 5.3));
+            cOp = cIn * cOut;
+
+            if (t < 2.95) {
+              const p = easeInOutCubic(prog(t, 2.1, 2.86));
+              cx = lerp(710, MS_X, p);
+              cy = lerp(290, MS_Y, p);
+            } else if (t < 3.4) {
+              cx = MS_X;
+              cy = MS_Y;
+            } else {
+              const p = easeInOutCubic(prog(t, 3.4, 4.14));
+              cx = lerp(MS_X, COPY_X, p);
+              cy = lerp(MS_Y, COPY_Y, p);
+            }
+          }
+
+          const clickScale =
+            (t >= 2.9 && t <= 3.06) || (t >= 4.18 && t <= 4.34) ? 0.86 : 1.0;
+          cursor.style.opacity = String(cOp);
+          cursor.style.transform = `translate3d(${cx}px, ${cy}px, 0) scale(${clickScale})`;
+
+          // 7. Click ripples (2.94s on Microsoft pill, 4.22s on Copy button)
+          let rOp = 0;
+          let rx = MS_X;
+          let ry = MS_Y;
+          let rScale = 0.4;
+          if (t >= 2.92 && t <= 3.36) {
+            const p = easeOutCubic(prog(t, 2.92, 3.36));
+            rx = MS_X;
+            ry = MS_Y;
+            rScale = lerp(0.35, 1.45, p);
+            rOp = 1 - p;
+          } else if (t >= 4.2 && t <= 4.64) {
+            const p = easeOutCubic(prog(t, 4.2, 4.64));
+            rx = COPY_X;
+            ry = COPY_Y;
+            rScale = lerp(0.35, 1.45, p);
+            rOp = 1 - p;
+          }
+          ripple.style.opacity = String(rOp);
+          ripple.style.transform = `translate3d(${rx}px, ${ry}px, 0) scale(${rScale})`;
+
+          // 8. Copied pill springs up after clicking Copy (4.26s - 5.3s)
+          const cpIn = easeOutBack(prog(t, 4.26, 4.58));
+          const cpOut = 1 - easeOutCubic(prog(t, 5.15, 5.45));
+          copiedPill.style.opacity = String(clamp01(cpIn) * cpOut);
+          copiedPill.style.transform = `translate3d(0, ${lerp(12, 0, cpIn)}px, 0) scale(${lerp(0.86, 1, cpIn)})`;
+        }
+
+        window.seekToFrame = (frameIndex) => {
+          const clamped = Math.max(0, Math.min(TOTAL_FRAMES - 1, frameIndex));
+          renderAtTime(clamped / FPS);
+        };
+
+        window.__HIBI_COMPOSITION = {
+          id: "hibi-light-popup-loop",
+          width: 960,
+          height: 540,
+          fps: FPS,
+          duration: DURATION,
+          totalFrames: TOTAL_FRAMES,
+        };
+
+        window.__timelines = {
+          master: {
+            duration: () => DURATION,
+            seek: (sec) => renderAtTime(sec),
+          },
+        };
+
+        renderAtTime(0);
+      })();
     </script>
   </body>
 </html>

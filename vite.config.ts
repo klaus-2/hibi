@@ -67,12 +67,7 @@ export default defineConfig({
           if (id.includes("/motion/") || id.includes("/framer-motion/")) {
             return "vendor-motion";
           }
-          if (
-            id.includes("/radix-ui/") ||
-            id.includes("/@radix-ui/") ||
-            id.includes("/@base-ui/") ||
-            id.includes("/@ark-ui/")
-          ) {
+          if (id.includes("/radix-ui/") || id.includes("/@radix-ui/")) {
             return "vendor-ui";
           }
           if (id.includes("/lucide-react/")) return "vendor-icons";

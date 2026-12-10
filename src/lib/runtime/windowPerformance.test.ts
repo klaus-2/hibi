@@ -217,4 +217,54 @@ describe("windowPerformance policies & lifecycle helpers", () => {
       "the pooled window labels must match the Rust is_pooled_secondary_window list exactly"
     );
   });
+
+  it("never statically imports @/lib/webRuntime or redundant headless UI kits (@base-ui, @ark-ui) in production src/", () => {
+    const srcRoot = path.join(process.cwd(), "src");
+    const staticWebRuntimeImporters: string[] = [];
+    const redundantUiKitImporters: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (
+          !(entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) ||
+          entry.name.endsWith(".test.ts") ||
+          entry.name.endsWith(".test.tsx")
+        ) {
+          continue;
+        }
+        const rel = path.relative(process.cwd(), full).replace(/\\/g, "/");
+        const text = fs.readFileSync(full, "utf8");
+        if (/^\s*import\s+(?!type\b)[\s\S]*?from\s+["']@\/lib\/webRuntime["']/m.test(text)) {
+          staticWebRuntimeImporters.push(rel);
+        }
+        if (/from\s+["']@(?:base-ui|ark-ui)\//.test(text)) {
+          redundantUiKitImporters.push(rel);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    assert.deepEqual(
+      staticWebRuntimeImporters,
+      [],
+      `Production files must not statically import @/lib/webRuntime (breaks Tauri desktop startup chunk isolation): ${staticWebRuntimeImporters.join(", ")}`
+    );
+    assert.deepEqual(
+      redundantUiKitImporters,
+      [],
+      `Production files must use consolidated radix-ui instead of @base-ui/@ark-ui: ${redundantUiKitImporters.join(", ")}`
+    );
+
+    const tauriBridgeSrc = fs.readFileSync(path.join(srcRoot, "lib", "tauri.ts"), "utf8");
+    assert.match(
+      tauriBridgeSrc,
+      /import\(["']@\/lib\/webRuntime["']\)/,
+      "src/lib/tauri.ts must dynamically import @/lib/webRuntime on demand"
+    );
+  });
 });

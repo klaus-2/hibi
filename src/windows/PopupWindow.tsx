@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, ArrowUpRight, Check, ChevronDown, Copy, Pin, RefreshCw, Volume2, Wand2, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Pin,
+  RefreshCw,
+  Replace,
+  Sparkles,
+  Volume2,
+  Wand2,
+  X,
+} from "lucide-react";
 import {
   selectEnabledLanguages,
   selectOrderedTranslators,
   useHibiStore,
 } from "@/store/useHibiStore";
-import { invoke, listen, windowControls } from "@/lib/tauri";
+import { invoke, isTauriRuntime, listen, windowControls } from "@/lib/tauri";
 import { partitionDockServices } from "@/lib/aiRouting";
 import { ServiceBadgeIcon } from "@/components/services/ServiceDockBar";
 import { SingleWordLookupCard } from "@/components/translate/SingleWordLookupCard";
@@ -19,6 +32,7 @@ import {
   resolveEngineForSourceLanguage,
 } from "@/lib/routing/sourceLangRouting";
 import {
+  POPUP_TONE_PRESETS,
   buildPopupHistoryItem,
   parseBooleanQueryFlag,
   parsePositiveLangParam,
@@ -26,8 +40,12 @@ import {
   resolvePopupLanguagesForMode,
   resolvePopupSourceLanguage,
   resolvePopupTargetLanguage,
+  resolvePopupToneAiServiceId,
+  togglePopupDirection,
   withUpdatedTargetLanguage,
+  type PopupTonePreset,
 } from "@/lib/popup/popupBehavior";
+import { runLocalTextTransform } from "@/lib/textTransform";
 import type { TranslationOutput } from "@/types/hibi";
 
 function shortEngineLabel(name: string): string {
@@ -64,6 +82,10 @@ export function PopupWindow({
 
   const [srcText, setSrcText] = useState("");
   const [resultText, setResultText] = useState(() => t("translate.translating"));
+  const [baseResultText, setBaseResultText] = useState("");
+  const [hasTranslationError, setHasTranslationError] = useState(false);
+  const [activeTone, setActiveTone] = useState<PopupTonePreset | null>(null);
+  const [toneLoading, setToneLoading] = useState(false);
   const [serviceId, setServiceId] = useState<number>(
     options?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? 1
   );
@@ -114,6 +136,7 @@ export function PopupWindow({
   const revealedRef = useRef(false);
   const initialQueryRanRef = useRef(false);
   const popupSeqRef = useRef(0);
+  const toneSeqRef = useRef(0);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -181,8 +204,13 @@ export function PopupWindow({
       overrideFromLang?: number
     ) => {
       const seq = ++popupSeqRef.current;
+      toneSeqRef.current += 1;
+      setActiveTone(null);
+      setToneLoading(false);
+      setHasTranslationError(false);
       clearHideTimer();
       if (!text.trim()) {
+        setBaseResultText("");
         setResultText("");
         setRoutedNotice(null);
         setServedFromCache(false);
@@ -198,6 +226,7 @@ export function PopupWindow({
       setPopupTriggerSeq((n) => n + 1);
       setLoading(true);
       setServedFromCache(false);
+      setBaseResultText("");
       setResultText(t("translate.translating"));
       try {
         const res = await invoke<TranslationOutput>("translate_text", {
@@ -208,7 +237,10 @@ export function PopupWindow({
           ...(bypassCache ? { bypassCache: true } : {}),
         });
         if (seq !== popupSeqRef.current) return;
+        const hasErr = Boolean(res.error && !res.translation);
         const out = res.translation || res.error || "";
+        setHasTranslationError(hasErr);
+        setBaseResultText(hasErr ? "" : res.translation || "");
         setResultText(out);
         setServedFromCache(Boolean(res.from_cache));
         if (res.target_language > 1) {
@@ -237,6 +269,8 @@ export function PopupWindow({
         }
       } catch (err: unknown) {
         if (seq !== popupSeqRef.current) return;
+        setHasTranslationError(true);
+        setBaseResultText("");
         setResultText(err instanceof Error ? err.message : String(err));
       } finally {
         if (seq === popupSeqRef.current) {
@@ -368,18 +402,30 @@ export function PopupWindow({
     });
     return () => cancelAnimationFrame(raf);
   }, [
+    activeTone,
     loading,
     options?.Appearance?.PopupAutoSize,
     resultText,
     singleWordLookup.active,
     singleWordLookup.status,
     srcText,
+    toneLoading,
   ]);
 
   const { primaryEngines, secondaryEngines } = useMemo(() => {
     const { primary, overflow } = partitionDockServices(translators, serviceId, 3);
     return { primaryEngines: primary, secondaryEngines: overflow };
   }, [serviceId, translators]);
+
+  const toneAiServiceId = useMemo(
+    () =>
+      resolvePopupToneAiServiceId({
+        activeServiceId: serviceId,
+        translators,
+        aiServices: options?.AiServices?.services,
+      }),
+    [options?.AiServices?.services, serviceId, translators]
+  );
 
   const reversedDirectionLabel = useMemo(() => {
     if (!isReversed) return null;
@@ -398,6 +444,113 @@ export function PopupWindow({
     setCopied(true);
     showToast(t("common.copied"), clean, "success");
     window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  const handleSwapDirection = () => {
+    const latestOpts = useHibiStore.getState().options ?? options;
+    const next = togglePopupDirection({
+      currentFromLang: fromLang,
+      currentToLang: toLang,
+      currentReversed: isReversed,
+      optionsLanguageFrom: latestOpts?.General?.LanguageFrom,
+      optionsLanguageTo: latestOpts?.General?.LanguageTo,
+      languagePairs: latestOpts?.LanguagePairs,
+      fallbackLang: toLangs[0]?.id ?? 44,
+    });
+    setIsReversed(next.reversed);
+    setFromLang(next.fromLang);
+    setToLang(next.toLang);
+
+    if (srcText.trim()) {
+      const defaultSvcId = latestOpts?.General?.ActiveServices?.[0] ?? translators[0]?.id ?? serviceId;
+      const effectiveSvcId = resolvePopupService(srcText, defaultSvcId, next.fromLang);
+      setServiceId(effectiveSvcId);
+      void translateNow(srcText, effectiveSvcId, next.toLang, false, false, next.fromLang);
+    }
+  };
+
+  const handleApplyTone = async (tone: PopupTonePreset | null) => {
+    const cleanBase = baseResultText.trim();
+    if (!cleanBase || loading) return;
+
+    const seq = ++toneSeqRef.current;
+    if (!tone || tone === activeTone) {
+      setActiveTone(null);
+      setToneLoading(false);
+      setResultText(baseResultText);
+      return;
+    }
+
+    setActiveTone(tone);
+    const latestOpts = useHibiStore.getState().options ?? options;
+    const aiSvcId = resolvePopupToneAiServiceId({
+      activeServiceId: serviceId,
+      translators,
+      aiServices: latestOpts?.AiServices?.services,
+    });
+    const targetLangName = (boot?.languages ?? []).find((l) => l.id === toLang)?.name ?? "";
+
+    if (!aiSvcId) {
+      const localOut = runLocalTextTransform({
+        text: baseResultText,
+        mode: "rewrite",
+        rewriteStyle: tone,
+        languageName: targetLangName,
+      });
+      setToneLoading(false);
+      setResultText(localOut.trim() || baseResultText);
+      return;
+    }
+
+    setToneLoading(true);
+    try {
+      const res = await invoke<{ output: string }>("transform_text", {
+        text: baseResultText,
+        mode: "rewrite",
+        aiServiceId: aiSvcId,
+        rewriteStyle: tone,
+        languageName: targetLangName,
+      });
+      if (seq !== toneSeqRef.current) return;
+      setResultText(res?.output?.trim() || baseResultText);
+    } catch {
+      if (seq !== toneSeqRef.current) return;
+      const fallbackOut = runLocalTextTransform({
+        text: baseResultText,
+        mode: "rewrite",
+        rewriteStyle: tone,
+        languageName: targetLangName,
+      });
+      setResultText(fallbackOut.trim() || baseResultText);
+    } finally {
+      if (seq === toneSeqRef.current) {
+        setToneLoading(false);
+      }
+    }
+  };
+
+  const handleReplaceSelection = async () => {
+    const clean = resultText.trim();
+    if (!clean || loading || toneLoading || hasTranslationError) return;
+    clearHideTimer();
+    if (isTauriRuntime()) {
+      await invoke("replace_selection", { text: clean, hideLabel: "popup" }).catch(() => {});
+      return;
+    }
+    await invoke("replace_selection", { text: clean }).catch(() => {});
+    showToast(t("windows.popup_replaced_toast"), clean.slice(0, 72), "success");
+    closePopup();
+  };
+
+  const toneLabelFor = (tone: PopupTonePreset): string => {
+    switch (tone) {
+      case "casual":
+        return t("windows.popup_tone_natural");
+      case "formal":
+        return t("windows.popup_tone_formal");
+      case "concise":
+        return t("windows.popup_tone_concise");
+    }
   };
 
   return (
@@ -569,8 +722,13 @@ export function PopupWindow({
                 aria-label={t("translate.clear_text")}
                 onClick={() => {
                   popupSeqRef.current += 1;
+                  toneSeqRef.current += 1;
                   setSrcText("");
+                  setBaseResultText("");
                   setResultText("");
+                  setActiveTone(null);
+                  setToneLoading(false);
+                  setHasTranslationError(false);
                   setRoutedNotice(null);
                   setServedFromCache(false);
                   setLoading(false);
@@ -645,12 +803,63 @@ export function PopupWindow({
         <div className="hibi-scroll min-h-0 flex-1">
           <div ref={resultContentRef}>
             <div
+              data-testid="popup-result-text"
               className={`whitespace-pre-wrap text-[13.5px] leading-relaxed ${
-                loading ? "text-[var(--hibi-text-muted)]" : "text-[var(--hibi-text)]"
+                loading || toneLoading ? "text-[var(--hibi-text-muted)]" : "text-[var(--hibi-text)]"
               }`}
             >
               {resultText}
             </div>
+            {!loading && !hasTranslationError && baseResultText.trim() ? (
+              <div
+                data-testid="popup-tone-bar"
+                className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-[var(--hibi-border)]/70 pt-2"
+              >
+                {toneAiServiceId ? (
+                  <Sparkles
+                    aria-hidden="true"
+                    className="mr-0.5 h-3 w-3 shrink-0 text-[var(--hibi-accent-text)]"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="popup-tone-original"
+                  aria-pressed={activeTone === null}
+                  onClick={() => void handleApplyTone(null)}
+                  className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                    activeTone === null
+                      ? "border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                      : "border-transparent text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                  }`}
+                >
+                  {t("windows.popup_tone_original")}
+                </button>
+                {POPUP_TONE_PRESETS.map((tone) => {
+                  const selected = activeTone === tone;
+                  return (
+                    <button
+                      key={tone}
+                      type="button"
+                      data-testid={`popup-tone-${tone}`}
+                      aria-pressed={selected}
+                      onClick={() => void handleApplyTone(tone)}
+                      className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        selected
+                          ? "border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                          : "border-transparent text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                      }`}
+                    >
+                      {toneLabelFor(tone)}
+                    </button>
+                  );
+                })}
+                {toneLoading ? (
+                  <span className="ml-auto text-[10.5px] text-[var(--hibi-text-muted)]">
+                    {t("windows.popup_tone_applying")}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <SingleWordLookupCard
               lookup={singleWordLookup}
               compact
@@ -695,39 +904,69 @@ export function PopupWindow({
       {/* Bottom Action Footer */}
       <div
         ref={footerRef}
-        className="flex items-center justify-between gap-2 border-t border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-3 py-2"
+        className="flex items-center justify-between gap-1.5 border-t border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-2.5 py-2"
       >
-        <Select
-          aria-label={t("translate.target_lang_aria")}
-          value={String(toLang)}
-          onValueChange={(v) => {
-            const nextLang = Number(v);
-            setToLang(nextLang);
-            if (!isReversed) {
-              const latestOpts = useHibiStore.getState().options ?? options;
-              if (latestOpts) {
-                void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(
-                  (err: unknown) => {
-                    const detail = err instanceof Error ? err.message : String(err);
-                    console.warn("[Hibi Popup] Failed to persist target language option:", err);
-                    showToast(t("common.error"), detail, "error");
-                  }
-                );
-              }
-            }
-            void translateNow(srcText, serviceId, nextLang, false, false, fromLang);
-          }}
-          options={toLangs.map((l) => ({ value: String(l.id), label: l.name }))}
-          className="h-7 max-w-[160px] rounded-lg text-[11px]"
-        />
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            data-testid="popup-swap-direction-btn"
+            title={t("windows.popup_swap_direction")}
+            aria-label={t("windows.popup_swap_direction")}
+            aria-pressed={isReversed}
+            onClick={handleSwapDirection}
+            className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+              isReversed
+                ? "border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                : "border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+            }`}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+          </button>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+          <Select
+            aria-label={t("translate.target_lang_aria")}
+            value={String(toLang)}
+            onValueChange={(v) => {
+              const nextLang = Number(v);
+              setToLang(nextLang);
+              if (!isReversed) {
+                const latestOpts = useHibiStore.getState().options ?? options;
+                if (latestOpts) {
+                  void saveOptions(withUpdatedTargetLanguage(latestOpts, nextLang)).catch(
+                    (err: unknown) => {
+                      const detail = err instanceof Error ? err.message : String(err);
+                      console.warn("[Hibi Popup] Failed to persist target language option:", err);
+                      showToast(t("common.error"), detail, "error");
+                    }
+                  );
+                }
+              }
+              void translateNow(srcText, serviceId, nextLang, false, false, fromLang);
+            }}
+            options={toLangs.map((l) => ({ value: String(l.id), label: l.name }))}
+            className="h-7 max-w-[132px] rounded-lg text-[11px]"
+          />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="popup-replace-btn"
+            title={t("popup_icons.replace_selection")}
+            disabled={!resultText.trim() || loading || toneLoading || hasTranslationError}
+            onClick={() => void handleReplaceSelection()}
+            className="h-7 whitespace-nowrap rounded-lg px-2 text-[11px]"
+          >
+            <Replace className="h-3 w-3" />
+            <span>{t("windows.popup_apply_replace")}</span>
+          </Button>
           <Button
             size="sm"
             variant={copied ? "accentSoft" : "secondary"}
-            disabled={!resultText.trim() || loading}
+            disabled={!resultText.trim() || loading || toneLoading}
             onClick={handleCopy}
-            className="h-7 rounded-lg px-2.5 text-[11px]"
+            className="h-7 whitespace-nowrap rounded-lg px-2 text-[11px]"
           >
             {copied ? (
               <Check className="h-3 w-3 text-[var(--hibi-success)]" />
@@ -741,7 +980,7 @@ export function PopupWindow({
             variant="primary"
             disabled={loading || !srcText.trim()}
             onClick={() => void translateNow(srcText, serviceId, toLang)}
-            className="h-7 rounded-lg px-3 text-[11px]"
+            className="h-7 whitespace-nowrap rounded-lg px-2.5 text-[11px]"
           >
             <Wand2 className="h-3 w-3" />
             <span>{t("translate.translate_action")}</span>

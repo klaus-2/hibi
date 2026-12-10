@@ -7,7 +7,7 @@ import {
   type HibiThemeConfig,
 } from "@/types/hibi";
 import { getWindowLabel, invoke, isTauriRuntime, listen } from "@/lib/tauri";
-import { registerWebRuntimeUiHandlers } from "@/lib/webRuntime";
+import { registerWebRuntimeUiHandlers } from "@/lib/runtime/webEventBus";
 import {
   APP_VERSION,
   isNewerVersion,

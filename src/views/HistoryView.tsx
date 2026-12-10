@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, Copy, Download, Search, Star, Trash2, Volume2 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { emit, invoke, listen, saveFilePathDialog } from "@/lib/tauri";
-import { WEB_HISTORY_STORAGE_KEY, invalidateWebHistoryCache } from "@/lib/webRuntime";
+import { WEB_HISTORY_STORAGE_KEY, invalidateWebHistoryCache } from "@/lib/runtime/webEventBus";
 import { HibiIllustrationAsset } from "@/components/mascot/HibiAssets";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";

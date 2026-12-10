@@ -1,5 +1,5 @@
 import React from "react";
-import { Popover as BasePopover } from "@base-ui/react/popover";
+import { Popover as RadixPopover } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 interface PopoverProps {
@@ -20,20 +20,21 @@ export function Popover({
   className,
 }: PopoverProps) {
   return (
-    <BasePopover.Root open={open} onOpenChange={onOpenChange}>
-      <BasePopover.Trigger render={trigger} />
-      <BasePopover.Portal>
-        <BasePopover.Positioner align={align} sideOffset={6} className="z-[9950]">
-          <BasePopover.Popup
-            className={cn(
-              "hibi-glass-elevated p-2.5 text-xs text-[var(--hibi-text)] outline-none",
-              className
-            )}
-          >
-            {children}
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
-      </BasePopover.Portal>
-    </BasePopover.Root>
+    <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
+      <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
+      <RadixPopover.Portal>
+        <RadixPopover.Content
+          align={align}
+          sideOffset={6}
+          collisionPadding={8}
+          className={cn(
+            "hibi-glass-elevated z-[9950] p-2.5 text-xs text-[var(--hibi-text)] outline-none",
+            className
+          )}
+        >
+          {children}
+        </RadixPopover.Content>
+      </RadixPopover.Portal>
+    </RadixPopover.Root>
   );
 }

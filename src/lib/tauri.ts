@@ -2,7 +2,6 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as dialogOpen, save as dialogSave } from "@tauri-apps/plugin-dialog";
-import { invokeWebRuntime } from "@/lib/webRuntime";
 import {
   interceptOcrInvokeResult,
   interceptTtsInvokeArgs,
@@ -62,6 +61,15 @@ export function isTauriRuntime(): boolean {
   return isRealTauriRuntime();
 }
 
+let webRuntimeModulePromise: Promise<typeof import("@/lib/webRuntime")> | null = null;
+
+function loadWebRuntimeModule(): Promise<typeof import("@/lib/webRuntime")> {
+  if (!webRuntimeModulePromise) {
+    webRuntimeModulePromise = import("@/lib/webRuntime");
+  }
+  return webRuntimeModulePromise;
+}
+
 function extractTranslateCacheKey(args?: Record<string, unknown>): {
   serviceId: number;
   fromLang: number;
@@ -112,6 +120,7 @@ export async function invoke<T = unknown>(
     if (mockInvoke) {
       rawResult = await mockInvoke<T>(cmd, dispatchArgs);
     } else {
+      const { invokeWebRuntime } = await loadWebRuntimeModule();
       rawResult = await invokeWebRuntime<T>(cmd, dispatchArgs);
     }
   } else if (dispatchArgs && "signal" in dispatchArgs) {

@@ -1,4 +1,4 @@
-import { SegmentGroup } from "@ark-ui/react/segment-group";
+import { ToggleGroup as RadixToggleGroup } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 export interface SegmentOption<T extends string = string> {
@@ -22,29 +22,27 @@ export function SegmentedControl<T extends string = string>({
   ...props
 }: SegmentedControlProps<T>) {
   return (
-    <SegmentGroup.Root
+    <RadixToggleGroup.Root
+      type="single"
       value={value}
-      onValueChange={(details) => {
-        if (details.value) onValueChange(details.value as T);
+      onValueChange={(nextValue) => {
+        if (nextValue) onValueChange(nextValue as T);
       }}
       aria-label={props["aria-label"]}
       className={cn(
-        "relative inline-flex items-center rounded-[var(--hibi-radius-ctrl)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] p-0.5",
+        "relative inline-flex items-center gap-0.5 rounded-[var(--hibi-radius-ctrl)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] p-0.5",
         className
       )}
     >
-      <SegmentGroup.Indicator className="left-[var(--left)] top-[var(--top)] h-[var(--height)] w-[var(--width)] rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-[var(--hibi-accent-pill-border)] bg-[var(--hibi-accent-pill-bg)]" />
       {options.map((opt) => (
-        <SegmentGroup.Item
+        <RadixToggleGroup.Item
           key={opt.value}
           value={opt.value}
-          className="relative z-10 cursor-pointer select-none px-2.5 py-1 text-xs font-medium text-[var(--hibi-text-muted)] transition-colors hover:text-[var(--hibi-text)] data-[state=checked]:text-[var(--hibi-text)]"
+          className="relative z-10 cursor-pointer select-none rounded-[calc(var(--hibi-radius-ctrl)-3px)] border border-transparent px-2.5 py-1 text-xs font-medium text-[var(--hibi-text-muted)] transition-colors hover:text-[var(--hibi-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hibi-accent)] data-[state=on]:border-[var(--hibi-accent-pill-border)] data-[state=on]:bg-[var(--hibi-accent-pill-bg)] data-[state=on]:text-[var(--hibi-text)]"
         >
-          <SegmentGroup.ItemText>{opt.label}</SegmentGroup.ItemText>
-          <SegmentGroup.ItemControl />
-          <SegmentGroup.ItemHiddenInput />
-        </SegmentGroup.Item>
+          {opt.label}
+        </RadixToggleGroup.Item>
       ))}
-    </SegmentGroup.Root>
+    </RadixToggleGroup.Root>
   );
 }

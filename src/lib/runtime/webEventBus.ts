@@ -3,6 +3,38 @@ export const WEB_HISTORY_STORAGE_KEY = "hibi:web:history:v1";
 
 export type WebBusUnlistenFn = () => void;
 
+export interface WebRuntimeUiHandlers {
+  openOcrWorkspace: () => void;
+  openContinuousOcr?: () => void;
+  openFloatingPopup: (text: string, opts?: { reverse?: boolean }) => void;
+}
+
+let activeWebRuntimeUiHandlers: WebRuntimeUiHandlers | null = null;
+let activeWebHistoryCacheInvalidator: (() => void) | null = null;
+
+export function registerWebRuntimeUiHandlers(
+  handlers: WebRuntimeUiHandlers | null
+): () => void {
+  activeWebRuntimeUiHandlers = handlers;
+  return () => {
+    if (activeWebRuntimeUiHandlers === handlers) {
+      activeWebRuntimeUiHandlers = null;
+    }
+  };
+}
+
+export function getWebRuntimeUiHandlers(): WebRuntimeUiHandlers | null {
+  return activeWebRuntimeUiHandlers;
+}
+
+export function registerWebHistoryCacheInvalidator(fn: (() => void) | null): void {
+  activeWebHistoryCacheInvalidator = fn;
+}
+
+export function invalidateWebHistoryCache(): void {
+  activeWebHistoryCacheInvalidator?.();
+}
+
 export function emitWebBusEvent<T = unknown>(event: string, payload?: T): void {
   if (typeof window === "undefined") {
     return;

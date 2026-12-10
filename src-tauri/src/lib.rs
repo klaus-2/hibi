@@ -3449,8 +3449,15 @@ fn capture_selection(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn replace_selection(text: String) {
-    replace_selected_text(&text);
+async fn replace_selection(app: AppHandle, text: String, hide_label: Option<String>) {
+    if let Some(label) = hide_label {
+        hide_pooled_window(&app, &label);
+        tokio::time::sleep(std::time::Duration::from_millis(65)).await;
+    }
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        replace_selected_text(&text);
+    })
+    .await;
 }
 
 #[tauri::command]

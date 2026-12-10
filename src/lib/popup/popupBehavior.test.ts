@@ -9,8 +9,11 @@ import {
   resolvePopupLanguagesForMode,
   resolvePopupSourceLanguage,
   resolvePopupTargetLanguage,
+  resolvePopupToneAiServiceId,
+  togglePopupDirection,
   withUpdatedTargetLanguage,
 } from "./popupBehavior";
+import type { AiServiceConfig } from "@/types/ai";
 import type { Options } from "@/types/hibi";
 
 test("resolvePopupTargetLanguage uses main app options.General.LanguageTo instead of reverting to English (17)", () => {
@@ -258,4 +261,112 @@ test("withUpdatedTargetLanguage immutably updates General.LanguageTo", () => {
   assert.equal(updated.General.LanguageTo, 44);
   assert.equal(base.General.LanguageTo, 17);
   assert.equal(updated.General.EnableHistory, true);
+});
+
+test("togglePopupDirection flips back and forth cleanly for both explicit and Auto-Detect profiles", () => {
+  // Auto (1) -> PT (44) => flip => PT (44) -> EN (17) => flip back => Auto (1) -> PT (44)
+  const flipped = togglePopupDirection({
+    currentFromLang: 1,
+    currentToLang: 44,
+    currentReversed: false,
+    optionsLanguageFrom: 1,
+    optionsLanguageTo: 44,
+  });
+  assert.deepEqual(flipped, { fromLang: 44, toLang: 17, reversed: true });
+
+  const restored = togglePopupDirection({
+    currentFromLang: flipped.fromLang,
+    currentToLang: flipped.toLang,
+    currentReversed: flipped.reversed,
+    optionsLanguageFrom: 1,
+    optionsLanguageTo: 44,
+  });
+  assert.deepEqual(restored, { fromLang: 1, toLang: 44, reversed: false });
+
+  // Explicit DE (23) -> FR (21) swaps cleanly both ways
+  const swapped = togglePopupDirection({
+    currentFromLang: 23,
+    currentToLang: 21,
+    currentReversed: false,
+    optionsLanguageFrom: 23,
+    optionsLanguageTo: 21,
+  });
+  assert.deepEqual(swapped, { fromLang: 21, toLang: 23, reversed: true });
+
+  const swappedBack = togglePopupDirection({
+    currentFromLang: swapped.fromLang,
+    currentToLang: swapped.toLang,
+    currentReversed: swapped.reversed,
+    optionsLanguageFrom: 23,
+    optionsLanguageTo: 21,
+  });
+  assert.deepEqual(swappedBack, { fromLang: 23, toLang: 21, reversed: false });
+});
+
+test("resolvePopupToneAiServiceId prefers active LLM engine, falls back to first enabled LLM, or null when offline", () => {
+  const baseAi: Omit<AiServiceConfig, "id" | "numericId" | "name" | "provider" | "enabled" | "apiFormat" | "baseUrl" | "model"> = {
+    capability: "translation",
+    apiKey: "k",
+    authMode: "bearer",
+    customHeaders: [],
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+  const aiServices: AiServiceConfig[] = [
+    {
+      ...baseAi,
+      id: "ai-disabled",
+      numericId: 10001,
+      name: "Disabled LLM",
+      provider: "openai",
+      enabled: false,
+      apiFormat: "openai-chat",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+    },
+    {
+      ...baseAi,
+      id: "ai-gemini",
+      numericId: 10002,
+      name: "Gemini",
+      provider: "google",
+      enabled: true,
+      apiFormat: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      model: "gemini-2.5-flash",
+    },
+    {
+      ...baseAi,
+      id: "ai-claude",
+      numericId: 10003,
+      name: "Claude",
+      provider: "anthropic",
+      enabled: true,
+      apiFormat: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet",
+    },
+  ];
+  const translators = [
+    { id: 1, is_ai: false },
+    { id: 10003, is_ai: true, ai_service_id: "ai-claude" },
+  ];
+
+  // Active engine is Claude -> picks Claude
+  assert.equal(
+    resolvePopupToneAiServiceId({ activeServiceId: 10003, translators, aiServices }),
+    "ai-claude"
+  );
+
+  // Active engine is Google (non-AI) -> picks first enabled LLM (Gemini)
+  assert.equal(
+    resolvePopupToneAiServiceId({ activeServiceId: 1, translators, aiServices }),
+    "ai-gemini"
+  );
+
+  // No enabled AI services -> null (uses local offline rewrite fallback)
+  assert.equal(
+    resolvePopupToneAiServiceId({ activeServiceId: 1, translators, aiServices: [aiServices[0]] }),
+    null
+  );
 });

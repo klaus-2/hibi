@@ -102,7 +102,15 @@ import {
 } from "@/lib/githubUpdater";
 import { formatHkLocal } from "@/lib/utils";
 import { browserSingleInstanceCoordinator } from "@/lib/singleInstance/singleInstanceCoordinator";
-import { WEB_HISTORY_STORAGE_KEY, emitWebBusEvent } from "@/lib/runtime/webEventBus";
+import {
+  WEB_HISTORY_STORAGE_KEY,
+  emitWebBusEvent,
+  getWebRuntimeUiHandlers,
+  invalidateWebHistoryCache,
+  registerWebHistoryCacheInvalidator,
+  registerWebRuntimeUiHandlers,
+  type WebRuntimeUiHandlers,
+} from "@/lib/runtime/webEventBus";
 import type {
   AppUpdateStatus,
   GitHubReleaseEntry,
@@ -110,28 +118,12 @@ import type {
   UpdateCheckResult,
 } from "@/types/hibi";
 
-export { WEB_HISTORY_STORAGE_KEY };
+export { WEB_HISTORY_STORAGE_KEY, invalidateWebHistoryCache, registerWebRuntimeUiHandlers };
+export type { WebRuntimeUiHandlers };
 
 const STORAGE_OPTIONS_KEY = "hibi:web:options:v2";
 const STORAGE_HISTORY_KEY = WEB_HISTORY_STORAGE_KEY;
 const STORAGE_LAST_INSTALL_ERROR_KEY = "hibi:web:last_install_error:v1";
-
-export interface WebRuntimeUiHandlers {
-  openOcrWorkspace: () => void;
-  openContinuousOcr?: () => void;
-  openFloatingPopup: (text: string, opts?: { reverse?: boolean }) => void;
-}
-
-let webRuntimeUiHandlers: WebRuntimeUiHandlers | null = null;
-
-export function registerWebRuntimeUiHandlers(handlers: WebRuntimeUiHandlers | null): () => void {
-  webRuntimeUiHandlers = handlers;
-  return () => {
-    if (webRuntimeUiHandlers === handlers) {
-      webRuntimeUiHandlers = null;
-    }
-  };
-}
 
 interface RemoteBootstrapAssets {
   languages: LanguageInfo[];
@@ -643,9 +635,9 @@ function persistOptions(next: Options): Options {
   return normalized;
 }
 
-export function invalidateWebHistoryCache(): void {
+registerWebHistoryCacheInvalidator(() => {
   cachedHistory = null;
-}
+});
 
 function loadStoredHistory(): HistoryEntry[] {
   if (cachedHistory) return cachedHistory;
@@ -1674,6 +1666,14 @@ export async function invokeWebRuntime<T>(
       return true as T;
     }
 
+    case "replace_selection": {
+      const text = String(a.text ?? "");
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text).catch(() => {});
+      }
+      return true as T;
+    }
+
     case "get_clipboard": {
       if (navigator.clipboard?.readText) {
         const txt = await navigator.clipboard.readText().catch(() => "");
@@ -1959,16 +1959,17 @@ export async function invokeWebRuntime<T>(
     case "open_popup_at_cursor": {
       const text = String(a.text ?? "");
       if (text) {
-        webRuntimeUiHandlers?.openFloatingPopup(text, { reverse: Boolean(a.reverse) });
+        getWebRuntimeUiHandlers()?.openFloatingPopup(text, { reverse: Boolean(a.reverse) });
       }
       return undefined as T;
     }
 
     case "open_screen_capture": {
+      const ui = getWebRuntimeUiHandlers();
       if (a.mode === "continuous") {
-        webRuntimeUiHandlers?.openContinuousOcr?.();
+        ui?.openContinuousOcr?.();
       } else {
-        webRuntimeUiHandlers?.openOcrWorkspace();
+        ui?.openOcrWorkspace();
       }
       return undefined as T;
     }

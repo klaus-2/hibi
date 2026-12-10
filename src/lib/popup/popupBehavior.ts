@@ -1,4 +1,14 @@
-import type { AppearanceOptions, Options, TranslationOutput } from "@/types/hibi";
+import type { AiServiceConfig } from "@/types/ai";
+import type { AppearanceOptions, Options, ServiceMeta, TranslationOutput } from "@/types/hibi";
+import { isLlmTransformCapable, type RewriteStyle } from "@/lib/textTransform";
+
+export type PopupTonePreset = Extract<RewriteStyle, "casual" | "formal" | "concise">;
+
+export const POPUP_TONE_PRESETS: readonly PopupTonePreset[] = [
+  "casual",
+  "formal",
+  "concise",
+] as const;
 
 export interface PopupTargetLangInput {
   queryToLang?: number | null;
@@ -15,6 +25,16 @@ export interface PopupDirectionInput {
   reverse?: boolean;
   queryFromLang?: number | null;
   queryToLang?: number | null;
+  optionsLanguageFrom?: number | null;
+  optionsLanguageTo?: number | null;
+  languagePairs?: readonly [number, number][] | null;
+  fallbackLang?: number;
+}
+
+export interface PopupToggleDirectionInput {
+  currentFromLang: number;
+  currentToLang: number;
+  currentReversed: boolean;
   optionsLanguageFrom?: number | null;
   optionsLanguageTo?: number | null;
   languagePairs?: readonly [number, number][] | null;
@@ -189,6 +209,91 @@ export function resolvePopupLanguagesForMode(
     toLang: hasExplicitQueryTo ? (input.queryToLang as number) : computedTo,
     reversed: true,
   };
+}
+
+/**
+ * Toggles the popup translation direction in-place when the user clicks the ⇄ swap button.
+ * - Normal -> Reversed: swaps explicit `(currentFromLang, currentToLang)` if both are concrete,
+ *   or computes the smart reverse target from `currentToLang` + `languagePairs`.
+ * - Reversed -> Normal: restores `(optionsLanguageFrom, optionsLanguageTo)` if it yields a
+ *   different target than `currentToLang`, otherwise swaps `(currentToLang, currentFromLang)`.
+ */
+export function togglePopupDirection(
+  input: PopupToggleDirectionInput
+): PopupResolvedDirection {
+  const {
+    currentFromLang,
+    currentToLang,
+    currentReversed,
+    optionsLanguageFrom,
+    optionsLanguageTo,
+    languagePairs,
+    fallbackLang,
+  } = input;
+
+  if (!currentReversed) {
+    if (currentFromLang > 1 && currentToLang > 1 && currentFromLang !== currentToLang) {
+      return {
+        fromLang: currentToLang,
+        toLang: currentFromLang,
+        reversed: true,
+      };
+    }
+    return resolvePopupLanguagesForMode({
+      reverse: true,
+      optionsLanguageFrom: currentFromLang > 1 ? currentFromLang : optionsLanguageFrom,
+      optionsLanguageTo: currentToLang > 1 ? currentToLang : optionsLanguageTo,
+      languagePairs,
+      fallbackLang,
+    });
+  }
+
+  const normal = resolvePopupLanguagesForMode({
+    reverse: false,
+    optionsLanguageFrom,
+    optionsLanguageTo,
+    languagePairs,
+    fallbackLang,
+  });
+
+  if (normal.toLang !== currentToLang) {
+    return normal;
+  }
+
+  if (currentFromLang > 1 && currentToLang > 1 && currentFromLang !== currentToLang) {
+    return {
+      fromLang: currentToLang,
+      toLang: currentFromLang,
+      reversed: false,
+    };
+  }
+
+  return normal;
+}
+
+/**
+ * Picks the best enabled LLM service ID for popup quick-tone rewriting.
+ * Prefers the active popup engine if it is LLM-capable, else the first enabled LLM service,
+ * or `null` when offline/local rewrite fallback should be used.
+ */
+export function resolvePopupToneAiServiceId(input: {
+  activeServiceId: number;
+  translators: readonly Pick<ServiceMeta, "id" | "is_ai" | "ai_service_id">[];
+  aiServices?: readonly AiServiceConfig[] | null;
+}): string | null {
+  const services = input.aiServices ?? [];
+  if (services.length === 0) return null;
+
+  const activeMeta = input.translators.find((s) => s.id === input.activeServiceId);
+  if (activeMeta?.is_ai && activeMeta.ai_service_id) {
+    const activeCfg = services.find((s) => s.id === activeMeta.ai_service_id);
+    if (activeCfg && isLlmTransformCapable(activeCfg)) {
+      return activeCfg.id;
+    }
+  }
+
+  const firstCapable = services.find((s) => isLlmTransformCapable(s));
+  return firstCapable?.id ?? null;
 }
 
 export function resolvePopupAutoHideMs(

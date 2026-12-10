@@ -205,6 +205,7 @@ export function TranslateView({
   const boot = useHibiStore((s) => s.boot);
   const options = useHibiStore((s) => s.options);
   const openSettingsAt = useHibiStore((s) => s.openSettingsAt);
+  const openGlossaryPanel = useHibiStore((s) => s.openGlossaryPanel);
   const saveOptions = useHibiStore((s) => s.saveOptions);
   const showToast = useHibiStore((s) => s.showToast);
   const comparisonMode = useHibiStore((s) => s.comparisonMode);
@@ -2703,6 +2704,19 @@ export function TranslateView({
                       engine: routedNotice.serviceName,
                     })}
                   </span>
+                ) : null}
+                {lastResult?.glossary_applied_count ? (
+                  <button
+                    type="button"
+                    data-testid="translate-glossary-indicator"
+                    onClick={openGlossaryPanel}
+                    title={t("glossary.title")}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10.5px] text-[var(--hibi-accent-text)] hover:underline tabular-nums"
+                  >
+                    <span>
+                      · {t("glossary.applied_badge", { count: lastResult.glossary_applied_count })}
+                    </span>
+                  </button>
                 ) : null}
                 {lastResult?.from_cache ? (
                   <span

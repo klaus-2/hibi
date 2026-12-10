@@ -480,6 +480,9 @@ export interface UsageSlice {
   servicesSubTab: "providers" | "routing" | "usage";
   setServicesSubTab: (tab: "providers" | "routing" | "usage") => void;
   openUsagePanel: () => void;
+  languagesSubTab: "ui" | "translator" | "glossary";
+  setLanguagesSubTab: (tab: "ui" | "translator" | "glossary") => void;
+  openGlossaryPanel: () => void;
   recordProviderUsage: (event: UsageEventInput) => void;
   setProviderQuota: (providerKey: string, quotaInput: Partial<ProviderQuotaConfig>) => void;
   clearProviderQuota: (providerKey: string) => void;

@@ -21,6 +21,7 @@ export interface TranslationCacheLookupKey {
   fromLang: number;
   toLang: number;
   text: string;
+  glossaryFingerprint?: string;
 }
 
 export interface CachedTranslationEntry {
@@ -38,6 +39,7 @@ export interface CachedTranslationEntry {
   createdAt: number;
   lastHitAt: number;
   hitCount: number;
+  glossaryAppliedCount?: number;
 }
 
 export interface TranslationCacheStoreState {
@@ -80,6 +82,9 @@ function normalizeCacheText(text: string): string {
 
 export function buildTranslationCacheKey(params: TranslationCacheLookupKey): string {
   const normalized = normalizeCacheText(params.text);
+  if (params.glossaryFingerprint) {
+    return `${params.serviceId}|${params.fromLang}|${params.toLang}|g:${params.glossaryFingerprint}|${normalized}`;
+  }
   return `${params.serviceId}|${params.fromLang}|${params.toLang}|${normalized}`;
 }
 
@@ -362,6 +367,9 @@ export class LocalTranslationCache {
       service_link: updated.serviceLink || "",
       error: null,
       from_cache: true,
+      ...(updated.glossaryAppliedCount
+        ? { glossary_applied_count: updated.glossaryAppliedCount }
+        : {}),
     };
   }
 
@@ -398,6 +406,9 @@ export class LocalTranslationCache {
       createdAt: now,
       lastHitAt: now,
       hitCount: existing?.hitCount ?? 0,
+      ...(output.glossary_applied_count
+        ? { glossaryAppliedCount: output.glossary_applied_count }
+        : {}),
     };
 
     this.entries.set(key, entry);

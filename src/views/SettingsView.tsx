@@ -30,6 +30,7 @@ import { UsageQuotaPanel } from "@/components/settings/UsageQuotaPanel";
 import { SourceLanguageRoutingPanel } from "@/components/settings/SourceLanguageRoutingPanel";
 import { TranslationCacheCard } from "@/components/settings/TranslationCacheCard";
 import { PopupBlocklistPanel } from "@/components/settings/PopupBlocklistPanel";
+import { GlossaryPanel } from "@/components/settings/GlossaryPanel";
 import {
   HotkeyConflictModalNotice,
   HotkeyConflictSummaryBanner,
@@ -173,11 +174,12 @@ export function SettingsView({
   const showToast = useHibiStore((s) => s.showToast);
   const servicesSubTab = useHibiStore((s) => s.servicesSubTab);
   const setServicesSubTab = useHibiStore((s) => s.setServicesSubTab);
+  const languagesSubTab = useHibiStore((s) => s.languagesSubTab);
+  const setLanguagesSubTab = useHibiStore((s) => s.setLanguagesSubTab);
   const [draft, setDraft] = useState<Options | null>(() =>
     options ? JSON.parse(JSON.stringify(options)) : null
   );
   const [dirty, setDirty] = useState(false);
-  const [languagesSubTab, setLanguagesSubTab] = useState<"ui" | "translator">("ui");
   const [page, setPage] = useState<number>(() =>
     sanitizeSettingsPage(initialPage ?? settingsPage ?? options?.Application?.OptionsPageIndex)
   );
@@ -755,7 +757,11 @@ export function SettingsView({
       setSearchQuery("");
       setSearchSelectedIdx(0);
       setPage(match.item.page);
-      if (match.item.subTab === "ui" || match.item.subTab === "translator") {
+      if (
+        match.item.subTab === "ui" ||
+        match.item.subTab === "translator" ||
+        match.item.subTab === "glossary"
+      ) {
         setLanguagesSubTab(match.item.subTab);
       } else if (
         match.item.subTab === "providers" ||
@@ -1756,8 +1762,23 @@ export function SettingsView({
                   >
                     {t("settings.languages_subtab_translator")}
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={languagesSubTab === "glossary"}
+                    data-hibi-lang-subtab="glossary"
+                    data-testid="settings-languages-subtab-glossary"
+                    onClick={() => setLanguagesSubTab("glossary")}
+                    className={`cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      languagesSubTab === "glossary"
+                        ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                        : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+                    }`}
+                  >
+                    {t("glossary.subtab_label")}
+                  </button>
                 </div>
-                {pageResetButton}
+                {languagesSubTab !== "glossary" ? pageResetButton : null}
               </div>
 
               {languagesSubTab === "ui" ? (
@@ -1766,6 +1787,13 @@ export function SettingsView({
                   data-setting-highlight={highlightedSettingId === "languages-ui-i18n" ? "true" : undefined}
                 >
                   <LanguageEditorPanel onToast={showToast} />
+                </div>
+              ) : languagesSubTab === "glossary" ? (
+                <div
+                  data-setting-id="languages-glossary"
+                  data-setting-highlight={highlightedSettingId === "languages-glossary" ? "true" : undefined}
+                >
+                  <GlossaryPanel languages={boot?.languages ?? []} onToast={showToast} />
                 </div>
               ) : (
                 <div

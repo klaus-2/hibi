@@ -320,6 +320,7 @@ export interface TranslationOutput {
   service_link: string;
   error: string | null;
   from_cache?: boolean;
+  glossary_applied_count?: number;
 }
 
 export type HistoryTranslation = [number, number, number, string];

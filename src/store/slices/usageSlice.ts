@@ -26,6 +26,17 @@ export const createUsageSlice: StateCreator<HibiStoreState, [], [], UsageSlice> 
       servicesSubTab: "usage",
     }),
 
+  languagesSubTab: "ui",
+
+  setLanguagesSubTab: (tab) => set({ languagesSubTab: tab }),
+
+  openGlossaryPanel: () =>
+    set({
+      activeTab: "settings",
+      settingsPage: 3,
+      languagesSubTab: "glossary",
+    }),
+
   recordProviderUsage: (event: UsageEventInput) => {
     const current = get().usageLedger;
     const { nextLedger, triggeredAlerts } = recordUsageInLedger(current, event);

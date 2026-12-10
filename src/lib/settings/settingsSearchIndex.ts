@@ -12,7 +12,7 @@ export interface SettingsSearchItem {
   label: string;
   description: string;
   keywords: readonly string[];
-  subTab?: "ui" | "translator" | "providers" | "routing" | "usage";
+  subTab?: "ui" | "translator" | "glossary" | "providers" | "routing" | "usage";
   hotkeyField?: HotKeyField;
 }
 
@@ -395,6 +395,31 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "filtro idiomas",
       ],
       subTab: "translator",
+    },
+    {
+      id: "languages-glossary",
+      page: 3,
+      pageTitle: pageLanguages,
+      section: t("glossary.title", undefined, "Glossário & Termos Fixos"),
+      label: t("glossary.title", undefined, "Glossário & Termos Fixos"),
+      description: t(
+        "glossary.subtitle",
+        undefined,
+        "Defina termos com tradução fixa ou palavras que nunca devem ser traduzidas em todas as traduções."
+      ),
+      keywords: [
+        "glossario",
+        "glossary",
+        "termos",
+        "fixos",
+        "nao traduzir",
+        "dnt",
+        "marca",
+        "brand",
+        "terminologia",
+        "csv",
+      ],
+      subTab: "glossary",
     },
 
     // Page 4: Popup & Mouse Mode

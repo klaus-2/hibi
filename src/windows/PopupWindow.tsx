@@ -111,6 +111,7 @@ export function PopupWindow({
     serviceName: string;
   } | null>(null);
   const [servedFromCache, setServedFromCache] = useState(false);
+  const [glossaryAppliedCount, setGlossaryAppliedCount] = useState(0);
 
   const singleWordLookup = useSingleWordAutoLookup({
     text: srcText,
@@ -214,6 +215,7 @@ export function PopupWindow({
         setResultText("");
         setRoutedNotice(null);
         setServedFromCache(false);
+        setGlossaryAppliedCount(0);
         setLoading(false);
         return;
       }
@@ -226,6 +228,7 @@ export function PopupWindow({
       setPopupTriggerSeq((n) => n + 1);
       setLoading(true);
       setServedFromCache(false);
+      setGlossaryAppliedCount(0);
       setBaseResultText("");
       setResultText(t("translate.translating"));
       try {
@@ -243,6 +246,7 @@ export function PopupWindow({
         setBaseResultText(hasErr ? "" : res.translation || "");
         setResultText(out);
         setServedFromCache(Boolean(res.from_cache));
+        setGlossaryAppliedCount(res.glossary_applied_count ?? 0);
         if (res.target_language > 1) {
           setToLang(res.target_language);
         }
@@ -731,6 +735,7 @@ export function PopupWindow({
                   setHasTranslationError(false);
                   setRoutedNotice(null);
                   setServedFromCache(false);
+                  setGlossaryAppliedCount(0);
                   setLoading(false);
                 }}
                 className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
@@ -755,7 +760,10 @@ export function PopupWindow({
               className="h-7 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] px-2.5 text-xs text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
             />
           )}
-          {reversedDirectionLabel || routedNotice || (servedFromCache && !loading) ? (
+          {reversedDirectionLabel ||
+          routedNotice ||
+          (glossaryAppliedCount > 0 && !loading) ||
+          (servedFromCache && !loading) ? (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--hibi-text-muted)]">
               {reversedDirectionLabel ? (
                 <span
@@ -766,7 +774,10 @@ export function PopupWindow({
                   <span>{reversedDirectionLabel}</span>
                 </span>
               ) : null}
-              {reversedDirectionLabel && (routedNotice || (servedFromCache && !loading)) ? (
+              {reversedDirectionLabel &&
+              (routedNotice ||
+                (glossaryAppliedCount > 0 && !loading) ||
+                (servedFromCache && !loading)) ? (
                 <span>·</span>
               ) : null}
               {routedNotice ? (
@@ -777,7 +788,19 @@ export function PopupWindow({
                   })}
                 </span>
               ) : null}
-              {routedNotice && servedFromCache && !loading ? <span>·</span> : null}
+              {routedNotice &&
+              ((glossaryAppliedCount > 0 && !loading) || (servedFromCache && !loading)) ? (
+                <span>·</span>
+              ) : null}
+              {glossaryAppliedCount > 0 && !loading ? (
+                <span
+                  data-testid="popup-glossary-indicator"
+                  className="text-[var(--hibi-accent-text)] tabular-nums"
+                >
+                  {t("glossary.applied_badge", { count: glossaryAppliedCount })}
+                </span>
+              ) : null}
+              {glossaryAppliedCount > 0 && servedFromCache && !loading ? <span>·</span> : null}
               {servedFromCache && !loading ? (
                 <span
                   data-testid="popup-cache-indicator"

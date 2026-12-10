@@ -12,7 +12,13 @@ import { interceptUsageTracking } from "@/lib/usage/usageInterceptor";
 import {
   lookupCachedTranslation,
   storeCachedTranslation,
+  type TranslationCacheLookupKey,
 } from "@/lib/cache/translationCache";
+import {
+  restoreGlossaryInTranslation,
+  type GlossaryTranslationPlan,
+} from "@/lib/glossary/glossaryEngine";
+import { glossaryStore } from "@/lib/glossary/glossaryStore";
 import {
   emitWebBusEvent,
   listenWebBusEvent,
@@ -70,12 +76,7 @@ function loadWebRuntimeModule(): Promise<typeof import("@/lib/webRuntime")> {
   return webRuntimeModulePromise;
 }
 
-function extractTranslateCacheKey(args?: Record<string, unknown>): {
-  serviceId: number;
-  fromLang: number;
-  toLang: number;
-  text: string;
-} | null {
+function extractTranslateCacheKey(args?: Record<string, unknown>): TranslationCacheLookupKey | null {
   if (!args) return null;
   const serviceId = Number(args.serviceId);
   const fromLang = Number(args.fromLang ?? 1);
@@ -95,9 +96,21 @@ export async function invoke<T = unknown>(
   cmd: string,
   args?: Record<string, unknown>
 ): Promise<T> {
-  // 0. Local translation cache lookup for repeated queries (text + pair + engine)
+  // 0. Prepare Glossary masking & local translation cache lookup (text + pair + engine + glossary)
   const bypassCache = Boolean(args && args.bypassCache === true);
+  const bypassGlossary = Boolean(args && args.bypassGlossary === true);
   const translateCacheKey = cmd === "translate_text" ? extractTranslateCacheKey(args) : null;
+  let glossaryPlan: GlossaryTranslationPlan | null = null;
+  if (translateCacheKey && !bypassGlossary) {
+    glossaryPlan = glossaryStore.prepareForTranslation({
+      text: translateCacheKey.text,
+      fromLang: translateCacheKey.fromLang,
+      toLang: translateCacheKey.toLang,
+    });
+    if (glossaryPlan.fingerprint) {
+      translateCacheKey.glossaryFingerprint = glossaryPlan.fingerprint;
+    }
+  }
   if (translateCacheKey && !bypassCache) {
     const cached = lookupCachedTranslation(translateCacheKey);
     if (cached) {
@@ -108,11 +121,18 @@ export async function invoke<T = unknown>(
   // 1. Automatic `onTTS` pre-processing for all TTS entry points (`listen_tts`, `speak_native_voice`)
   const ttsProcessedArgs = await interceptTtsInvokeArgs(cmd, args);
   const rawDispatchArgs = stripInternalPluginIpcArgs(ttsProcessedArgs);
-  // Strip internal client-only flags before sending over Tauri IPC
-  const dispatchArgs =
-    rawDispatchArgs && "bypassCache" in rawDispatchArgs
-      ? (({ bypassCache: _omitted, ...rest }) => rest)(rawDispatchArgs)
-      : rawDispatchArgs;
+  // Strip internal client-only flags before sending over Tauri IPC & inject masked glossary text
+  let dispatchArgs = rawDispatchArgs;
+  if (dispatchArgs && ("bypassCache" in dispatchArgs || "bypassGlossary" in dispatchArgs)) {
+    const { bypassCache: _bc, bypassGlossary: _bg, ...rest } = dispatchArgs;
+    dispatchArgs = rest;
+  }
+  if (glossaryPlan && glossaryPlan.appliedCount > 0 && dispatchArgs) {
+    dispatchArgs = {
+      ...dispatchArgs,
+      text: glossaryPlan.maskedText,
+    };
+  }
 
   let rawResult: T;
   if (!isRealTauriRuntime()) {
@@ -131,7 +151,20 @@ export async function invoke<T = unknown>(
   }
 
   // 2. Automatic `onOCR` post-processing for all OCR entry points
-  const finalResult = await interceptOcrInvokeResult<T>(cmd, args, rawResult);
+  const ocrResult = await interceptOcrInvokeResult<T>(cmd, args, rawResult);
+
+  // 2b. Restore glossary tokens in translation output
+  const finalResult: T =
+    glossaryPlan &&
+    glossaryPlan.appliedCount > 0 &&
+    isTranslationOutputLike(ocrResult) &&
+    ocrResult.translation
+      ? ({
+          ...ocrResult,
+          translation: restoreGlossaryInTranslation(ocrResult.translation, glossaryPlan),
+          glossary_applied_count: glossaryPlan.appliedCount,
+        } as unknown as T)
+      : (ocrResult as T);
 
   // 3. Persist successful translate_text result in local cache for instant reuse
   if (translateCacheKey && isTranslationOutputLike(finalResult)) {

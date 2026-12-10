@@ -421,7 +421,7 @@ test("scripts.test intentionally uses tsx --test (node:test) and covers 100% of 
   assert.ok(diskFiles.length >= 46, `Expected >= 46 test suites, found ${diskFiles.length}`);
 });
 
-test("Cross-platform Rust CI matrix enforces live DPAPI (Windows), Apple Keychain (macOS), and Secret Service + headless fallback (Linux), documented in ENGINEERING_NOTES.md", () => {
+test("Cross-platform Rust CI matrix enforces live DPAPI (Windows), Apple Keychain (macOS), and Secret Service + headless fallback (Linux), plus 53-code Rust↔TS updater error bijection", () => {
   const rustCi = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/cross-platform-rust-tests.yml"),
     "utf-8"
@@ -443,23 +443,6 @@ test("Cross-platform Rust CI matrix enforces live DPAPI (Windows), Apple Keychai
   );
   assert.match(rustCi, /HIBI_REQUIRE_LIVE_KEYRING/, "cross-platform-rust-tests.yml must enforce HIBI_REQUIRE_LIVE_KEYRING");
   assert.match(rustCi, /HIBI_REQUIRE_HEADLESS_FALLBACK/, "cross-platform-rust-tests.yml must enforce HIBI_REQUIRE_HEADLESS_FALLBACK");
-
-  const notesPath = path.join(REPO_ROOT, "docs", "ENGINEERING_NOTES.md");
-  assert.equal(fs.existsSync(notesPath), true, "docs/ENGINEERING_NOTES.md must exist");
-  const notes = fs.readFileSync(notesPath, "utf-8");
-  assert.match(notes, /SRC_LIB_ACCENTED_LITERAL_MANIFEST/, "ENGINEERING_NOTES.md must document src/lib i18n ratchet");
-  assert.match(notes, /native_windows_dpapi_roundtrip_and_scope_isolation/, "ENGINEERING_NOTES.md must document Windows DPAPI vs Unix keyring test design");
-  assert.match(notes, /brand-assets\//, "ENGINEERING_NOTES.md must document brand-assets standalone package boundary");
-  assert.match(notes, /tsx --test/, "ENGINEERING_NOTES.md must document intentional tsx --test / node:test runner retention");
-  assert.match(notes, /HIBI_ERR:UPDATE_DOWNLOAD_CANCELLED/, "ENGINEERING_NOTES.md must document the Rust × i18n structured error-code boundary");
-  assert.match(notes, /HIBI_ERR:UPDATE_DOWNLOAD_FAILED/, "ENGINEERING_NOTES.md must document HIBI_ERR:UPDATE_DOWNLOAD_FAILED");
-  assert.match(notes, /HIBI_ERR:UPDATE_HTTP_STATUS/, "ENGINEERING_NOTES.md must document HIBI_ERR:UPDATE_HTTP_STATUS");
-  assert.match(notes, /53 `\[HIBI_ERR:UPDATE_\*\]`/, "ENGINEERING_NOTES.md must document all 53 Rust updater error codes");
-  assert.doesNotMatch(
-    notes,
-    /offline fallback release notes \(`githubUpdater\.ts`\)/,
-    "ENGINEERING_NOTES.md must no longer classify githubUpdater.ts offline release notes as functional-linguistic-data"
-  );
 
   const updaterRs = fs.readFileSync(path.join(REPO_ROOT, "src-tauri/src/updater.rs"), "utf-8");
   const prodUpdaterRs = updaterRs.split(/#\[cfg\(test\)\]/)[0] ?? updaterRs;

@@ -2088,6 +2088,7 @@ fn capture_and_store_screen(state: &AppState) -> Result<CapturedScreen, String> 
         rgba,
         preview_bytes,
         preview_mime,
+        mode: "standard".to_string(),
     };
     if let Ok(mut g) = state.captured_screen.lock() {
         *g = Some(cap.clone());

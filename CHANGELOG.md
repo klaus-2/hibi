@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+### Added
+- Added glossary localization strings and popup actions, tones, reversed popup window, continuous OCR, and translation history UI strings across all supported locales.
+- Added refreshed branding, light-theme promo UI, and updated promo output assets.
+
+### Changed
+- Optimized startup performance with lazy mascot loading and route-level code splitting.
+- Streamlined documentation and updated package metadata for the release.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
@@ -71,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 34 localized interface languages and customizable Cozy Dark, Light, and accent themes.
 
 [Unreleased]: https://github.com/klaus-2/hibi/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/klaus-2/hibi/releases/tag/v1.2.0
 [1.1.0]: https://github.com/klaus-2/hibi/releases/tag/v1.1.0
 [1.0.6]: https://github.com/klaus-2/hibi/releases/tag/v1.0.6
 [1.0.5]: https://github.com/klaus-2/hibi/releases/tag/v1.0.5

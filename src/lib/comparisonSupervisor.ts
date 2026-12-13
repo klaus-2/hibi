@@ -30,9 +30,17 @@ export interface ComparisonProviderResponse {
   error?: string | null;
 }
 
+export interface ComparisonStreamProgress {
+  text: string;
+  delta: string;
+  ttftMs: number | null;
+  chunkCount?: number;
+}
+
 export type ComparisonExecutor = (
   req: ComparisonProviderRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onProgress?: (progress: ComparisonStreamProgress) => void
 ) => Promise<ComparisonProviderResponse>;
 
 export interface ComparisonCardState {
@@ -42,6 +50,7 @@ export interface ComparisonCardState {
   modelLabel: string | null;
   generation: number;
   status: ComparisonCardStatus;
+  streaming: boolean;
   translation: string;
   detectedSourceLang: number;
   serviceLink: string;
@@ -49,6 +58,7 @@ export interface ComparisonCardState {
   error: string | null;
   errorKind: ComparisonErrorKind | null;
   startedAt: number | null;
+  ttftMs: number | null;
   latencyMs: number | null;
   retryCount: number;
   timedOut: boolean;
@@ -130,6 +140,7 @@ function createIdleCard(
     modelLabel: provider.modelLabel ?? null,
     generation,
     status: "IDLE",
+    streaming: false,
     translation: "",
     detectedSourceLang: 0,
     serviceLink: "",
@@ -137,6 +148,7 @@ function createIdleCard(
     error: null,
     errorKind: null,
     startedAt: null,
+    ttftMs: null,
     latencyMs: null,
     retryCount: 0,
     timedOut: false,
@@ -285,7 +297,9 @@ export class ComparisonSupervisor {
             ...c,
             generation: this.generation,
             status: "IDLE",
+            streaming: false,
             startedAt: null,
+            ttftMs: null,
             error: null,
             errorKind: null,
             timedOut: false,
@@ -326,6 +340,7 @@ export class ComparisonSupervisor {
       modelLabel: p.modelLabel ?? null,
       generation: activeGen,
       status: "LOADING",
+      streaming: false,
       translation: "",
       detectedSourceLang: 0,
       serviceLink: "",
@@ -333,6 +348,7 @@ export class ComparisonSupervisor {
       error: null,
       errorKind: null,
       startedAt: startTs,
+      ttftMs: null,
       latencyMs: null,
       retryCount: 0,
       timedOut: false,
@@ -382,10 +398,13 @@ export class ComparisonSupervisor {
     const startTs = this.now();
     this.patchCard(serviceId, activeGen, {
       status: "LOADING",
+      streaming: false,
+      translation: "",
       error: null,
       errorKind: null,
       timedOut: false,
       startedAt: startTs,
+      ttftMs: null,
       latencyMs: null,
       retryCount: nextRetry,
     });
@@ -444,6 +463,8 @@ export class ComparisonSupervisor {
     this.childControllers.set(provider.id, childController);
 
     const startedAt = this.now();
+    const maxWallClockMs = Math.max(this.timeoutMs * 4, 120_000);
+    let firstTokenMs: number | null = null;
     let timedOut = false;
     let settled = false;
 
@@ -457,12 +478,22 @@ export class ComparisonSupervisor {
     }
 
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
-    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    let rejectTimeout: ((err: Error) => void) | null = null;
+
+    const armIdleTimeout = () => {
+      if (settled || timedOut || childController.signal.aborted) return;
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      const elapsed = Math.max(0, this.now() - startedAt);
+      const remainingCap = Math.max(10, maxWallClockMs - elapsed);
+      const nextDelay = Math.min(this.timeoutMs, remainingCap);
       timeoutHandle = setTimeout(() => {
         timedOut = true;
         childController.abort();
         const sec = Math.round(this.timeoutMs / 1000);
-        reject(
+        rejectTimeout?.(
           new Error(
             translateNow(
               "ui_translate.comparison_timeout",
@@ -471,7 +502,12 @@ export class ComparisonSupervisor {
             )
           )
         );
-      }, this.timeoutMs);
+      }, nextDelay);
+    };
+
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      rejectTimeout = reject;
+      armIdleTimeout();
     });
 
     const abortPromise = new Promise<never>((_resolve, reject) => {
@@ -487,6 +523,25 @@ export class ComparisonSupervisor {
       }
     });
 
+    const handleProgress = (progress: ComparisonStreamProgress) => {
+      if (settled || generation !== this.generation || childController.signal.aborted) {
+        return;
+      }
+      if (firstTokenMs === null) {
+        firstTokenMs =
+          progress.ttftMs !== null && Number.isFinite(progress.ttftMs)
+            ? Math.max(1, Math.round(progress.ttftMs))
+            : Math.max(1, Math.round(this.now() - startedAt));
+      }
+      // Refresh per-chunk idle timeout while tokens are actively flowing
+      armIdleTimeout();
+      this.patchCard(provider.id, generation, {
+        translation: progress.text,
+        streaming: true,
+        ttftMs: firstTokenMs,
+      });
+    };
+
     try {
       const execPromise = Promise.resolve().then(() =>
         this.executor(
@@ -497,7 +552,8 @@ export class ComparisonSupervisor {
             toLang,
             generation,
           },
-          childController.signal
+          childController.signal,
+          handleProgress
         )
       );
 
@@ -516,9 +572,11 @@ export class ComparisonSupervisor {
       if (response.error && !cleanTranslation) {
         this.patchCard(provider.id, generation, {
           status: "FAILURE",
+          streaming: false,
           translation: "",
           error: response.error,
           errorKind: classifyError(response.error, false),
+          ttftMs: firstTokenMs,
           latencyMs,
           timedOut: false,
           retryCount,
@@ -529,6 +587,7 @@ export class ComparisonSupervisor {
       if (!cleanTranslation) {
         this.patchCard(provider.id, generation, {
           status: "FAILURE",
+          streaming: false,
           translation: "",
           error: translateNow(
             "ui_translate.comparison_empty_response",
@@ -536,6 +595,7 @@ export class ComparisonSupervisor {
             "The provider returned an empty response."
           ),
           errorKind: "provider",
+          ttftMs: firstTokenMs,
           latencyMs,
           timedOut: false,
           retryCount,
@@ -545,12 +605,14 @@ export class ComparisonSupervisor {
 
       this.patchCard(provider.id, generation, {
         status: "SUCCESS",
+        streaming: false,
         translation: response.translation,
         detectedSourceLang: response.sourceLanguage ?? 0,
         serviceLink: response.serviceLink ?? "",
         data: response.data ?? "",
         error: null,
         errorKind: null,
+        ttftMs: firstTokenMs,
         latencyMs,
         timedOut: false,
         retryCount,
@@ -571,9 +633,11 @@ export class ComparisonSupervisor {
 
       this.patchCard(provider.id, generation, {
         status: "FAILURE",
+        streaming: false,
         translation: "",
         error: message,
         errorKind: classifyError(message, timedOut),
+        ttftMs: firstTokenMs,
         latencyMs,
         timedOut,
         retryCount,

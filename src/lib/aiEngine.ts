@@ -37,6 +37,12 @@ import {
   type ServiceHealthReport,
 } from "@/lib/resilience/healthCheck";
 import { translateNow } from "@/lib/i18n/i18nEngine";
+import {
+  NdjsonLineParser,
+  SseEventParser,
+  extractProviderStreamDelta,
+  supportsAiFormatStreaming,
+} from "@/lib/streaming/sseParser";
 
 export type FetchLike = typeof fetch;
 
@@ -923,6 +929,538 @@ export async function runAiTranslation(
     );
   }
   return res.text;
+}
+
+export interface AiStreamDeltaInfo {
+  delta: string;
+  accumulated: string;
+  ttftMs: number;
+  chunkCount: number;
+}
+
+export interface AiStreamCallbacks {
+  onDelta: (info: AiStreamDeltaInfo) => void;
+}
+
+export interface AiStreamResult {
+  text: string;
+  ttftMs: number | null;
+  elapsedMs: number;
+  chunkCount: number;
+  streamed: boolean;
+}
+
+export function supportsAiStreaming(service: AiServiceConfig): boolean {
+  return supportsAiFormatStreaming(service.apiFormat);
+}
+
+interface StreamProviderHttpSpec {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  wireFormat: "sse" | "ndjson";
+}
+
+function buildStreamProviderRequest(
+  service: AiServiceConfig,
+  systemPrompt: string,
+  userText: string
+): StreamProviderHttpSpec | null {
+  const baseUrl = assertValidUrl(service.baseUrl);
+  const fmt = service.apiFormat;
+
+  if (fmt === "openai-chat" || fmt === "perplexity") {
+    const url = baseUrl.endsWith("/chat/completions")
+      ? baseUrl
+      : `${baseUrl}/chat/completions`;
+    const messages: unknown[] = [];
+    if (systemPrompt.trim()) messages.push({ role: "system", content: systemPrompt });
+    messages.push({ role: "user", content: userText });
+
+    const body: Record<string, unknown> = {
+      model: service.model,
+      messages,
+      stream: true,
+    };
+    if (typeof service.temperature === "number") body.temperature = service.temperature;
+    if (typeof service.maxTokens === "number" && service.maxTokens > 0) {
+      body.max_tokens = service.maxTokens;
+    }
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      }),
+      body: JSON.stringify(body),
+      wireFormat: "sse",
+    };
+  }
+
+  if (fmt === "azure-openai") {
+    const deployment = encodeURIComponent(service.model);
+    const apiVersion = encodeURIComponent(service.apiVersion?.trim() || "2024-10-21");
+    const url = baseUrl.includes("/chat/completions")
+      ? baseUrl
+      : `${baseUrl}/openai/deployments/${deployment}/chat/completions?api-version=${apiVersion}`;
+    const messages: unknown[] = [];
+    if (systemPrompt.trim()) messages.push({ role: "system", content: systemPrompt });
+    messages.push({ role: "user", content: userText });
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      }),
+      body: JSON.stringify({
+        messages,
+        stream: true,
+        ...(typeof service.temperature === "number" ? { temperature: service.temperature } : {}),
+        ...(service.maxTokens && service.maxTokens > 0 ? { max_tokens: service.maxTokens } : {}),
+      }),
+      wireFormat: "sse",
+    };
+  }
+
+  if (fmt === "openai-responses" || fmt === "openai-web-search") {
+    const url = baseUrl.endsWith("/responses") ? baseUrl : `${baseUrl}/responses`;
+    const body: Record<string, unknown> = {
+      model: service.model,
+      stream: true,
+      input: [
+        ...(systemPrompt.trim()
+          ? [{ role: "system", content: [{ type: "input_text", text: systemPrompt }] }]
+          : []),
+        { role: "user", content: [{ type: "input_text", text: userText }] },
+      ],
+    };
+    if (typeof service.temperature === "number") body.temperature = service.temperature;
+    if (typeof service.maxTokens === "number" && service.maxTokens > 0) {
+      body.max_output_tokens = service.maxTokens;
+    }
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      }),
+      body: JSON.stringify(body),
+      wireFormat: "sse",
+    };
+  }
+
+  if (fmt === "anthropic") {
+    const url = baseUrl.endsWith("/messages") ? baseUrl : `${baseUrl}/messages`;
+    const body: Record<string, unknown> = {
+      model: service.model,
+      max_tokens: service.maxTokens && service.maxTokens > 0 ? service.maxTokens : 2048,
+      stream: true,
+      messages: [{ role: "user", content: [{ type: "text", text: userText }] }],
+    };
+    if (systemPrompt.trim()) body.system = systemPrompt;
+    if (typeof service.temperature === "number") body.temperature = service.temperature;
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        "anthropic-version": service.apiVersion?.trim() || "2023-06-01",
+      }),
+      body: JSON.stringify(body),
+      wireFormat: "sse",
+    };
+  }
+
+  if (fmt === "gemini" || fmt === "gemini-search") {
+    const model = encodeURIComponent(service.model || "gemini-2.5-flash");
+    const rawEndpoint = baseUrl.includes(":streamGenerateContent")
+      ? baseUrl
+      : baseUrl.includes(":generateContent")
+        ? baseUrl.replace(":generateContent", ":streamGenerateContent")
+        : `${baseUrl}/models/${model}:streamGenerateContent`;
+    const withAlt = rawEndpoint.includes("alt=sse")
+      ? rawEndpoint
+      : `${rawEndpoint}${rawEndpoint.includes("?") ? "&" : "?"}alt=sse`;
+    const url = appendQueryKeyIfNeeded(withAlt, service, "key");
+
+    const body: Record<string, unknown> = {
+      contents: [{ role: "user", parts: [{ text: userText }] }],
+      generationConfig: {
+        ...(typeof service.temperature === "number" ? { temperature: service.temperature } : {}),
+        ...(service.maxTokens && service.maxTokens > 0 ? { maxOutputTokens: service.maxTokens } : {}),
+      },
+    };
+    if (systemPrompt.trim()) {
+      body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    }
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      }),
+      body: JSON.stringify(body),
+      wireFormat: "sse",
+    };
+  }
+
+  if (fmt === "ollama") {
+    const url = baseUrl.endsWith("/api/chat") ? baseUrl : `${baseUrl}/api/chat`;
+    const messages: unknown[] = [];
+    if (systemPrompt.trim()) messages.push({ role: "system", content: systemPrompt });
+    messages.push({ role: "user", content: userText });
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "application/x-ndjson",
+      }),
+      body: JSON.stringify({
+        model: service.model,
+        stream: true,
+        messages,
+        options:
+          typeof service.temperature === "number"
+            ? { temperature: service.temperature }
+            : undefined,
+      }),
+      wireFormat: "ndjson",
+    };
+  }
+
+  if (fmt === "cohere") {
+    const url = baseUrl.endsWith("/chat") ? baseUrl : `${baseUrl}/chat`;
+    const messages: unknown[] = [];
+    if (systemPrompt.trim()) messages.push({ role: "system", content: systemPrompt });
+    messages.push({ role: "user", content: userText });
+
+    return {
+      url,
+      headers: buildAuthHeaders(service, {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      }),
+      body: JSON.stringify({
+        model: service.model,
+        stream: true,
+        messages,
+        ...(typeof service.temperature === "number" ? { temperature: service.temperature } : {}),
+        ...(service.maxTokens && service.maxTokens > 0 ? { max_tokens: service.maxTokens } : {}),
+      }),
+      wireFormat: "sse",
+    };
+  }
+
+  return null;
+}
+
+function extractNonStreamJsonFallback(
+  apiFormat: string,
+  json: Record<string, unknown>
+): string {
+  if (apiFormat === "openai-chat" || apiFormat === "perplexity" || apiFormat === "azure-openai") {
+    const content = extractJsonPath(json, "choices.0.message.content");
+    if (typeof content === "string") return content.trim();
+    if (Array.isArray(content)) {
+      return content
+        .map((p) =>
+          typeof p === "object" && p && "text" in p ? String((p as Record<string, unknown>).text) : ""
+        )
+        .join("")
+        .trim();
+    }
+    return "";
+  }
+  if (apiFormat === "openai-responses" || apiFormat === "openai-web-search") {
+    return extractOpenAiResponsesText(json).text;
+  }
+  if (apiFormat === "anthropic") {
+    const blocks = Array.isArray(json.content) ? json.content : [];
+    return blocks
+      .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+      .filter((b) => b.type === "text" && typeof b.text === "string")
+      .map((b) => String(b.text))
+      .join("\n")
+      .trim();
+  }
+  if (apiFormat === "gemini" || apiFormat === "gemini-search") {
+    const respParts = extractJsonPath(json, "candidates.0.content.parts");
+    if (!Array.isArray(respParts)) return "";
+    return respParts
+      .map((p) =>
+        p && typeof p === "object" && "text" in p ? String((p as Record<string, unknown>).text) : ""
+      )
+      .join("")
+      .trim();
+  }
+  if (apiFormat === "ollama") {
+    return String(
+      extractJsonPath(json, "message.content") ?? extractJsonPath(json, "response") ?? ""
+    ).trim();
+  }
+  if (apiFormat === "cohere") {
+    return String(
+      extractJsonPath(json, "message.content.0.text") ?? extractJsonPath(json, "text") ?? ""
+    ).trim();
+  }
+  return "";
+}
+
+async function readChunkWithIdleTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleTimeoutMs: number,
+  signal?: AbortSignal
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (signal?.aborted) {
+    throw new DOMException("Request cancelled.", "AbortError");
+  }
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let onAbort: (() => void) | null = null;
+
+  const racePromises: Promise<ReadableStreamReadResult<Uint8Array>>[] = [reader.read()];
+
+  if (idleTimeoutMs > 0) {
+    racePromises.push(
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          void reader.cancel().catch(() => {});
+          reject(
+            new ResilientHttpError({
+              message: `Stream stalled after ${Math.max(1, Math.round(idleTimeoutMs / 1000))}s without data.`,
+              retryable: true,
+              timedOut: true,
+            })
+          );
+        }, idleTimeoutMs);
+      })
+    );
+  }
+
+  if (signal) {
+    racePromises.push(
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          void reader.cancel().catch(() => {});
+          reject(new DOMException("Request cancelled.", "AbortError"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      })
+    );
+  }
+
+  try {
+    return await Promise.race(racePromises);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (signal && onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+/**
+ * Streams AI translation token-by-token via SSE or NDJSON with full resilience
+ * (handshake retries, circuit breaker, per-host timeouts, AbortSignal propagation,
+ * mid-stream inactivity timeout, and transparent JSON fallback).
+ */
+export async function runAiTranslationStream(
+  service: AiServiceConfig,
+  text: string,
+  sourceLangName: string,
+  targetLangName: string,
+  callbacks: AiStreamCallbacks,
+  ctx?: RequestContext
+): Promise<AiStreamResult> {
+  const startedAt = Date.now();
+  if (!text.trim()) {
+    return { text: "", ttftMs: null, elapsedMs: 0, chunkCount: 0, streamed: false };
+  }
+
+  const defaultSystem =
+    service.systemPrompt?.trim() ||
+    `You are a precise professional translator. Translate the user's text from ${sourceLangName} to ${targetLangName}. Return ONLY the translated text without explanations, quotes, or markdown wrappers. Preserve formatting and line breaks.`;
+
+  const spec = buildStreamProviderRequest(service, defaultSystem, text);
+  if (!spec) {
+    // Non-streaming format (e.g. custom-http): graceful fallback to standard translation
+    const full = await runAiTranslation(service, text, sourceLangName, targetLangName, ctx);
+    const elapsedMs = Math.max(1, Date.now() - startedAt);
+    if (full) {
+      callbacks.onDelta({ delta: full, accumulated: full, ttftMs: elapsedMs, chunkCount: 1 });
+    }
+    return {
+      text: full,
+      ttftMs: full ? elapsedMs : null,
+      elapsedMs,
+      chunkCount: full ? 1 : 0,
+      streamed: false,
+    };
+  }
+
+  const timeoutMs = Math.max(2_000, service.timeoutMs ?? 30_000);
+  const resp = await fetchWithTimeout(
+    spec.url,
+    {
+      method: "POST",
+      headers: spec.headers,
+      body: spec.body,
+    },
+    timeoutMs,
+    ctx
+  );
+
+  if (!resp.ok) {
+    const errRaw = await resp.text();
+    throw new Error(formatHttpError(resp.status, errRaw));
+  }
+
+  const contentType = (resp.headers.get("content-type") ?? "").toLowerCase();
+  const isNonStreamJson =
+    spec.wireFormat === "sse" &&
+    contentType.includes("application/json") &&
+    !contentType.includes("text/event-stream");
+
+  if (isNonStreamJson || !resp.body) {
+    const raw = await resp.text();
+    let extracted = "";
+    try {
+      const json = JSON.parse(raw) as Record<string, unknown>;
+      extracted = extractNonStreamJsonFallback(service.apiFormat, json);
+    } catch {
+      extracted = raw.trim();
+    }
+    if (!extracted) {
+      throw new Error(
+        translateNow(
+          "ui_errors.ai_empty_translation",
+          undefined,
+          "O provedor retornou uma tradução vazia."
+        )
+      );
+    }
+    const elapsedMs = Math.max(1, Date.now() - startedAt);
+    callbacks.onDelta({
+      delta: extracted,
+      accumulated: extracted,
+      ttftMs: elapsedMs,
+      chunkCount: 1,
+    });
+    return {
+      text: extracted,
+      ttftMs: elapsedMs,
+      elapsedMs,
+      chunkCount: 1,
+      streamed: false,
+    };
+  }
+
+  const reader = resp.body.getReader();
+  const idleTimeoutMs = Math.max(10_000, timeoutMs);
+  let accumulated = "";
+  let fullTextFallback = "";
+  let ttftMs: number | null = null;
+  let chunkCount = 0;
+
+  const emitDelta = (delta: string) => {
+    if (!delta) return;
+    if (ttftMs === null) {
+      ttftMs = Math.max(1, Date.now() - startedAt);
+    }
+    chunkCount += 1;
+    accumulated += delta;
+    callbacks.onDelta({
+      delta,
+      accumulated,
+      ttftMs,
+      chunkCount,
+    });
+  };
+
+  try {
+    if (spec.wireFormat === "ndjson") {
+      const parser = new NdjsonLineParser();
+      let streamDone = false;
+      while (!streamDone) {
+        const { done, value } = await readChunkWithIdleTimeout(reader, idleTimeoutMs, ctx?.signal);
+        const lines = done ? parser.flush() : value ? parser.feedBytes(value) : [];
+        for (const line of lines) {
+          const ext = extractProviderStreamDelta(service.apiFormat, "message", line);
+          if (ext.error) throw new Error(ext.error);
+          if (ext.delta) emitDelta(ext.delta);
+          if (ext.fullTextFallback && !fullTextFallback) {
+            fullTextFallback = ext.fullTextFallback;
+          }
+          if (ext.done) {
+            streamDone = true;
+            break;
+          }
+        }
+        if (done) break;
+      }
+    } else {
+      const parser = new SseEventParser();
+      let streamDone = false;
+      while (!streamDone) {
+        const { done, value } = await readChunkWithIdleTimeout(reader, idleTimeoutMs, ctx?.signal);
+        const events = done ? parser.flush() : value ? parser.feedBytes(value) : [];
+        for (const ev of events) {
+          const ext = extractProviderStreamDelta(service.apiFormat, ev.event, ev.data);
+          if (ext.error) throw new Error(ext.error);
+          if (ext.delta) emitDelta(ext.delta);
+          if (ext.fullTextFallback && !fullTextFallback) {
+            fullTextFallback = ext.fullTextFallback;
+          }
+          if (ext.done) {
+            streamDone = true;
+            break;
+          }
+        }
+        if (done) break;
+      }
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore already-closed reader
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore release errors
+    }
+  }
+
+  let finalText = accumulated.trim();
+  if (!finalText && fullTextFallback.trim()) {
+    finalText = fullTextFallback.trim();
+    emitDelta(finalText);
+  }
+
+  if (!finalText) {
+    throw new Error(
+      translateNow(
+        "ui_errors.ai_empty_translation",
+        undefined,
+        "O provedor retornou uma tradução vazia."
+      )
+    );
+  }
+
+  return {
+    text: finalText,
+    ttftMs,
+    elapsedMs: Math.max(1, Date.now() - startedAt),
+    chunkCount,
+    streamed: chunkCount > 0,
+  };
 }
 
 export async function runAiTextTransform(

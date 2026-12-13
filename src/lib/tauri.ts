@@ -1,7 +1,8 @@
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as dialogOpen, save as dialogSave } from "@tauri-apps/plugin-dialog";
+import { StreamingGlossaryProjector } from "@/lib/streaming/sseParser";
 import {
   interceptOcrInvokeResult,
   interceptTtsInvokeArgs,
@@ -173,6 +174,197 @@ export async function invoke<T = unknown>(
 
   // 4. Automatic non-blocking per-provider usage & quota tracking (only on real non-cached calls)
   interceptUsageTracking(cmd, dispatchArgs, finalResult);
+
+  return finalResult;
+}
+
+export interface TranslateStreamParams {
+  serviceId: number;
+  text: string;
+  fromLang: number;
+  toLang: number;
+  signal?: AbortSignal;
+  bypassCache?: boolean;
+  bypassGlossary?: boolean;
+}
+
+export interface TranslateStreamProgress {
+  text: string;
+  delta: string;
+  ttftMs: number;
+  chunkCount: number;
+}
+
+export interface TranslateStreamCallbacks {
+  onProgress?: (progress: TranslateStreamProgress) => void;
+}
+
+type TauriTranslationStreamEvent =
+  | {
+      event: "delta";
+      data: {
+        delta: string;
+        ttftMs: number;
+        chunkCount: number;
+      };
+    }
+  | {
+      event: "done";
+      data: {
+        output: TranslationOutput;
+        ttftMs: number | null;
+        elapsedMs: number;
+        chunkCount: number;
+        streamed: boolean;
+      };
+    };
+
+function generateStreamId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `stream-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Streams a translation in real time across both Tauri desktop (`tauri::ipc::Channel`
+ * backed by `execute_resilient_stream`) and Web/Express (`POST /api/byok/translate/stream`
+ * SSE). Preserves the exact glossary masking/restoration, local cache, and usage
+ * tracking semantics of `invoke("translate_text", ...)`.
+ */
+export async function invokeTranslateStream(
+  params: TranslateStreamParams,
+  callbacks: TranslateStreamCallbacks = {}
+): Promise<TranslationOutput> {
+  if (params.signal?.aborted) {
+    throw new DOMException("Translation stream aborted.", "AbortError");
+  }
+
+  const bypassCache = Boolean(params.bypassCache);
+  const bypassGlossary = Boolean(params.bypassGlossary);
+  const translateCacheKey = extractTranslateCacheKey({
+    serviceId: params.serviceId,
+    fromLang: params.fromLang,
+    toLang: params.toLang,
+    text: params.text,
+  });
+
+  let glossaryPlan: GlossaryTranslationPlan | null = null;
+  if (translateCacheKey && !bypassGlossary) {
+    glossaryPlan = glossaryStore.prepareForTranslation({
+      text: translateCacheKey.text,
+      fromLang: translateCacheKey.fromLang,
+      toLang: translateCacheKey.toLang,
+    });
+    if (glossaryPlan.fingerprint) {
+      translateCacheKey.glossaryFingerprint = glossaryPlan.fingerprint;
+    }
+  }
+
+  if (translateCacheKey && !bypassCache) {
+    const cached = lookupCachedTranslation(translateCacheKey);
+    if (cached) {
+      return cached;
+    }
+  }
+
+  const dispatchedText =
+    glossaryPlan && glossaryPlan.appliedCount > 0
+      ? glossaryPlan.maskedText
+      : params.text;
+
+  const projector = new StreamingGlossaryProjector(glossaryPlan);
+  const emitDelta = (delta: string, ttftMs: number, chunkCount: number) => {
+    if (!delta || params.signal?.aborted) return;
+    const projected = projector.push(delta);
+    callbacks.onProgress?.({
+      text: projected,
+      delta,
+      ttftMs,
+      chunkCount,
+    });
+  };
+
+  const dispatchArgs: Record<string, unknown> = {
+    serviceId: params.serviceId,
+    text: dispatchedText,
+    fromLang: params.fromLang,
+    toLang: params.toLang,
+  };
+
+  let rawResult: TranslationOutput;
+  if (isRealTauriRuntime()) {
+    const streamId = generateStreamId();
+    const channel = new Channel<TauriTranslationStreamEvent>();
+    channel.onmessage = (msg) => {
+      if (msg.event === "delta") {
+        emitDelta(msg.data.delta, msg.data.ttftMs, msg.data.chunkCount);
+      }
+    };
+
+    const onAbort = () => {
+      void tauriInvoke("cancel_translation_stream", { streamId }).catch(() => {});
+    };
+    if (params.signal) {
+      params.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    try {
+      rawResult = await tauriInvoke<TranslationOutput>("translate_text_stream", {
+        streamId,
+        serviceId: params.serviceId,
+        text: dispatchedText,
+        fromLang: params.fromLang,
+        toLang: params.toLang,
+        onEvent: channel,
+      });
+    } finally {
+      if (params.signal) {
+        params.signal.removeEventListener("abort", onAbort);
+      }
+    }
+
+    if (params.signal?.aborted) {
+      throw new DOMException("Translation stream aborted.", "AbortError");
+    }
+  } else {
+    const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
+    if (mockInvoke) {
+      rawResult = await mockInvoke<TranslationOutput>("translate_text", dispatchArgs);
+    } else {
+      const { streamTranslateWebRuntime } = await loadWebRuntimeModule();
+      rawResult = await streamTranslateWebRuntime(
+        {
+          serviceId: params.serviceId,
+          text: dispatchedText,
+          fromLang: params.fromLang,
+          toLang: params.toLang,
+          signal: params.signal,
+        },
+        ({ delta, ttftMs, chunkCount }) => {
+          emitDelta(delta, ttftMs, chunkCount);
+        }
+      );
+    }
+  }
+
+  const finalResult: TranslationOutput =
+    glossaryPlan &&
+    glossaryPlan.appliedCount > 0 &&
+    isTranslationOutputLike(rawResult) &&
+    rawResult.translation
+      ? {
+          ...rawResult,
+          translation: projector.finish(rawResult.translation),
+          glossary_applied_count: glossaryPlan.appliedCount,
+        }
+      : rawResult;
+
+  if (translateCacheKey && isTranslationOutputLike(finalResult)) {
+    storeCachedTranslation(translateCacheKey, finalResult);
+  }
+
+  interceptUsageTracking("translate_text", dispatchArgs, finalResult);
 
   return finalResult;
 }

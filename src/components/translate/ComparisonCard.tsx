@@ -96,6 +96,7 @@ export const ComparisonCard = memo(function ComparisonCard({
       data-testid={`comparison-card-${card.serviceId}`}
       data-service-id={card.serviceId}
       data-card-status={card.status}
+      data-card-streaming={card.streaming ? "true" : "false"}
       data-card-generation={card.generation}
       className={`flex min-h-[176px] flex-col overflow-hidden rounded-xl border transition-colors ${cardSurfaceClass}`}
     >
@@ -116,7 +117,11 @@ export const ComparisonCard = memo(function ComparisonCard({
         <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums">
           {card.status === "LOADING" ? (
             <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--hibi-accent-text)]" />
+              {card.streaming ? (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--hibi-accent)]" />
+              ) : (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--hibi-accent-text)]" />
+              )}
               <span className="font-medium text-[var(--hibi-accent-text)]">{translateNow("ui_translate.carregando")}</span>
               <span className="text-[var(--hibi-text-muted)]">· {elapsedSecText}</span>
             </>
@@ -158,16 +163,32 @@ export const ComparisonCard = memo(function ComparisonCard({
       {/* Card Body */}
       <div className="hibi-scroll flex min-h-0 flex-1 flex-col px-3.5 py-3">
         {card.status === "LOADING" ? (
-          <div className="flex flex-1 flex-col justify-between gap-3 py-0.5" aria-busy="true">
-            <div className="space-y-2">
-              <div className="h-3 w-[88%] animate-pulse rounded bg-[var(--hibi-border)]/80" />
-              <div className="h-3 w-[72%] animate-pulse rounded bg-[var(--hibi-border)]/60" />
-              <div className="h-3 w-[46%] animate-pulse rounded bg-[var(--hibi-border)]/45" />
+          card.streaming && card.translation.length > 0 ? (
+            <div
+              data-testid={`comparison-output-${card.serviceId}`}
+              data-streaming="true"
+              aria-live="polite"
+              aria-busy="true"
+              className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.58] text-[var(--hibi-text)] select-text"
+            >
+              {card.translation}
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-[1em] w-[2px] animate-pulse bg-[var(--hibi-accent)] align-[-0.15em]"
+              />
             </div>
-            <p className="text-[11px] text-[var(--hibi-text-muted)]">
-              {translateNow("ui_translate.executando_em_paralelo_com_isolamento_limi")} {timeoutSec}s)...
-            </p>
-          </div>
+          ) : (
+            <div className="flex flex-1 flex-col justify-between gap-3 py-0.5" aria-busy="true">
+              <div className="space-y-2">
+                <div className="h-3 w-[88%] animate-pulse rounded bg-[var(--hibi-border)]/80" />
+                <div className="h-3 w-[72%] animate-pulse rounded bg-[var(--hibi-border)]/60" />
+                <div className="h-3 w-[46%] animate-pulse rounded bg-[var(--hibi-border)]/45" />
+              </div>
+              <p className="text-[11px] text-[var(--hibi-text-muted)]">
+                {translateNow("ui_translate.executando_em_paralelo_com_isolamento_limi")} {timeoutSec}s)...
+              </p>
+            </div>
+          )
         ) : card.status === "FAILURE" ? (
           <div className="flex flex-1 flex-col justify-between gap-2.5">
             <p className="text-xs leading-relaxed text-[var(--hibi-text)]/90">

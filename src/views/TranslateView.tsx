@@ -53,10 +53,12 @@ import { fileToOcrSession } from "@/components/ocr/ocrMediaInput";
 import {
   ComparisonSupervisor,
   DEFAULT_COMPARISON_TIMEOUT_MS,
+  formatLatencyMs,
   type ComparisonCardState,
   type ComparisonProviderDescriptor,
   type ComparisonSnapshot,
 } from "@/lib/comparisonSupervisor";
+import { StreamTokenCoalescer } from "@/lib/streaming/sseParser";
 import {
   SPELLCHECK_DEBOUNCE_MS,
   SPELLCHECK_MAX_TEXT_LENGTH,
@@ -81,7 +83,7 @@ import {
   selectOrderedTranslators,
   useHibiStore,
 } from "@/store/useHibiStore";
-import { invoke, listen, openExternalUrl } from "@/lib/tauri";
+import { invoke, invokeTranslateStream, listen, openExternalUrl } from "@/lib/tauri";
 import { getActiveExclusiveService } from "@/lib/aiRouting";
 import {
   resolveActiveSourceLanguageRouting,
@@ -283,6 +285,8 @@ export function TranslateView({
   );
 
   const [busy, setBusy] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamTtftMs, setStreamTtftMs] = useState<number | null>(null);
   const [ocrStatus, setOcrStatus] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -334,37 +338,63 @@ export function TranslateView({
     () =>
       new ComparisonSupervisor({
         timeoutMs: DEFAULT_COMPARISON_TIMEOUT_MS,
-        executor: async (req, signal) => {
-          const res = await invoke<TranslationOutput>("translate_text", {
-            serviceId: req.serviceId,
-            text: req.text,
-            fromLang: req.fromLang,
-            toLang: req.toLang,
-            signal,
+        executor: async (req, signal, onProgress) => {
+          let latestTtftMs: number | null = null;
+          const coalescer = new StreamTokenCoalescer({
+            onFlush: (text, delta) => {
+              if (signal.aborted) return;
+              onProgress?.({
+                text,
+                delta,
+                ttftMs: latestTtftMs,
+              });
+            },
           });
-          let translation = res.translation ?? "";
-          if (translation && !signal.aborted) {
-            const { installedPlugins: curPlugins, pluginPolicy: curPolicy, languages } =
-              pluginPipelineRef.current;
-            const fromCode = languages.find((l) => l.id === req.fromLang)?.code ?? "auto";
-            const toCode = languages.find((l) => l.id === req.toLang)?.code ?? "en";
-            const post = await runTranslationPipelinePlugins(
-              "postprocess",
-              curPlugins,
-              translation,
-              { sourceLang: fromCode, targetLang: toCode },
-              { policy: curPolicy }
+          try {
+            const res = await invokeTranslateStream(
+              {
+                serviceId: req.serviceId,
+                text: req.text,
+                fromLang: req.fromLang,
+                toLang: req.toLang,
+                signal,
+              },
+              {
+                onProgress: ({ text, delta, ttftMs }) => {
+                  if (latestTtftMs === null) {
+                    latestTtftMs = ttftMs;
+                  }
+                  coalescer.push(text, delta);
+                },
+              }
             );
-            translation = post.text;
+            coalescer.flushNow();
+            let translation = res.translation ?? "";
+            if (translation && !signal.aborted) {
+              const { installedPlugins: curPlugins, pluginPolicy: curPolicy, languages } =
+                pluginPipelineRef.current;
+              const fromCode = languages.find((l) => l.id === req.fromLang)?.code ?? "auto";
+              const toCode = languages.find((l) => l.id === req.toLang)?.code ?? "en";
+              const post = await runTranslationPipelinePlugins(
+                "postprocess",
+                curPlugins,
+                translation,
+                { sourceLang: fromCode, targetLang: toCode },
+                { policy: curPolicy }
+              );
+              translation = post.text;
+            }
+            return {
+              translation,
+              sourceLanguage: res.source_language,
+              targetLanguage: res.target_language,
+              data: res.data ?? "",
+              serviceLink: res.service_link ?? "",
+              error: res.error ?? null,
+            };
+          } finally {
+            coalescer.dispose();
           }
-          return {
-            translation,
-            sourceLanguage: res.source_language,
-            targetLanguage: res.target_language,
-            data: res.data ?? "",
-            serviceLink: res.service_link ?? "",
-            error: res.error ?? null,
-          };
         },
       }),
     []
@@ -421,6 +451,7 @@ export function TranslateView({
   }, [activeSecondaryDescriptors, comparisonSupervisor]);
 
   const translateSeqRef = useRef(0);
+  const primaryAbortRef = useRef<AbortController | null>(null);
   const preRouteServiceIdRef = useRef<number | null>(null);
   const instantTimerRef = useRef<number | null>(null);
   const spellTimerRef = useRef<number | null>(null);
@@ -509,8 +540,15 @@ export function TranslateView({
         bypassCache?: boolean;
       }
     ) => {
+      if (primaryAbortRef.current) {
+        primaryAbortRef.current.abort();
+        primaryAbortRef.current = null;
+      }
+
       const txt = overrides?.text ?? sourceText;
       if (!txt.trim()) {
+        setIsStreaming(false);
+        setStreamTtftMs(null);
         setTranslatedText("");
         setBackText("");
         setLastResult(null);
@@ -574,7 +612,23 @@ export function TranslateView({
 
       setTranslateTriggerSeq((n) => n + 1);
       setBusy(true);
+      setIsStreaming(false);
+      setStreamTtftMs(null);
       setErrorMsg(null);
+
+      const abortController = new AbortController();
+      primaryAbortRef.current = abortController;
+      let firstTtftMs: number | null = null;
+      const coalescer = new StreamTokenCoalescer({
+        onFlush: (streamText) => {
+          if (seq !== translateSeqRef.current || abortController.signal.aborted) return;
+          setTranslatedText(streamText);
+          setIsStreaming(true);
+          if (firstTtftMs !== null) {
+            setStreamTtftMs(firstTtftMs);
+          }
+        },
+      });
 
       try {
         const fromCode = boot?.languages.find((l) => l.id === f)?.code ?? "auto";
@@ -589,7 +643,7 @@ export function TranslateView({
           { sourceLang: fromCode, targetLang: toCode },
           { policy: pluginPolicy }
         );
-        if (seq !== translateSeqRef.current) return;
+        if (seq !== translateSeqRef.current || abortController.signal.aborted) return;
 
         // Launch parallel secondary engines with the exact preprocessed text
         if (isComparisonActive) {
@@ -606,14 +660,29 @@ export function TranslateView({
           }
         }
 
-        const res = await invoke<TranslationOutput>("translate_text", {
-          serviceId: svc,
-          text: pre.text,
-          fromLang: f,
-          toLang: t,
-          ...(overrides?.bypassCache ? { bypassCache: true } : {}),
-        });
-        if (seq !== translateSeqRef.current) return;
+        const res = await invokeTranslateStream(
+          {
+            serviceId: svc,
+            text: pre.text,
+            fromLang: f,
+            toLang: t,
+            signal: abortController.signal,
+            ...(overrides?.bypassCache ? { bypassCache: true } : {}),
+          },
+          {
+            onProgress: ({ text, delta, ttftMs }) => {
+              if (seq !== translateSeqRef.current || abortController.signal.aborted) return;
+              if (firstTtftMs === null) {
+                firstTtftMs = ttftMs;
+              }
+              coalescer.push(text, delta);
+            },
+          }
+        );
+        coalescer.flushNow();
+        coalescer.dispose();
+        if (seq !== translateSeqRef.current || abortController.signal.aborted) return;
+        setIsStreaming(false);
         setLastResult(res);
 
         let effectiveTo = t;
@@ -631,7 +700,7 @@ export function TranslateView({
             { sourceLang: fromCode, targetLang: toCode },
             { policy: pluginPolicy }
           );
-          if (seq !== translateSeqRef.current) return;
+          if (seq !== translateSeqRef.current || abortController.signal.aborted) return;
           display = post.text;
         }
         setTranslatedText(display);
@@ -685,11 +754,21 @@ export function TranslateView({
           }).catch(() => {});
         }
       } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
         if (seq === translateSeqRef.current) {
           setErrorMsg(err instanceof Error ? err.message : String(err));
         }
       } finally {
-        if (seq === translateSeqRef.current) setBusy(false);
+        coalescer.dispose();
+        if (primaryAbortRef.current === abortController) {
+          primaryAbortRef.current = null;
+        }
+        if (seq === translateSeqRef.current) {
+          setBusy(false);
+          setIsStreaming(false);
+        }
       }
     },
     [
@@ -927,6 +1006,11 @@ export function TranslateView({
 
   useEffect(() => {
     return () => {
+      translateSeqRef.current++;
+      if (primaryAbortRef.current) {
+        primaryAbortRef.current.abort();
+        primaryAbortRef.current = null;
+      }
       spellGenRef.current++;
       if (spellAbortRef.current) {
         spellAbortRef.current.abort();
@@ -1309,11 +1393,17 @@ export function TranslateView({
 
   const clearAll = useCallback(() => {
     translateSeqRef.current++;
+    if (primaryAbortRef.current) {
+      primaryAbortRef.current.abort();
+      primaryAbortRef.current = null;
+    }
     comparisonSupervisor.clear(activeSecondaryDescriptors);
     void invoke("stop_tts").catch(() => {});
     setSpeakingSlot(null);
     setSpeakingComparisonId(null);
     setBusy(false);
+    setIsStreaming(false);
+    setStreamTtftMs(null);
     setSourceText("");
     setTranslatedText("");
     setBackText("");
@@ -2391,9 +2481,15 @@ export function TranslateView({
             <Button
               size="sm"
               variant="secondary"
+              data-testid="translate-cancel-btn"
               onClick={() => {
                 translateSeqRef.current++;
+                if (primaryAbortRef.current) {
+                  primaryAbortRef.current.abort();
+                  primaryAbortRef.current = null;
+                }
                 setBusy(false);
+                setIsStreaming(false);
                 comparisonSupervisor.cancelInFlight();
               }}
               className="rounded-full px-3.5"
@@ -2692,6 +2788,15 @@ export function TranslateView({
                     · {activeService.ai_model}
                   </span>
                 ) : null}
+                {isStreaming ? (
+                  <span
+                    data-testid="translate-streaming-indicator"
+                    className="inline-flex shrink-0 items-center gap-1.5 text-[10.5px] font-medium text-[var(--hibi-accent-text)] tabular-nums"
+                  >
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--hibi-accent)]" />
+                    {streamTtftMs !== null ? <span>{formatLatencyMs(streamTtftMs)}</span> : null}
+                  </span>
+                ) : null}
                 {routedNotice ? (
                   <span
                     data-testid="translate-routed-indicator"
@@ -2801,9 +2906,26 @@ export function TranslateView({
                     </div>
                   </div>
                 </div>
+              ) : isStreaming && translatedText.length > 0 ? (
+                <div
+                  id="ctrl-1017"
+                  role="region"
+                  aria-live="polite"
+                  data-testid="translate-stream-output"
+                  data-streaming="true"
+                  dir={targetPaneDir}
+                  className="hibi-scroll min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words px-4 pt-2 pb-3 text-[14.5px] leading-[1.58] text-[var(--hibi-text)] select-text @[520px]:px-6 @[520px]:py-3 @[520px]:text-[15.5px] @[520px]:leading-[1.65]"
+                >
+                  {translatedText}
+                  <span
+                    aria-hidden="true"
+                    className="ml-0.5 inline-block h-[1.05em] w-[2px] animate-pulse bg-[var(--hibi-accent)] align-[-0.15em]"
+                  />
+                </div>
               ) : (
                 <textarea
                   id="ctrl-1017"
+                  data-streaming="false"
                   dir={targetPaneDir}
                   readOnly
                   value={translatedText}

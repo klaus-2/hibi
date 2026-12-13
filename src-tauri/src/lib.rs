@@ -30,10 +30,12 @@ pub mod win32_hooks;
 
 use crate::ai_services::{
     ai_services_to_service_metas, fetch_ai_models as exec_fetch_ai_models, run_ai_ocr,
-    run_ai_ocr_structured, run_ai_stt, run_ai_text_transform, run_ai_translation, run_ai_tts,
-    run_ai_web_search, sanitize_transform_output, test_ai_service as exec_test_ai_service,
-    AiCapability, AiServiceConfig, AiTestResult, AI_SERVICE_ID_BASE,
+    run_ai_ocr_structured, run_ai_stt, run_ai_text_transform, run_ai_translation,
+    run_ai_translation_stream, run_ai_tts, run_ai_web_search, sanitize_transform_output,
+    test_ai_service as exec_test_ai_service, AiCapability, AiServiceConfig, AiTestResult,
+    AI_SERVICE_ID_BASE,
 };
+use crate::resilience::CancelToken;
 
 use crate::assets::{
     convert_text_layout, discover_history_plugins, discover_services, load_keyboard_layouts,
@@ -97,6 +99,7 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::image::Image;
+use tauri::ipc::Channel;
 use tauri::menu::{
     CheckMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu,
 };
@@ -241,6 +244,7 @@ pub struct AppState {
     pub health: Arc<system_health::SystemHealthManager>,
     pub wikimedia_cache: wikimedia::WikimediaCache,
     pub pdf_font_cache: pdf_fonts::PdfFontCache,
+    pub active_translation_streams: Arc<Mutex<BTreeMap<String, CancelToken>>>,
 }
 
 impl AppState {
@@ -336,6 +340,7 @@ impl AppState {
             health: Arc::new(system_health::SystemHealthManager::new()),
             wikimedia_cache: wikimedia::WikimediaCache::new(),
             pdf_font_cache: pdf_fonts::PdfFontCache::new(),
+            active_translation_streams: Arc::new(Mutex::new(BTreeMap::new())),
         })
     }
 }
@@ -556,6 +561,28 @@ fn reset_options_defaults(
     save_options(app, state, defaults)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+pub enum TranslationStreamEvent {
+    Delta {
+        delta: String,
+        #[serde(rename = "ttftMs")]
+        ttft_ms: u64,
+        #[serde(rename = "chunkCount")]
+        chunk_count: u32,
+    },
+    Done {
+        output: TranslationOutput,
+        #[serde(rename = "ttftMs")]
+        ttft_ms: Option<u64>,
+        #[serde(rename = "elapsedMs")]
+        elapsed_ms: u64,
+        #[serde(rename = "chunkCount")]
+        chunk_count: u32,
+        streamed: bool,
+    },
+}
+
 #[tauri::command]
 async fn translate_text(
     state: State<'_, AppState>,
@@ -565,6 +592,119 @@ async fn translate_text(
     to_lang: i32,
 ) -> Result<TranslationOutput, String> {
     smart_translate(&state, service_id, text, from_lang, to_lang).await
+}
+
+#[tauri::command]
+fn cancel_translation_stream(state: State<'_, AppState>, stream_id: String) -> Result<bool, String> {
+    let mut map = state
+        .active_translation_streams
+        .lock()
+        .map_err(|e| e.to_string())?;
+    if let Some(token) = map.remove(&stream_id) {
+        token.cancel();
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn translate_text_stream(
+    state: State<'_, AppState>,
+    stream_id: String,
+    service_id: i32,
+    text: String,
+    from_lang: i32,
+    to_lang: i32,
+    on_event: Channel<TranslationStreamEvent>,
+) -> Result<TranslationOutput, String> {
+    if service_id <= AI_SERVICE_ID_BASE {
+        let started = std::time::Instant::now();
+        let output = smart_translate(&state, service_id, text, from_lang, to_lang).await?;
+        let elapsed_ms = started.elapsed().as_millis().max(1) as u64;
+        let _ = on_event.send(TranslationStreamEvent::Done {
+            output: output.clone(),
+            ttft_ms: Some(elapsed_ms),
+            elapsed_ms,
+            chunk_count: if output.translation.is_empty() { 0 } else { 1 },
+            streamed: false,
+        });
+        return Ok(output);
+    }
+
+    let options = state.options.read().map_err(|e| e.to_string())?.clone();
+    let processed = if options.advanced.remove_line_breaks {
+        text.replace("\r\n", " ").replace('\n', " ")
+    } else {
+        text
+    };
+
+    let ai_svc = options
+        .ai_services
+        .find_by_numeric_id(service_id)
+        .cloned()
+        .ok_or_else(|| format!("AI service {service_id} not found"))?;
+    let from_info = state.languages.iter().find(|l| l.id == from_lang);
+    let to_info = state.languages.iter().find(|l| l.id == to_lang);
+    let from_name = from_info.map(|l| l.name.as_str()).unwrap_or("Auto");
+    let from_code = from_info.map(|l| l.code.as_str()).unwrap_or("auto");
+    let to_name = to_info.map(|l| l.name.as_str()).unwrap_or("English");
+    let to_code = to_info.map(|l| l.code.as_str()).unwrap_or("en");
+
+    let cancel_token = CancelToken::new();
+    if let Ok(mut map) = state.active_translation_streams.lock() {
+        map.insert(stream_id.clone(), cancel_token.clone());
+    }
+
+    let stream_res = run_ai_translation_stream(
+        &ai_svc,
+        &processed,
+        from_name,
+        from_code,
+        to_name,
+        to_code,
+        &options.proxy,
+        &options.internet,
+        &state.health,
+        Some(&cancel_token),
+        |delta, ttft_ms, chunk_count| {
+            let _ = on_event.send(TranslationStreamEvent::Delta {
+                delta: delta.to_string(),
+                ttft_ms,
+                chunk_count,
+            });
+        },
+    )
+    .await;
+
+    if let Ok(mut map) = state.active_translation_streams.lock() {
+        map.remove(&stream_id);
+    }
+
+    let summary = stream_res.map_err(|e| e.to_string())?;
+    let meta_info = if ai_svc.model.trim().is_empty() {
+        ai_svc.provider.clone()
+    } else {
+        format!("{} · {}", ai_svc.provider, ai_svc.model)
+    };
+    let output = TranslationOutput {
+        service_id: ai_svc.numeric_id,
+        service_name: ai_svc.name,
+        translation: summary.text,
+        source_language: from_lang,
+        target_language: to_lang,
+        data: meta_info,
+        service_link: String::new(),
+        error: None,
+    };
+    let _ = on_event.send(TranslationStreamEvent::Done {
+        output: output.clone(),
+        ttft_ms: summary.ttft_ms,
+        elapsed_ms: summary.elapsed_ms,
+        chunk_count: summary.chunk_count,
+        streamed: summary.streamed,
+    });
+    Ok(output)
 }
 
 fn resolve_language_id_by_code(languages: &[LanguageInfo], raw_code: &str) -> Option<i32> {
@@ -5694,6 +5834,8 @@ pub fn run() {
             set_locale,
             reset_options_defaults,
             translate_text,
+            translate_text_stream,
+            cancel_translation_stream,
             dictionary_lookup,
             detect_language,
             listen_tts,

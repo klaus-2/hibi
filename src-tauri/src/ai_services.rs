@@ -1,6 +1,9 @@
 use crate::config::{InternetOptions, ProxyOptions};
 use crate::js_runtime::{ServiceMeta, CAP_DICTIONARY, CAP_TRANSLATE};
-use crate::resilience::{execute_resilient_request, ResilienceContext, ResilientHttpError};
+use crate::resilience::{
+    execute_resilient_request, execute_resilient_stream, CancelToken, ResilienceContext,
+    ResilientHttpError,
+};
 use crate::secret_store::is_protected_secret;
 use crate::services_extra::{
     parse_azure_vision_structured_value, parse_google_vision_structured_value,
@@ -1104,6 +1107,668 @@ pub async fn run_ai_translation(
             "Unsupported format for translation: {other}"
         ))),
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct AiStreamSummary {
+    pub text: String,
+    pub ttft_ms: Option<u64>,
+    pub elapsed_ms: u64,
+    pub chunk_count: u32,
+    pub streamed: bool,
+}
+
+fn resolve_gemini_stream_url(svc: &AiServiceConfig) -> String {
+    let b = trim_slash(&svc.base_url);
+    let endpoint = if b.contains(":streamGenerateContent") {
+        b
+    } else if b.contains(":generateContent") {
+        b.replace(":generateContent", ":streamGenerateContent")
+    } else {
+        let model = if svc.model.trim().is_empty() {
+            "gemini-2.5-flash"
+        } else {
+            svc.model.trim()
+        };
+        format!(
+            "{b}/models/{}:streamGenerateContent",
+            urlencoding::encode(model)
+        )
+    };
+    if endpoint.contains("alt=sse") {
+        endpoint
+    } else if endpoint.contains('?') {
+        format!("{endpoint}&alt=sse")
+    } else {
+        format!("{endpoint}?alt=sse")
+    }
+}
+
+fn extract_stream_delta_from_json(
+    api_format: &str,
+    event_name: &str,
+    raw_data: &str,
+) -> (String, bool, Option<String>, Option<String>) {
+    let trimmed = raw_data.trim();
+    if trimmed.is_empty() {
+        return (String::new(), false, None, None);
+    }
+    if trimmed == "[DONE]" {
+        return (String::new(), true, None, None);
+    }
+    let v: Value = match serde_json::from_str(trimmed) {
+        Ok(val) => val,
+        Err(_) => return (String::new(), false, None, None),
+    };
+
+    if let Some(err_str) = v["error"]["message"]
+        .as_str()
+        .or_else(|| v["error"].as_str())
+    {
+        if !err_str.trim().is_empty() {
+            return (String::new(), true, Some(err_str.trim().to_string()), None);
+        }
+    }
+
+    match api_format {
+        "openai-chat" | "azure-openai" | "perplexity" => {
+            let first = &v["choices"][0];
+            let delta_content = &first["delta"]["content"];
+            let delta = if let Some(s) = delta_content.as_str() {
+                s.to_string()
+            } else if let Some(arr) = delta_content.as_array() {
+                arr.iter()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("")
+            } else if let Some(s) = first["message"]["content"].as_str() {
+                s.to_string()
+            } else {
+                String::new()
+            };
+            let done = first["finish_reason"]
+                .as_str()
+                .map(|s| !s.is_empty())
+                .unwrap_or(false);
+            (delta, done, None, None)
+        }
+        "openai-responses" | "openai-web-search" => {
+            let ev_type = v["type"].as_str().unwrap_or(event_name);
+            match ev_type {
+                "response.output_text.delta" => (
+                    v["delta"].as_str().unwrap_or("").to_string(),
+                    false,
+                    None,
+                    None,
+                ),
+                "response.output_text.done" => (
+                    String::new(),
+                    false,
+                    None,
+                    v["text"].as_str().map(String::from),
+                ),
+                "response.completed" => (
+                    String::new(),
+                    true,
+                    None,
+                    v["response"]["output_text"].as_str().map(String::from),
+                ),
+                "response.failed" | "error" => {
+                    let msg = v["response"]["error"]["message"]
+                        .as_str()
+                        .or_else(|| v["message"].as_str())
+                        .unwrap_or("Stream failed");
+                    (String::new(), true, Some(msg.to_string()), None)
+                }
+                _ => (String::new(), false, None, None),
+            }
+        }
+        "anthropic" => {
+            let ev_type = v["type"].as_str().unwrap_or(event_name);
+            match ev_type {
+                "content_block_delta" => {
+                    if v["delta"]["type"].as_str() == Some("text_delta") {
+                        (
+                            v["delta"]["text"].as_str().unwrap_or("").to_string(),
+                            false,
+                            None,
+                            None,
+                        )
+                    } else {
+                        (String::new(), false, None, None)
+                    }
+                }
+                "message_stop" => (String::new(), true, None, None),
+                "error" => {
+                    let msg = v["error"]["message"]
+                        .as_str()
+                        .unwrap_or("Anthropic stream error");
+                    (String::new(), true, Some(msg.to_string()), None)
+                }
+                _ => (String::new(), false, None, None),
+            }
+        }
+        "gemini" | "gemini-search" => {
+            let first = &v["candidates"][0];
+            let delta = first["content"]["parts"]
+                .as_array()
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter(|p| p["thought"].as_bool() != Some(true))
+                        .filter_map(|p| p["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("")
+                })
+                .unwrap_or_default();
+            let done = first["finishReason"]
+                .as_str()
+                .map(|r| !r.is_empty() && r != "FINISH_REASON_UNSPECIFIED")
+                .unwrap_or(false);
+            (delta, done, None, None)
+        }
+        "ollama" => {
+            let delta = v["message"]["content"]
+                .as_str()
+                .or_else(|| v["response"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let done = v["done"].as_bool().unwrap_or(false);
+            (delta, done, None, None)
+        }
+        "cohere" => {
+            let ev_type = v["type"].as_str().unwrap_or(event_name);
+            match ev_type {
+                "content-delta" => (
+                    v["delta"]["message"]["content"]["text"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string(),
+                    false,
+                    None,
+                    None,
+                ),
+                "text-generation" => (
+                    v["text"].as_str().unwrap_or("").to_string(),
+                    false,
+                    None,
+                    None,
+                ),
+                "message-end" | "stream-end" => (String::new(), true, None, None),
+                _ => (String::new(), false, None, None),
+            }
+        }
+        _ => (String::new(), false, None, None),
+    }
+}
+
+/// Streams an AI translation token-by-token through `execute_resilient_stream`,
+/// honoring circuit breakers, host timeouts, retry handshakes, and immediate
+/// `CancelToken` cancellation across all supported LLM wire protocols.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_ai_translation_stream<F>(
+    svc: &AiServiceConfig,
+    text: &str,
+    from_lang_name: &str,
+    from_lang_code: &str,
+    to_lang_name: &str,
+    to_lang_code: &str,
+    proxy: &ProxyOptions,
+    internet: &InternetOptions,
+    health: &Arc<SystemHealthManager>,
+    cancel_token: Option<&CancelToken>,
+    mut on_delta: F,
+) -> Result<AiStreamSummary, AiServiceError>
+where
+    F: FnMut(&str, u64, u32),
+{
+    let started = Instant::now();
+    if text.trim().is_empty() {
+        return Ok(AiStreamSummary {
+            text: String::new(),
+            ttft_ms: None,
+            elapsed_ms: 0,
+            chunk_count: 0,
+            streamed: false,
+        });
+    }
+    if !is_valid_http_url(&svc.base_url) {
+        return Err(AiServiceError::InvalidConfig(
+            "Invalid base URL (use http:// or https://).".into(),
+        ));
+    }
+
+    let is_streamable = matches!(
+        svc.api_format.as_str(),
+        "openai-chat"
+            | "azure-openai"
+            | "perplexity"
+            | "openai-responses"
+            | "openai-web-search"
+            | "anthropic"
+            | "gemini"
+            | "gemini-search"
+            | "ollama"
+            | "cohere"
+    );
+
+    if !is_streamable {
+        let translated = run_ai_translation(
+            svc,
+            text,
+            from_lang_name,
+            from_lang_code,
+            to_lang_name,
+            to_lang_code,
+            proxy,
+            internet,
+            health,
+        )
+        .await?;
+        let elapsed_ms = started.elapsed().as_millis().max(1) as u64;
+        if !translated.is_empty() {
+            on_delta(&translated, elapsed_ms, 1);
+        }
+        return Ok(AiStreamSummary {
+            ttft_ms: if translated.is_empty() {
+                None
+            } else {
+                Some(elapsed_ms)
+            },
+            chunk_count: if translated.is_empty() { 0 } else { 1 },
+            text: translated,
+            elapsed_ms,
+            streamed: false,
+        });
+    }
+
+    let system_prompt = svc
+        .system_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| {
+            "You are a precise translator. Return ONLY the translated text without explanations, quotes, or markdown wrappers. Preserve formatting and line breaks.".to_string()
+        });
+    let from_desc = if from_lang_code.eq_ignore_ascii_case("auto") || from_lang_name.is_empty() {
+        "auto-detected source language".to_string()
+    } else {
+        format!("{from_lang_name} ({from_lang_code})")
+    };
+    let user_prompt = format!(
+        "Translate from {from_desc} to {to_lang_name} ({to_lang_code}):\n\n{text}"
+    );
+    let temp = svc.temperature.unwrap_or(0.2);
+
+    let resilience =
+        ResilienceContext::for_ai(internet, svc.timeout_ms, 25_000, Arc::clone(health));
+    let circuit_key = format!("ai:{}", svc.id);
+    let client = build_http_client_for_internet(internet, proxy, Some(&svc.base_url))?;
+    let idle_timeout = Duration::from_millis(svc.timeout_ms.unwrap_or(30_000).max(10_000));
+
+    let is_ndjson = svc.api_format == "ollama";
+    let req = match svc.api_format.as_str() {
+        "openai-chat" | "azure-openai" | "perplexity" => {
+            let url = if svc.api_format == "azure-openai" {
+                resolve_azure_openai_url(svc)
+            } else {
+                resolve_openai_chat_url(&svc.base_url)
+            };
+            let mut payload = json!({
+                "model": svc.model,
+                "temperature": temp,
+                "stream": true,
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": user_prompt }
+                ]
+            });
+            if let Some(mt) = svc.max_tokens {
+                payload["max_tokens"] = json!(mt);
+            }
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "text/event-stream")
+                .json(&payload)
+        }
+        "openai-responses" | "openai-web-search" => {
+            let url = resolve_openai_responses_url(&svc.base_url);
+            let mut payload = json!({
+                "model": svc.model,
+                "instructions": system_prompt,
+                "input": user_prompt,
+                "temperature": temp,
+                "stream": true
+            });
+            if let Some(mt) = svc.max_tokens {
+                payload["max_output_tokens"] = json!(mt);
+            }
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "text/event-stream")
+                .json(&payload)
+        }
+        "anthropic" => {
+            let url = resolve_anthropic_url(&svc.base_url);
+            let payload = json!({
+                "model": svc.model,
+                "max_tokens": svc.max_tokens.unwrap_or(2048),
+                "temperature": temp,
+                "stream": true,
+                "system": system_prompt,
+                "messages": [{ "role": "user", "content": user_prompt }]
+            });
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "text/event-stream")
+                .header(
+                    "anthropic-version",
+                    svc.api_version.as_deref().unwrap_or("2023-06-01"),
+                )
+                .json(&payload)
+        }
+        "gemini" | "gemini-search" => {
+            let url = resolve_gemini_stream_url(svc);
+            let mut gen_cfg = json!({ "temperature": temp });
+            if let Some(mt) = svc.max_tokens {
+                gen_cfg["maxOutputTokens"] = json!(mt);
+            }
+            let payload = json!({
+                "systemInstruction": { "parts": [{ "text": system_prompt }] },
+                "contents": [{ "role": "user", "parts": [{ "text": user_prompt }] }],
+                "generationConfig": gen_cfg
+            });
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "text/event-stream")
+                .json(&payload)
+        }
+        "ollama" => {
+            let url = resolve_ollama_chat_url(&svc.base_url);
+            let payload = json!({
+                "model": svc.model,
+                "stream": true,
+                "options": { "temperature": temp },
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": user_prompt }
+                ]
+            });
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "application/x-ndjson")
+                .json(&payload)
+        }
+        "cohere" => {
+            let url = resolve_cohere_url(&svc.base_url);
+            let payload = json!({
+                "model": svc.model,
+                "temperature": temp,
+                "stream": true,
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": user_prompt }
+                ]
+            });
+            build_request(&client, reqwest::Method::POST, &url, svc)
+                .header("Accept", "text/event-stream")
+                .json(&payload)
+        }
+        other => {
+            return Err(AiServiceError::InvalidConfig(format!(
+                "Unsupported format for translation: {other}"
+            )));
+        }
+    };
+
+    let mut stream = execute_resilient_stream(
+        &client,
+        req,
+        &resilience,
+        &circuit_key,
+        None,
+        svc.timeout_ms,
+        cancel_token,
+    )
+    .await
+    .map_err(map_resilient_error)?;
+
+    if !stream.is_success() {
+        let status = stream.status;
+        let err_body = stream.response.text().await.unwrap_or_default();
+        return Err(AiServiceError::Api {
+            status,
+            message: extract_api_error_message(&err_body),
+        });
+    }
+
+    let content_type = stream
+        .headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    // Transparent fallback if an OpenAI-compatible proxy returns plain JSON instead of SSE
+    if !is_ndjson
+        && content_type.contains("application/json")
+        && !content_type.contains("text/event-stream")
+    {
+        let raw = stream.response.text().await.unwrap_or_default();
+        let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        let extracted = match svc.api_format.as_str() {
+            "openai-chat" | "azure-openai" | "perplexity" => extract_openai_chat_text(&v),
+            "openai-responses" | "openai-web-search" => extract_openai_responses_text(&v),
+            "anthropic" => extract_anthropic_text(&v),
+            "gemini" | "gemini-search" => extract_gemini_text(&v),
+            "cohere" => extract_cohere_text(&v),
+            _ => String::new(),
+        };
+        if extracted.is_empty() {
+            return Err(AiServiceError::InvalidResponse(
+                "Provider returned an empty translation.".into(),
+            ));
+        }
+        let elapsed_ms = started.elapsed().as_millis().max(1) as u64;
+        on_delta(&extracted, elapsed_ms, 1);
+        return Ok(AiStreamSummary {
+            text: extracted,
+            ttft_ms: Some(elapsed_ms),
+            elapsed_ms,
+            chunk_count: 1,
+            streamed: false,
+        });
+    }
+
+    let mut accumulated = String::new();
+    let mut full_text_fallback = String::new();
+    let mut ttft_ms: Option<u64> = None;
+    let mut chunk_count: u32 = 0;
+
+    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut current_event = String::new();
+    let mut data_lines: Vec<String> = Vec::new();
+    let mut stream_done = false;
+
+    loop {
+        if stream_done {
+            break;
+        }
+        let next_chunk = if let Some(token) = cancel_token {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => {
+                    return Err(AiServiceError::Resilience("Translation stream cancelled.".into()));
+                }
+                res = tokio::time::timeout(idle_timeout, stream.response.chunk()) => {
+                    match res {
+                        Ok(inner) => inner?,
+                        Err(_) => {
+                            return Err(AiServiceError::Resilience(
+                                "Translation stream timed out waiting for next token.".into(),
+                            ));
+                        }
+                    }
+                }
+            }
+        } else {
+            match tokio::time::timeout(idle_timeout, stream.response.chunk()).await {
+                Ok(inner) => inner?,
+                Err(_) => {
+                    return Err(AiServiceError::Resilience(
+                        "Translation stream timed out waiting for next token.".into(),
+                    ));
+                }
+            }
+        };
+
+        let Some(bytes) = next_chunk else {
+            break;
+        };
+        byte_buf.extend_from_slice(&bytes);
+
+        while let Some(nl_pos) = byte_buf.iter().position(|&b| b == b'\n') {
+            let mut raw_line = byte_buf.drain(..=nl_pos).collect::<Vec<u8>>();
+            if raw_line.ends_with(b"\n") {
+                raw_line.pop();
+            }
+            if raw_line.ends_with(b"\r") {
+                raw_line.pop();
+            }
+            let line = String::from_utf8_lossy(&raw_line).into_owned();
+
+            if is_ndjson {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let (delta, done, err, fallback) =
+                    extract_stream_delta_from_json(&svc.api_format, "message", trimmed);
+                if let Some(msg) = err {
+                    return Err(AiServiceError::Api {
+                        status: 502,
+                        message: msg,
+                    });
+                }
+                if !delta.is_empty() {
+                    let t = ttft_ms.unwrap_or_else(|| started.elapsed().as_millis().max(1) as u64);
+                    ttft_ms = Some(t);
+                    chunk_count = chunk_count.saturating_add(1);
+                    accumulated.push_str(&delta);
+                    on_delta(&delta, t, chunk_count);
+                }
+                if let Some(fb) = fallback {
+                    if full_text_fallback.is_empty() {
+                        full_text_fallback = fb;
+                    }
+                }
+                if done {
+                    stream_done = true;
+                    break;
+                }
+                continue;
+            }
+
+            if line.is_empty() {
+                if !data_lines.is_empty() {
+                    let payload = data_lines.join("\n");
+                    data_lines.clear();
+                    let ev_name = if current_event.is_empty() {
+                        "message".to_string()
+                    } else {
+                        std::mem::take(&mut current_event)
+                    };
+                    let (delta, done, err, fallback) =
+                        extract_stream_delta_from_json(&svc.api_format, &ev_name, &payload);
+                    if let Some(msg) = err {
+                        return Err(AiServiceError::Api {
+                            status: 502,
+                            message: msg,
+                        });
+                    }
+                    if !delta.is_empty() {
+                        let t =
+                            ttft_ms.unwrap_or_else(|| started.elapsed().as_millis().max(1) as u64);
+                        ttft_ms = Some(t);
+                        chunk_count = chunk_count.saturating_add(1);
+                        accumulated.push_str(&delta);
+                        on_delta(&delta, t, chunk_count);
+                    }
+                    if let Some(fb) = fallback {
+                        if full_text_fallback.is_empty() {
+                            full_text_fallback = fb;
+                        }
+                    }
+                    if done {
+                        stream_done = true;
+                        break;
+                    }
+                } else {
+                    current_event.clear();
+                }
+                continue;
+            }
+
+            if line.starts_with(':') {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("event:") {
+                current_event = rest.trim().to_string();
+            } else if let Some(rest) = line.strip_prefix("data:") {
+                let cleaned = rest.strip_prefix(' ').unwrap_or(rest);
+                data_lines.push(cleaned.to_string());
+            }
+        }
+    }
+
+    // Flush any remaining buffered SSE event on EOF
+    if !is_ndjson && !data_lines.is_empty() {
+        let payload = data_lines.join("\n");
+        let ev_name = if current_event.is_empty() {
+            "message".to_string()
+        } else {
+            current_event
+        };
+        let (delta, _done, err, fallback) =
+            extract_stream_delta_from_json(&svc.api_format, &ev_name, &payload);
+        if let Some(msg) = err {
+            return Err(AiServiceError::Api {
+                status: 502,
+                message: msg,
+            });
+        }
+        if !delta.is_empty() {
+            let t = ttft_ms.unwrap_or_else(|| started.elapsed().as_millis().max(1) as u64);
+            ttft_ms = Some(t);
+            chunk_count = chunk_count.saturating_add(1);
+            accumulated.push_str(&delta);
+            on_delta(&delta, t, chunk_count);
+        }
+        if let Some(fb) = fallback {
+            if full_text_fallback.is_empty() {
+                full_text_fallback = fb;
+            }
+        }
+    }
+
+    let mut final_text = accumulated.trim().to_string();
+    if final_text.is_empty() && !full_text_fallback.trim().is_empty() {
+        final_text = full_text_fallback.trim().to_string();
+        let t = ttft_ms.unwrap_or_else(|| started.elapsed().as_millis().max(1) as u64);
+        ttft_ms = Some(t);
+        chunk_count = chunk_count.saturating_add(1);
+        on_delta(&final_text, t, chunk_count);
+    }
+
+    if final_text.is_empty() {
+        return Err(AiServiceError::InvalidResponse(
+            "Provider returned an empty translation.".into(),
+        ));
+    }
+
+    Ok(AiStreamSummary {
+        text: final_text,
+        ttft_ms,
+        elapsed_ms: started.elapsed().as_millis().max(1) as u64,
+        chunk_count,
+        streamed: chunk_count > 0,
+    })
 }
 
 /* ============================================================== Text Transform */

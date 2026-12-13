@@ -36,10 +36,12 @@ import {
   runAiStt,
   runAiTextTransform,
   runAiTranslation,
+  runAiTranslationStream,
   runAiTts,
   runAiWebSearch,
   testAiService,
 } from "@/lib/aiEngine";
+import { SseEventParser } from "@/lib/streaming/sseParser";
 import {
   DEFAULT_INTERNET_OPTIONS,
   internetOptionsToResiliencePolicy,
@@ -807,6 +809,281 @@ async function postByokJson<T>(
     }
     if (err instanceof TypeError) {
       return await directFallback();
+    }
+    throw err;
+  }
+}
+
+export interface WebStreamDeltaInfo {
+  delta: string;
+  ttftMs: number;
+  chunkCount: number;
+}
+
+export interface WebStreamTranslateArgs {
+  serviceId: number;
+  text: string;
+  fromLang: number;
+  toLang: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Executes a real-time streaming translation in Web / Express runtime.
+ *
+ * - For BYOK AI services (`serviceId > AI_SERVICE_ID_BASE`), connects to the
+ *   Express SSE proxy (`POST /api/byok/translate/stream`) and emits deltas as
+ *   tokens arrive. Transparently falls back to direct browser streaming
+ *   (`runAiTranslationStream`) when hosted statically without Express (`404`
+ *   or unreachable local proxy).
+ * - For native non-AI services, delegates to the existing `translate_text` path.
+ */
+export async function streamTranslateWebRuntime(
+  args: WebStreamTranslateArgs,
+  onDelta?: (info: WebStreamDeltaInfo) => void
+): Promise<TranslationOutput> {
+  const { serviceId, text, fromLang, toLang, signal } = args;
+  if (serviceId <= AI_SERVICE_ID_BASE) {
+    return invokeWebRuntime<TranslationOutput>("translate_text", {
+      serviceId,
+      text,
+      fromLang,
+      toLang,
+      signal,
+    });
+  }
+
+  const opts = loadStoredOptions();
+  const assets = await ensureBootstrapAssets();
+  const processed = opts.Advanced.RemoveLineBreaks
+    ? text.replace(/\r?\n/g, " ")
+    : text;
+
+  const svc = findAiServiceByNumericId(opts, serviceId);
+  if (!svc) {
+    throw new Error(
+      translateNow(
+        "ui_errors.web_ai_service_not_found",
+        { serviceId },
+        "Serviço de IA #{serviceId} não encontrado."
+      )
+    );
+  }
+
+  const fromInfo = getLangInfo(fromLang, assets);
+  const toInfo = getLangInfo(toLang, assets);
+  const resilience = internetOptionsToResiliencePolicy(opts.Internet);
+
+  const buildOutput = (translation: string): TranslationOutput => ({
+    service_id: svc.numericId,
+    service_name: svc.name,
+    translation,
+    source_language: fromLang,
+    target_language: toLang,
+    data: svc.model ? `${svc.provider} · ${svc.model}` : svc.provider,
+    service_link: "",
+    error: null,
+  });
+
+  const runDirectStream = async (): Promise<TranslationOutput> => {
+    const res = await runAiTranslationStream(
+      svc,
+      processed,
+      fromInfo.name,
+      toInfo.name,
+      {
+        onDelta: (info) => {
+          onDelta?.(info);
+        },
+      },
+      {
+        resilience,
+        circuitKey: `ai:${svc.id}`,
+        signal,
+      }
+    );
+    return buildOutput(res.text);
+  };
+
+  let receivedAnyDelta = false;
+  try {
+    const resp = await fetch("/api/byok/translate/stream", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        service: svc,
+        text: processed,
+        sourceLangName: fromInfo.name,
+        targetLangName: toInfo.name,
+        resilience,
+      }),
+      signal,
+    });
+
+    if (resp.status === 404) {
+      return await runDirectStream();
+    }
+
+    if (!resp.ok) {
+      const data: unknown = await resp.json().catch(() => null);
+      const rec = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+      const msg =
+        rec && typeof rec.error === "string" && rec.error.trim()
+          ? rec.error
+          : `HTTP ${resp.status}`;
+      const headerRetryAfter = extractRetryAfterMs(resp.headers);
+      const bodyRetryAfter =
+        rec && typeof rec.retryAfterMs === "number" && Number.isFinite(rec.retryAfterMs)
+          ? rec.retryAfterMs
+          : null;
+      const retryAfterMs = headerRetryAfter ?? bodyRetryAfter;
+      const attempts =
+        rec && typeof rec.attempts === "number" && Number.isFinite(rec.attempts)
+          ? rec.attempts
+          : 1;
+      const retryable =
+        rec && typeof rec.retryable === "boolean"
+          ? rec.retryable
+          : resp.status === 429 || resp.status >= 500;
+      const circuitOpen = Boolean(rec?.circuitOpen);
+      throw new ResilientHttpError({
+        message: msg,
+        statusCode: resp.status,
+        retryAfterMs,
+        attempts,
+        retryable,
+        timedOut: resp.status === 504,
+        circuitOpen,
+      });
+    }
+
+    const contentType = (resp.headers.get("content-type") ?? "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      const json = (await resp.json()) as { translation?: unknown };
+      const fullText = typeof json.translation === "string" ? json.translation.trim() : "";
+      return buildOutput(fullText);
+    }
+
+    if (!resp.body) {
+      return await runDirectStream();
+    }
+
+    const reader = resp.body.getReader();
+    const parser = new SseEventParser();
+    const startedAt = Date.now();
+    let accumulated = "";
+    let finalTranslation: string | null = null;
+    let streamError: ResilientHttpError | null = null;
+    let localChunks = 0;
+
+    const handleSseEvents = (events: ReturnType<SseEventParser["feedBytes"]>) => {
+      for (const evt of events) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(evt.data);
+        } catch {
+          continue;
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        const payload = parsed as Record<string, unknown>;
+
+        if (evt.event === "delta") {
+          const delta = typeof payload.delta === "string" ? payload.delta : "";
+          if (!delta) continue;
+          receivedAnyDelta = true;
+          accumulated += delta;
+          localChunks++;
+          const ttftMs =
+            typeof payload.ttftMs === "number" && Number.isFinite(payload.ttftMs)
+              ? payload.ttftMs
+              : Math.max(1, Date.now() - startedAt);
+          const chunkCount =
+            typeof payload.chunkCount === "number" && Number.isFinite(payload.chunkCount)
+              ? payload.chunkCount
+              : localChunks;
+          onDelta?.({ delta, ttftMs, chunkCount });
+        } else if (evt.event === "done") {
+          if (typeof payload.translation === "string") {
+            finalTranslation = payload.translation;
+          }
+        } else if (evt.event === "error") {
+          const msg =
+            typeof payload.error === "string" && payload.error.trim()
+              ? payload.error.trim()
+              : "Streaming translation failed.";
+          const statusCode =
+            typeof payload.statusCode === "number" && Number.isFinite(payload.statusCode)
+              ? payload.statusCode
+              : null;
+          const retryAfterMs =
+            typeof payload.retryAfterMs === "number" && Number.isFinite(payload.retryAfterMs)
+              ? payload.retryAfterMs
+              : null;
+          const circuitOpen = Boolean(payload.circuitOpen);
+          streamError = new ResilientHttpError({
+            message: msg,
+            statusCode,
+            retryAfterMs,
+            attempts: 1,
+            retryable: statusCode === 429 || (statusCode !== null && statusCode >= 500),
+            timedOut: statusCode === 504,
+            circuitOpen,
+          });
+        }
+      }
+    };
+
+    const onAbort = () => {
+      void reader.cancel().catch(() => {});
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        throw new DOMException("Translation stream aborted.", "AbortError");
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          throw new DOMException("Translation stream aborted.", "AbortError");
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          handleSseEvents(parser.feedBytes(value));
+          if (streamError) {
+            throw streamError;
+          }
+        }
+      }
+      handleSseEvents(parser.flush());
+      if (streamError) {
+        throw streamError;
+      }
+    } finally {
+      if (signal) {
+        signal.removeEventListener("abort", onAbort);
+      }
+      try {
+        reader.releaseLock();
+      } catch {
+        // Reader may already be cancelled/released
+      }
+    }
+
+    const resolved = (finalTranslation ?? accumulated).trim();
+    return buildOutput(resolved);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    if (err instanceof TypeError && !receivedAnyDelta) {
+      return await runDirectStream();
     }
     throw err;
   }

@@ -34,6 +34,7 @@ import {
   runAiStt,
   runAiTextTransform,
   runAiTranslation,
+  runAiTranslationStream,
   runAiTts,
   runAiWebSearch,
   testAiService,
@@ -147,6 +148,23 @@ function readJsonAsset<T>(relativeFile: string, fallback: T): T {
   }
 }
 
+const BLOCKED_METADATA_HOSTS = new Set([
+  "169.254.169.254",
+  "169.254.170.2",
+  "metadata.google.internal",
+  "metadata.goog",
+  "metadata",
+  "fd00:ec2::254",
+]);
+
+function assertSafeOutboundBaseUrl(rawUrl: string): void {
+  const parsed = new URL(rawUrl);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (BLOCKED_METADATA_HOSTS.has(host) || host.startsWith("169.254.")) {
+    throw new Error("Blocked metadata endpoint URL.");
+  }
+}
+
 function parseByokService(raw: unknown): AiServiceConfig {
   if (!raw || typeof raw !== "object") {
     throw new Error("Invalid AI service configuration.");
@@ -155,6 +173,7 @@ function parseByokService(raw: unknown): AiServiceConfig {
   if (typeof svc.baseUrl !== "string" || !isValidHttpUrl(svc.baseUrl)) {
     throw new Error("Invalid base URL (use http:// or https://).");
   }
+  assertSafeOutboundBaseUrl(svc.baseUrl);
   if (typeof svc.apiFormat !== "string" || !svc.apiFormat.trim()) {
     throw new Error("API format is required.");
   }
@@ -989,6 +1008,97 @@ async function createServer() {
       res.json({ translation });
     } catch (err) {
       sendError(res, err, 502);
+    }
+  });
+
+  app.post("/api/byok/translate/stream", async (req, res) => {
+    let service: AiServiceConfig;
+    let text = "";
+    let sourceLangName = "Auto";
+    let targetLangName = "English";
+    let resilience: Partial<ResiliencePolicyConfig> | undefined;
+
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      service = parseByokService(body.service);
+      text = String(body.text ?? "");
+      if (!text.trim() || text.length > 64_000) {
+        res.status(400).json({ error: "Input text is empty or exceeds the 64,000 character limit." });
+        return;
+      }
+      sourceLangName = String(body.sourceLangName ?? "Auto").slice(0, 80);
+      targetLangName = String(body.targetLangName ?? "English").slice(0, 80);
+      resilience = parseResilienceFromBody(body);
+    } catch (err) {
+      sendError(res, err, 400);
+      return;
+    }
+
+    const abortController = new AbortController();
+    let clientClosed = false;
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+        abortController.abort();
+      }
+    });
+
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    const writeSse = (event: string, payload: Record<string, unknown>) => {
+      if (clientClosed || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const result = await runAiTranslationStream(
+        service,
+        text,
+        sourceLangName,
+        targetLangName,
+        {
+          onDelta: ({ delta, ttftMs, chunkCount }) => {
+            writeSse("delta", { delta, ttftMs, chunkCount });
+          },
+        },
+        {
+          resilience,
+          circuitKey: `ai:${service.id}`,
+          signal: abortController.signal,
+        }
+      );
+
+      if (!clientClosed && !res.writableEnded) {
+        writeSse("done", {
+          translation: result.text,
+          ttftMs: result.ttftMs,
+          elapsedMs: result.elapsedMs,
+          chunkCount: result.chunkCount,
+          streamed: result.streamed,
+        });
+        res.end();
+      }
+    } catch (err) {
+      if (clientClosed || res.writableEnded || (err instanceof DOMException && err.name === "AbortError")) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      const retryAfterMs = err instanceof ResilientHttpError ? err.retryAfterMs : null;
+      const statusCode = err instanceof ResilientHttpError ? err.statusCode : null;
+      const circuitOpen = err instanceof ResilientHttpError ? err.circuitOpen : false;
+      writeSse("error", {
+        error: message,
+        statusCode,
+        retryAfterMs,
+        circuitOpen,
+      });
+      res.end();
     }
   });
 

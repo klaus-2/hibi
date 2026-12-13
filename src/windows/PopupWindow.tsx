@@ -18,7 +18,8 @@ import {
   selectOrderedTranslators,
   useHibiStore,
 } from "@/store/useHibiStore";
-import { invoke, isTauriRuntime, listen, windowControls } from "@/lib/tauri";
+import { invoke, invokeTranslateStream, isTauriRuntime, listen, windowControls } from "@/lib/tauri";
+import { StreamTokenCoalescer } from "@/lib/streaming/sseParser";
 import { partitionDockServices } from "@/lib/aiRouting";
 import { ServiceBadgeIcon } from "@/components/services/ServiceDockBar";
 import { SingleWordLookupCard } from "@/components/translate/SingleWordLookupCard";
@@ -46,7 +47,6 @@ import {
   type PopupTonePreset,
 } from "@/lib/popup/popupBehavior";
 import { runLocalTextTransform } from "@/lib/textTransform";
-import type { TranslationOutput } from "@/types/hibi";
 
 function shortEngineLabel(name: string): string {
   const low = name.toLowerCase();
@@ -102,6 +102,7 @@ export function PopupWindow({
   );
   const [isReversed, setIsReversed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -137,6 +138,7 @@ export function PopupWindow({
   const revealedRef = useRef(false);
   const initialQueryRanRef = useRef(false);
   const popupSeqRef = useRef(0);
+  const popupAbortRef = useRef<AbortController | null>(null);
   const toneSeqRef = useRef(0);
 
   const clearHideTimer = useCallback(() => {
@@ -148,6 +150,10 @@ export function PopupWindow({
 
   const closePopup = useCallback(() => {
     clearHideTimer();
+    if (popupAbortRef.current) {
+      popupAbortRef.current.abort();
+      popupAbortRef.current = null;
+    }
     if (onRequestClose) {
       onRequestClose();
       return;
@@ -192,7 +198,13 @@ export function PopupWindow({
   }, [isReversed, options?.General?.LanguageTo]);
 
   useEffect(() => {
-    return () => clearHideTimer();
+    return () => {
+      clearHideTimer();
+      if (popupAbortRef.current) {
+        popupAbortRef.current.abort();
+        popupAbortRef.current = null;
+      }
+    };
   }, [clearHideTimer]);
 
   const translateNow = useCallback(
@@ -205,10 +217,15 @@ export function PopupWindow({
       overrideFromLang?: number
     ) => {
       const seq = ++popupSeqRef.current;
+      if (popupAbortRef.current) {
+        popupAbortRef.current.abort();
+        popupAbortRef.current = null;
+      }
       toneSeqRef.current += 1;
       setActiveTone(null);
       setToneLoading(false);
       setHasTranslationError(false);
+      setIsStreaming(false);
       clearHideTimer();
       if (!text.trim()) {
         setBaseResultText("");
@@ -231,15 +248,38 @@ export function PopupWindow({
       setGlossaryAppliedCount(0);
       setBaseResultText("");
       setResultText(t("translate.translating"));
+
+      const abortController = new AbortController();
+      popupAbortRef.current = abortController;
+      const coalescer = new StreamTokenCoalescer({
+        onFlush: (streamText) => {
+          if (seq !== popupSeqRef.current || abortController.signal.aborted) return;
+          setIsStreaming(true);
+          setResultText(streamText);
+        },
+      });
+
       try {
-        const res = await invoke<TranslationOutput>("translate_text", {
-          serviceId: svcId,
-          text,
-          fromLang: effectiveFrom,
-          toLang: targetLang,
-          ...(bypassCache ? { bypassCache: true } : {}),
-        });
-        if (seq !== popupSeqRef.current) return;
+        const res = await invokeTranslateStream(
+          {
+            serviceId: svcId,
+            text,
+            fromLang: effectiveFrom,
+            toLang: targetLang,
+            signal: abortController.signal,
+            ...(bypassCache ? { bypassCache: true } : {}),
+          },
+          {
+            onProgress: ({ text: liveText, delta }) => {
+              if (seq !== popupSeqRef.current || abortController.signal.aborted) return;
+              coalescer.push(liveText, delta);
+            },
+          }
+        );
+        coalescer.flushNow();
+        coalescer.dispose();
+        if (seq !== popupSeqRef.current || abortController.signal.aborted) return;
+        setIsStreaming(false);
         const hasErr = Boolean(res.error && !res.translation);
         const out = res.translation || res.error || "";
         setHasTranslationError(hasErr);
@@ -272,13 +312,19 @@ export function PopupWindow({
           });
         }
       } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         if (seq !== popupSeqRef.current) return;
         setHasTranslationError(true);
         setBaseResultText("");
         setResultText(err instanceof Error ? err.message : String(err));
       } finally {
+        coalescer.dispose();
+        if (popupAbortRef.current === abortController) {
+          popupAbortRef.current = null;
+        }
         if (seq === popupSeqRef.current) {
           setLoading(false);
+          setIsStreaming(false);
         }
       }
     },
@@ -369,7 +415,15 @@ export function PopupWindow({
   useEffect(() => {
     if (!initialized || initialQueryRanRef.current) return;
     initialQueryRanRef.current = true;
-    void runForQuery(initialQuery || window.location.search);
+    let settled = false;
+    void runForQuery(initialQuery || window.location.search).finally(() => {
+      settled = true;
+    });
+    return () => {
+      if (!settled) {
+        initialQueryRanRef.current = false;
+      }
+    };
   }, [initialized, initialQuery, runForQuery]);
 
   useEffect(() => {
@@ -726,6 +780,10 @@ export function PopupWindow({
                 aria-label={t("translate.clear_text")}
                 onClick={() => {
                   popupSeqRef.current += 1;
+                  if (popupAbortRef.current) {
+                    popupAbortRef.current.abort();
+                    popupAbortRef.current = null;
+                  }
                   toneSeqRef.current += 1;
                   setSrcText("");
                   setBaseResultText("");
@@ -736,6 +794,7 @@ export function PopupWindow({
                   setRoutedNotice(null);
                   setServedFromCache(false);
                   setGlossaryAppliedCount(0);
+                  setIsStreaming(false);
                   setLoading(false);
                 }}
                 className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
@@ -827,11 +886,21 @@ export function PopupWindow({
           <div ref={resultContentRef}>
             <div
               data-testid="popup-result-text"
+              data-streaming={isStreaming ? "true" : "false"}
+              aria-live="polite"
               className={`whitespace-pre-wrap text-[13.5px] leading-relaxed ${
-                loading || toneLoading ? "text-[var(--hibi-text-muted)]" : "text-[var(--hibi-text)]"
+                (loading && !isStreaming) || toneLoading
+                  ? "text-[var(--hibi-text-muted)]"
+                  : "text-[var(--hibi-text)]"
               }`}
             >
               {resultText}
+              {isStreaming ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-[1em] w-[2px] animate-pulse bg-[var(--hibi-accent)] align-[-0.15em]"
+                />
+              ) : null}
             </div>
             {!loading && !hasTranslationError && baseResultText.trim() ? (
               <div

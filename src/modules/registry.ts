@@ -146,6 +146,7 @@ export const HIBI_MODULES: HibiModuleItem[] = [
     id: "manga-live",
     title: "modules.mod_manga_live_title",
     description: "modules.mod_manga_live_desc",
-    status: "soon",
+    status: "active",
+    tab: "manga-live",
   },
 ];

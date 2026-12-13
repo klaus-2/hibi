@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   LayoutPanelTop,
+  MessageSquareText,
   MousePointerClick,
   Palette,
   PanelBottom,
@@ -170,6 +171,14 @@ export function CommandPalette({
         shortcut: "Ctrl + Shift + T",
         icon: <Layers className="h-4 w-4" />,
         run: () => setActiveTab("batch"),
+      },
+      {
+        id: "nav-manga-live",
+        label: t("nav.manga_live"),
+        group: t("palette.group_nav"),
+        keywords: "manga comic game overlay bubble cjk rtl",
+        icon: <MessageSquareText className="h-4 w-4" />,
+        run: () => setActiveTab("manga-live"),
       },
       {
         id: "nav-dict",

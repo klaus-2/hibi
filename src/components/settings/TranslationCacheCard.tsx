@@ -18,10 +18,18 @@ interface TranslationCacheCardProps {
   onToast?: (title: string, detail?: string, kind?: "info" | "success" | "error") => void;
 }
 
+const CAPACITY_PRESETS = [500, 2_000, 5_000, 10_000, 25_000, 50_000, 100_000] as const;
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function backendDisplayName(backend: TranslationCacheStats["backend"]): string {
+  if (backend === "sqlite") return "SQLite";
+  if (backend === "indexeddb") return "IndexedDB";
+  return "RAM";
 }
 
 export function TranslationCacheCard({
@@ -66,6 +74,14 @@ export function TranslationCacheCard({
     return map;
   }, [services]);
 
+  const capacityOptions = useMemo(() => {
+    const values = new Set<number>(CAPACITY_PRESETS);
+    values.add(stats.maxEntries);
+    return Array.from(values)
+      .sort((a, b) => a - b)
+      .map((n) => ({ value: String(n), label: formatNumber(n) }));
+  }, [formatNumber, stats.maxEntries]);
+
   const handleConfirmClear = () => {
     const removed = clearTranslationCache();
     setConfirmClear(false);
@@ -84,11 +100,17 @@ export function TranslationCacheCard({
       {/* Header + Master Toggle */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Database className="h-4 w-4 text-[var(--hibi-accent-text)]" />
             <h3 className="text-sm font-semibold text-[var(--hibi-text)]">
               {t("translation_cache.title")}
             </h3>
+            <span
+              data-testid="cache-storage-backend"
+              className="rounded border border-[var(--hibi-border)] bg-[var(--hibi-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hibi-text-muted)]"
+            >
+              {backendDisplayName(stats.backend)}
+            </span>
           </div>
           <p className="text-xs leading-relaxed text-[var(--hibi-text-muted)]">
             {t("translation_cache.subtitle")}
@@ -156,13 +178,8 @@ export function TranslationCacheCard({
               aria-label={t("translation_cache.capacity_label")}
               value={String(stats.maxEntries)}
               onValueChange={(v) => translationCache.setConfig({ maxEntries: Number(v) })}
-              options={[
-                { value: "200", label: formatNumber(200) },
-                { value: "500", label: formatNumber(500) },
-                { value: "1000", label: formatNumber(1000) },
-                { value: "2000", label: formatNumber(2000) },
-              ]}
-              className="h-8 w-28 text-xs"
+              options={capacityOptions}
+              className="h-8 w-32 text-xs"
             />
           </div>
 

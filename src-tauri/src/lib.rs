@@ -24,6 +24,7 @@ pub mod spellcheck;
 pub mod system_health;
 pub mod theme;
 pub mod token_fetcher;
+pub mod translation_cache_db;
 pub mod updater;
 pub mod wikimedia;
 pub mod win32_hooks;
@@ -245,6 +246,7 @@ pub struct AppState {
     pub health: Arc<system_health::SystemHealthManager>,
     pub wikimedia_cache: wikimedia::WikimediaCache,
     pub pdf_font_cache: pdf_fonts::PdfFontCache,
+    pub translation_cache_db: Arc<translation_cache_db::TranslationCacheDb>,
     pub active_translation_streams: Arc<Mutex<BTreeMap<String, CancelToken>>>,
 }
 
@@ -305,6 +307,10 @@ impl AppState {
                 .ok()
                 .and_then(|raw| serde_json::from_str::<TrayMenuLabels>(&raw).ok());
 
+        let translation_cache_db = Arc::new(translation_cache_db::TranslationCacheDb::new(
+            paths.data_dir.join("translation_cache.sqlite3"),
+        ));
+
         Ok(Self {
             paths,
             options: Arc::new(RwLock::new(options)),
@@ -341,6 +347,7 @@ impl AppState {
             health: Arc::new(system_health::SystemHealthManager::new()),
             wikimedia_cache: wikimedia::WikimediaCache::new(),
             pdf_font_cache: pdf_fonts::PdfFontCache::new(),
+            translation_cache_db,
             active_translation_streams: Arc::new(Mutex::new(BTreeMap::new())),
         })
     }
@@ -593,6 +600,27 @@ async fn translate_text(
     to_lang: i32,
 ) -> Result<TranslationOutput, String> {
     smart_translate(&state, service_id, text, from_lang, to_lang).await
+}
+
+#[tauri::command]
+async fn translation_cache_load(
+    state: State<'_, AppState>,
+) -> Result<translation_cache_db::TranslationCacheLoadedDataDto, String> {
+    let db = state.translation_cache_db.clone();
+    tokio::task::spawn_blocking(move || db.load_all())
+        .await
+        .map_err(|e| format!("Translation cache load task panicked: {e}"))?
+}
+
+#[tauri::command]
+async fn translation_cache_flush_delta(
+    state: State<'_, AppState>,
+    delta: translation_cache_db::TranslationCacheFlushDeltaDto,
+) -> Result<(), String> {
+    let db = state.translation_cache_db.clone();
+    tokio::task::spawn_blocking(move || db.apply_delta(delta))
+        .await
+        .map_err(|e| format!("Translation cache flush task panicked: {e}"))?
 }
 
 #[tauri::command]
@@ -6289,6 +6317,8 @@ pub fn run() {
             discover_local_ai_runtimes,
             anki_connect_request,
             fetch_study_media_base64,
+            translation_cache_load,
+            translation_cache_flush_delta,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Hibi")

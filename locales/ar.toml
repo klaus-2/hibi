@@ -1569,7 +1569,7 @@ profile_name_required = "أدخل اسماً لملف التخطيط."
 unrecognized_profiles_format = "تنسيق ملف الشخصيات غير معروف."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "تركيب Remotion بـ 60 إطاراً/ثانية · الإطار"
+composicao_remotion_60_fps_frame = "تركيب SVG + Motion بـ 60 إطاراً/ثانية · الإطار"
 hibi_clique_para_dar_oi = "Hibi — انقر للترحيب!"
 ilustracao_hibi = "رسم Hibi التوضيحي {name}"
 speech_combo = "كومبو ×{count}! وضع الترجمة التوربيني!"

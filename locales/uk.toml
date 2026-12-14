@@ -1569,7 +1569,7 @@ profile_name_required = "Введіть назву профілю макета."
 unrecognized_profiles_format = "Нерозпізнаний формат файлу профілів."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Композиція Remotion 60 fps · Кадр"
+composicao_remotion_60_fps_frame = "Композиція SVG + Motion 60 fps · Кадр"
 hibi_clique_para_dar_oi = "Hibi — натисніть, щоб привітатися!"
 ilustracao_hibi = "Ілюстрація Hibi {name}"
 speech_combo = "Комбо ×{count}! Турборежим перекладу!"

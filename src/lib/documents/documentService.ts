@@ -1,4 +1,3 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type {
   DocumentFormat,
   DocumentMetrics,
@@ -13,7 +12,6 @@ import {
   exportTranslatedDocx,
   parseDocxDocument,
 } from "@/lib/documents/docxFormat";
-import { exportTranslatedPdf, parsePdfDocument } from "@/lib/documents/pdfFormat";
 import {
   createSampleEpub,
   exportTranslatedEpub,
@@ -219,7 +217,10 @@ export async function parseDocumentFile(
   }
 
   if (format === "docx") return parseDocxDocument(fileName, bytes);
-  if (format === "pdf") return parsePdfDocument(fileName, bytes, options);
+  if (format === "pdf") {
+    const { parsePdfDocument } = await import("@/lib/documents/pdfFormat");
+    return parsePdfDocument(fileName, bytes, options);
+  }
   if (format === "epub") return parseEpubDocument(fileName, bytes);
   if (format === "xlsx") return parseXlsxDocument(fileName, bytes);
 
@@ -281,6 +282,7 @@ export async function exportTranslatedDocument(
   }
 
   if (exportFormat === "pdf") {
+    const { exportTranslatedPdf } = await import("@/lib/documents/pdfFormat");
     const { bytes, warnings } = await exportTranslatedPdf(doc, bilingual, {
       layoutMode: options?.pdfLayoutMode ?? "preserve-layout",
       targetLangCode,
@@ -510,6 +512,7 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
   }
 
   // Real 3-page binary PDF sample with vector header, two-column technical layout, and summary card
+  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const samplePdf = await PDFDocument.create();
   samplePdf.setTitle("guia_usuario_demo.pdf");
   samplePdf.setCreator("Hibi Multi-Page Sample Builder");

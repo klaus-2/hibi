@@ -1569,7 +1569,7 @@ profile_name_required = "Wpisz nazwę profilu układu."
 unrecognized_profiles_format = "Nierozpoznany format pliku profili."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Kompozycja Remotion 60 fps · Klatka"
+composicao_remotion_60_fps_frame = "Kompozycja SVG + Motion 60 fps · Klatka"
 hibi_clique_para_dar_oi = "Hibi — kliknij, aby się przywitać!"
 ilustracao_hibi = "Ilustracja Hibi {name}"
 speech_combo = "Combo ×{count}! Tryb turbo tłumaczenia!"

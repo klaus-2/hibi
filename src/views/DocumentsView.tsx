@@ -33,9 +33,8 @@ import {
 } from "@/lib/documents/documentService";
 import {
   parsePageRangeSpec,
-  renderPdfPageToDataUrl,
   summarizePdfPages,
-} from "@/lib/documents/pdfFormat";
+} from "@/lib/documents/pdfPageUtils";
 import {
   GLOSSARY_STORAGE_KEY,
   loadSavedGlossary,
@@ -764,6 +763,7 @@ export function DocumentsView() {
       if (!doc || doc.format !== "pdf" || !doc.pdfMeta?.rawBytes) return;
       setOcrBusyPage(pageNumber);
       try {
+        const { renderPdfPageToDataUrl } = await import("@/lib/documents/pdfFormat");
         const rendered = await renderPdfPageToDataUrl(doc.pdfMeta.rawBytes, pageNumber, {
           scale: 1.75,
         });

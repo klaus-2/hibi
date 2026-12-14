@@ -8,7 +8,6 @@ import {
   ScanText,
   X,
 } from "lucide-react";
-import { renderPdfPageToDataUrl } from "@/lib/documents/pdfFormat";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/useI18n";
 import type { PdfPageSummary } from "@/types/documents";
@@ -347,7 +346,10 @@ export function PdfPagePreviewPane({
     setLoading(true);
     setError(null);
 
-    void renderPdfPageToDataUrl(rawBytes, pageNumber, { scale: 1.15, maxWidth: 420 })
+    void import("@/lib/documents/pdfFormat")
+      .then(({ renderPdfPageToDataUrl }) =>
+        renderPdfPageToDataUrl(rawBytes, pageNumber, { scale: 1.15, maxWidth: 420 })
+      )
       .then((res) => {
         if (cancelled) return;
         cacheRef.current.set(cacheKey, res);

@@ -1569,7 +1569,7 @@ profile_name_required = "Nhập tên cho hồ sơ bố cục."
 unrecognized_profiles_format = "Định dạng tệp hồ sơ không được nhận dạng."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Tổng hợp Remotion 60 fps · Khung"
+composicao_remotion_60_fps_frame = "Tổng hợp SVG + Motion 60 fps · Khung"
 hibi_clique_para_dar_oi = "Hibi — nhấn để chào nhé!"
 ilustracao_hibi = "Minh họa Hibi {name}"
 speech_combo = "Combo ×{count}! Chế độ dịch tăng tốc!"

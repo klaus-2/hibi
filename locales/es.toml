@@ -1569,7 +1569,7 @@ profile_name_required = "Ingresa un nombre para el perfil de diseño."
 unrecognized_profiles_format = "Formato de archivo de perfiles no reconocido."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Composición Remotion 60 fps · Fotograma"
+composicao_remotion_60_fps_frame = "Composición SVG + Motion 60 fps · Fotograma"
 hibi_clique_para_dar_oi = "Hibi — ¡haz clic para saludar!"
 ilustracao_hibi = "Ilustración de Hibi {name}"
 speech_combo = "¡Combo ×{count}! ¡Modo traducción turbo!"

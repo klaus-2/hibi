@@ -1569,7 +1569,7 @@ profile_name_required = "लेआउट प्रोफ़ाइल के ल�
 unrecognized_profiles_format = "अपरिचित प्रोफ़ाइल फ़ाइल प्रारूप।"
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps रचना · फ़्रेम"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps रचना · फ़्रेम"
 hibi_clique_para_dar_oi = "Hibi — नमस्ते कहने के लिए क्लिक करें!"
 ilustracao_hibi = "Hibi चित्रण {name}"
 speech_combo = "कॉम्बो ×{count}! टर्बो अनुवाद मोड!"

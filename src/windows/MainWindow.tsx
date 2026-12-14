@@ -65,6 +65,8 @@ const loadContinuousOcrOverlay = () => import("@/components/ocr/ContinuousOcrOve
 const loadFloatingPopupPreview = () => import("@/components/ocr/FloatingPopupPreview");
 const loadWritingAssistantOverlay = () =>
   import("@/components/writing/WritingAssistantOverlay");
+const loadHibiMascotStudioModal = () =>
+  import("@/components/mascot/HibiMascotStudioModal");
 
 const DocumentsView = lazy(() =>
   loadDocumentsView().then((m) => ({ default: m.DocumentsView }))
@@ -125,6 +127,9 @@ const FloatingPopupPreview = lazy(() =>
 );
 const WritingAssistantOverlay = lazy(() =>
   loadWritingAssistantOverlay().then((m) => ({ default: m.WritingAssistantOverlay }))
+);
+const HibiMascotStudioModal = lazy(() =>
+  loadHibiMascotStudioModal().then((m) => ({ default: m.HibiMascotStudioModal }))
 );
 
 const TAB_PRELOADERS: Partial<Record<HibiNavTab, () => Promise<unknown>>> = {
@@ -197,6 +202,7 @@ export function MainWindow() {
     (s) => s.options?.General?.MinimizeToTrayOnClose !== false
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [productTourOpen, setProductTourOpen] = useState(false);
   const [topmost, setTopmost] = useState(false);
 
   const autostart =
@@ -768,7 +774,19 @@ export function MainWindow() {
 
       {paletteOpen ? (
         <Suspense fallback={null}>
-          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+          <CommandPalette
+            open={paletteOpen}
+            onOpenChange={setPaletteOpen}
+            onOpenProductTour={() => setProductTourOpen(true)}
+          />
+        </Suspense>
+      ) : null}
+      {productTourOpen ? (
+        <Suspense fallback={null}>
+          <HibiMascotStudioModal
+            open={productTourOpen}
+            onClose={() => setProductTourOpen(false)}
+          />
         </Suspense>
       ) : null}
       {whatsNewOpen ? (

@@ -1569,7 +1569,7 @@ profile_name_required = "레이아웃 프로필 이름을 입력하세요."
 unrecognized_profiles_format = "인식할 수 없는 프로필 파일 형식입니다."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps 컴포지션 · 프레임"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps 컴포지션 · 프레임"
 hibi_clique_para_dar_oi = "Hibi — 클릭해서 인사해 보세요!"
 ilustracao_hibi = "Hibi 일러스트 {name}"
 speech_combo = "콤보 ×{count}! 터보 번역 모드!"

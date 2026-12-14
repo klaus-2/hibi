@@ -310,4 +310,88 @@ describe("windowPerformance policies & lifecycle helpers", () => {
       );
     }
   });
+
+  it("eliminates remotion/@remotion/player from dependencies and production src/, and lazy-loads pdf-lib/pdfFormat on demand", () => {
+    const repoRoot = process.cwd();
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")
+    ) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+
+    for (const forbidden of ["remotion", "@remotion/player"]) {
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(pkg.dependencies ?? {}, forbidden),
+        false,
+        `package.json dependencies must not include heavy ${forbidden}`
+      );
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(pkg.devDependencies ?? {}, forbidden),
+        false,
+        `package.json devDependencies must not include ${forbidden}`
+      );
+    }
+
+    const srcRoot = path.join(repoRoot, "src");
+    const remotionImporters: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (
+          !(entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) ||
+          entry.name.endsWith(".test.ts") ||
+          entry.name.endsWith(".test.tsx")
+        ) {
+          continue;
+        }
+        const rel = path.relative(repoRoot, full).replace(/\\/g, "/");
+        const text = fs.readFileSync(full, "utf8");
+        if (/from\s+["'](?:@remotion\/|remotion["'])|import\(["'](?:@remotion\/|remotion["'])/.test(text)) {
+          remotionImporters.push(rel);
+        }
+      }
+    };
+    walk(srcRoot);
+    assert.deepEqual(
+      remotionImporters,
+      [],
+      `Production src/ must not import remotion or @remotion/player: ${remotionImporters.join(", ")}`
+    );
+
+    // Ensure documentService, DocumentsView, and PdfPageNavigator never statically pull pdf-lib or pdfFormat
+    const coldStartDocFiles = [
+      path.join(srcRoot, "lib", "documents", "documentService.ts"),
+      path.join(srcRoot, "views", "DocumentsView.tsx"),
+      path.join(srcRoot, "components", "documents", "PdfPageNavigator.tsx"),
+    ];
+    for (const filePath of coldStartDocFiles) {
+      const src = fs.readFileSync(filePath, "utf8");
+      const rel = path.relative(repoRoot, filePath).replace(/\\/g, "/");
+      assert.doesNotMatch(
+        src,
+        /^\s*import\s+(?!type\b)[\s\S]*?from\s+["'](?:pdf-lib|@pdf-lib\/fontkit|pdfjs-dist|@\/lib\/documents\/pdfFormat)["']/m,
+        `${rel} must not statically import pdf-lib/pdfFormat (breaks non-PDF cold start)`
+      );
+    }
+
+    const docServiceSrc = fs.readFileSync(
+      path.join(srcRoot, "lib", "documents", "documentService.ts"),
+      "utf8"
+    );
+    assert.match(
+      docServiceSrc,
+      /import\(["']pdf-lib["']\)/,
+      "documentService.ts must dynamically import('pdf-lib') only inside PDF sample creation"
+    );
+    assert.match(
+      docServiceSrc,
+      /import\(["']@\/lib\/documents\/pdfFormat["']\)/,
+      "documentService.ts must dynamically import('@/lib/documents/pdfFormat') only inside PDF parse/export"
+    );
+  });
 });

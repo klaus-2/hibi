@@ -1,11 +1,10 @@
 import {
-  AbsoluteFill,
-  Sequence,
-  interpolate,
-  spring,
-  useCurrentFrame,
-  useVideoConfig,
-} from "remotion";
+  StageFill,
+  StageSequence,
+  useStageConfig,
+  useStageFrame,
+} from "@/components/motion/MotionStagePlayer";
+import { evaluateSpring, interpolateRange } from "@/lib/motion/stageTimeline";
 import { HIBI_COLORS, MOCHI_BODY_PATH } from "@brand/palette";
 import {
   formatLanguagePairGlyphs,
@@ -34,7 +33,7 @@ export const HIBI_REMOTION_FPS = 60;
 export const HIBI_REMOTION_DURATION_FRAMES =
   HIBI_GENERATED_MASCOT_ASSETS.length * SHOWREEL_SCENE_FRAMES;
 
-function RemotionVectorMascot({
+function MotionVectorMascot({
   mood,
   sourceLangCode,
   targetLangCode,
@@ -43,10 +42,10 @@ function RemotionVectorMascot({
   sourceLangCode: string;
   targetLangCode: string;
 }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
   const sample = sampleRemotionKeyframes(frame, fps, mood);
-  const entrance = spring({
+  const entrance = evaluateSpring({
     frame,
     fps,
     config: { damping: 14, stiffness: 180, mass: 0.7 },
@@ -59,9 +58,9 @@ function RemotionVectorMascot({
   const isListening = mood === "listening" || mood === "speaking";
   const isError = mood === "error";
 
-  const entryScale = interpolate(entrance, [0, 1], [0.76, 1]);
-  const entryY = interpolate(entrance, [0, 1], [28, 0]);
-  const scanX = interpolate(sample.scanSweepProgress, [0, 1], [150, 212]);
+  const entryScale = interpolateRange(entrance, [0, 1], [0.76, 1]);
+  const entryY = interpolateRange(entrance, [0, 1], [28, 0]);
+  const scanX = interpolateRange(sample.scanSweepProgress, [0, 1], [150, 212]);
 
   return (
     <svg
@@ -75,10 +74,10 @@ function RemotionVectorMascot({
       }}
     >
       <defs>
-        <clipPath id="remotion-mochi-clip">
+        <clipPath id="hibi-motion-mochi-clip">
           <path d={MOCHI_BODY_PATH} />
         </clipPath>
-        <filter id="remotion-sticker" x="-28%" y="-28%" width="156%" height="156%">
+        <filter id="hibi-motion-sticker" x="-28%" y="-28%" width="156%" height="156%">
           <feMorphology in="SourceAlpha" result="DILATED" operator="dilate" radius="6.5" />
           <feFlood floodColor="#FFFFFF" floodOpacity="1" result="WHITE" />
           <feComposite in="WHITE" in2="DILATED" operator="in" result="OUTLINE" />
@@ -102,7 +101,7 @@ function RemotionVectorMascot({
       <ellipse
         cx="128"
         cy="222"
-        rx={interpolate(sample.bodyY, [-20, 4], [34, 52], {
+        rx={interpolateRange(sample.bodyY, [-20, 4], [34, 52], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
         })}
@@ -111,7 +110,7 @@ function RemotionVectorMascot({
         opacity="0.34"
       />
 
-      <g filter="url(#remotion-sticker)">
+      <g filter="url(#hibi-motion-sticker)">
         <g
           transform={`translate(128 196) translate(0 ${sample.bodyY}) rotate(${sample.bodyRotateDeg}) scale(${sample.bodyScaleX} ${sample.bodyScaleY}) translate(-128 -196)`}
         >
@@ -173,7 +172,7 @@ function RemotionVectorMascot({
 
           {/* Body shell */}
           <path d={MOCHI_BODY_PATH} fill={HIBI_COLORS.mochiCream} />
-          <g clipPath="url(#remotion-mochi-clip)">
+          <g clipPath="url(#hibi-motion-mochi-clip)">
             <path
               d="M 52 175 Q 128 193 204 175 L 204 214 L 52 214 Z"
               fill={HIBI_COLORS.mochiShadow}
@@ -337,15 +336,15 @@ function ShowreelAssetScene({
   asset: HibiGeneratedMascotAsset;
   index: number;
 }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
-  const enter = spring({
+  const enter = evaluateSpring({
     frame,
     fps,
     config: { damping: 14, stiffness: 170, mass: 0.72 },
   });
-  const exit = interpolate(
+  const exit = interpolateRange(
     frame,
     [SHOWREEL_SCENE_FRAMES - 10, SHOWREEL_SCENE_FRAMES],
     [1, 0],
@@ -354,11 +353,12 @@ function ShowreelAssetScene({
 
   const bobY = Math.sin((frame / fps) * Math.PI * 2.1) * 7;
   const tilt = Math.sin((frame / fps) * Math.PI * 1.4 + index) * 3.5;
-  const scale = interpolate(enter, [0, 1], [0.78, 1]) * interpolate(exit, [0, 1], [0.92, 1]);
-  const textY = interpolate(enter, [0, 1], [18, 0]);
+  const scale =
+    interpolateRange(enter, [0, 1], [0.78, 1]) * interpolateRange(exit, [0, 1], [0.92, 1]);
+  const textY = interpolateRange(enter, [0, 1], [18, 0]);
 
   return (
-    <AbsoluteFill
+    <StageFill
       style={{
         background: `radial-gradient(circle at 50% 42%, ${asset.accentHex}2e 0%, #161522 64%, #100F17 100%)`,
         display: "flex",
@@ -423,7 +423,7 @@ function ShowreelAssetScene({
           {asset.caption}
         </div>
       </div>
-    </AbsoluteFill>
+    </StageFill>
   );
 }
 
@@ -434,30 +434,31 @@ export function HibiMascotComposition({
   targetLangCode,
 }: HibiMascotCompositionProps) {
   const { t } = useI18n();
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
   if (mode === "showreel") {
     const localizedAssets = getLocalizedMascotAssets(t);
     return (
-      <AbsoluteFill style={{ backgroundColor: "#161522" }}>
+      <StageFill style={{ backgroundColor: "#161522" }}>
         {localizedAssets.map((asset, idx) => (
-          <Sequence
+          <StageSequence
             key={asset.id}
+            sceneKey={asset.id}
             from={idx * SHOWREEL_SCENE_FRAMES}
             durationInFrames={SHOWREEL_SCENE_FRAMES}
           >
             <ShowreelAssetScene asset={asset} index={idx} />
-          </Sequence>
+          </StageSequence>
         ))}
-      </AbsoluteFill>
+      </StageFill>
     );
   }
 
   const haloPulse = 0.22 + Math.sin((frame / fps) * Math.PI * 1.4) * 0.08;
 
   return (
-    <AbsoluteFill
+    <StageFill
       style={{
         background: `radial-gradient(circle at 50% 44%, rgba(139, 124, 255, ${haloPulse.toFixed(2)}) 0%, #161522 65%, #100F17 100%)`,
         display: "flex",
@@ -467,7 +468,7 @@ export function HibiMascotComposition({
         padding: "16px 24px 66px",
       }}
     >
-      <RemotionVectorMascot
+      <MotionVectorMascot
         mood={mood}
         sourceLangCode={sourceLangCode}
         targetLangCode={targetLangCode}
@@ -486,6 +487,6 @@ export function HibiMascotComposition({
           {t("ui_mascot.composicao_remotion_60_fps_frame")} {frame + 1}
         </div>
       </div>
-    </AbsoluteFill>
+    </StageFill>
   );
 }

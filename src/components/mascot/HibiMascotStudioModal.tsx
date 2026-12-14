@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Player, type CallbackListener, type PlayerRef } from "@remotion/player";
+import { motion } from "motion/react";
 import { X } from "lucide-react";
+import {
+  MotionStagePlayer,
+  type MotionStagePlayerRef,
+  type StageChapterMarker,
+} from "@/components/motion/MotionStagePlayer";
 import {
   HibiProductTourComposition,
   type HibiProductTourCompositionProps,
@@ -35,7 +40,7 @@ export function HibiMascotStudioModal({
 
   const [previewSurface, setPreviewSurface] = useState<SurfaceMode>(hibiTheme.surface);
   const [activeChapterId, setActiveChapterId] = useState<ProductTourChapterId>("workspace");
-  const tourPlayerRef = useRef<PlayerRef>(null);
+  const tourPlayerRef = useRef<MotionStagePlayerRef>(null);
 
   useEffect(() => {
     if (open) {
@@ -57,21 +62,15 @@ export function HibiMascotStudioModal({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose, open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const player = tourPlayerRef.current;
-    if (!player) return;
-
-    const onFrameUpdate: CallbackListener<"frameupdate"> = (ev) => {
-      const nextChapter = resolveTourChapterAtFrame(ev.detail.frame);
-      setActiveChapterId((prev) => (prev === nextChapter.id ? prev : nextChapter.id));
-    };
-
-    player.addEventListener("frameupdate", onFrameUpdate);
-    return () => {
-      player.removeEventListener("frameupdate", onFrameUpdate);
-    };
-  }, [open]);
+  const chapterMarkers = useMemo<readonly StageChapterMarker[]>(
+    () =>
+      localizedChapters.map((chapter) => ({
+        id: chapter.id,
+        startFrame: chapter.startFrame,
+        label: chapter.title,
+      })),
+    [localizedChapters]
+  );
 
   const tourInputProps = useMemo<HibiProductTourCompositionProps>(
     () => ({
@@ -83,6 +82,11 @@ export function HibiMascotStudioModal({
     }),
     [hibiTheme.accentChroma, hibiTheme.accentHue, localizedChapters, previewSurface]
   );
+
+  const handleFrameChange = (frame: number) => {
+    const nextChapter = resolveTourChapterAtFrame(frame);
+    setActiveChapterId((prev) => (prev === nextChapter.id ? prev : nextChapter.id));
+  };
 
   const jumpToChapter = (chapterId: ProductTourChapterId, startFrame: number) => {
     setActiveChapterId(chapterId);
@@ -106,7 +110,12 @@ export function HibiMascotStudioModal({
         if (ev.target === ev.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--hibi-border-strong)] bg-[var(--hibi-surface)] text-[var(--hibi-text)] shadow-2xl">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--hibi-border-strong)] bg-[var(--hibi-surface)] text-[var(--hibi-text)] shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-5 py-3.5">
           <div className="min-w-0">
@@ -135,23 +144,24 @@ export function HibiMascotStudioModal({
         {/* Body */}
         <div className="hibi-scroll flex-1 overflow-y-auto p-5">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-            {/* Left 8 cols: 16:9 Remotion 60fps Product Tour Player */}
+            {/* Left 8 cols: 16:9 Lightweight SVG + Motion 60fps Product Tour Player */}
             <div className="flex flex-col gap-3 lg:col-span-8">
               <div className="overflow-hidden rounded-xl border border-[var(--hibi-border-strong)] bg-[var(--hibi-bg)]">
-                <Player
+                <MotionStagePlayer
                   ref={tourPlayerRef}
-                  component={HibiProductTourComposition}
-                  inputProps={tourInputProps}
                   durationInFrames={PRODUCT_TOUR_TOTAL_FRAMES}
                   compositionWidth={PRODUCT_TOUR_WIDTH}
                   compositionHeight={PRODUCT_TOUR_HEIGHT}
                   fps={PRODUCT_TOUR_FPS}
+                  chapters={chapterMarkers}
+                  onFrameChange={handleFrameChange}
+                  ariaLabel={t("ui_tour.modal_title")}
                   loop
                   autoPlay
                   controls
-                  acknowledgeRemotionLicense
-                  style={{ width: "100%", aspectRatio: "16 / 9" }}
-                />
+                >
+                  <HibiProductTourComposition {...tourInputProps} />
+                </MotionStagePlayer>
               </div>
 
               {/* Live Solid Surface Preview Switcher */}
@@ -243,7 +253,7 @@ export function HibiMascotStudioModal({
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

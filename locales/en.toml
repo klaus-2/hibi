@@ -1569,7 +1569,7 @@ profile_name_required = "Enter a name for the layout profile."
 unrecognized_profiles_format = "Unrecognized profiles file format."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps composition · Frame"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps composition · Frame"
 hibi_clique_para_dar_oi = "Hibi — click to say hi!"
 ilustracao_hibi = "Hibi Illustration {name}"
 speech_combo = "Combo ×{count}! Turbo translation mode!"

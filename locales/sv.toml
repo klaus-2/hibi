@@ -1569,7 +1569,7 @@ profile_name_required = "Ange ett namn för layoutprofilen."
 unrecognized_profiles_format = "Okänt filformat för profiler."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps-komposition · Bildruta"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps-komposition · Bildruta"
 hibi_clique_para_dar_oi = "Hibi — klicka för att säga hej!"
 ilustracao_hibi = "Hibi-illustration {name}"
 speech_combo = "Combo ×{count}! Turboöversättningsläge!"

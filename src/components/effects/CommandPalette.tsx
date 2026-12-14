@@ -59,9 +59,11 @@ interface CommandItem {
 export function CommandPalette({
   open,
   onOpenChange,
+  onOpenProductTour,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenProductTour?: () => void;
 }) {
   const { t } = useI18n();
   const setActiveTab = useHibiStore((s) => s.setActiveTab);
@@ -369,6 +371,19 @@ export function CommandPalette({
         icon: <Sparkles className="h-4 w-4" />,
         run: () => setOnboardingOpen(true),
       },
+      ...(onOpenProductTour
+        ? [
+            {
+              id: "act-product-tour",
+              label: t("ui_tour.modal_title"),
+              subtitle: t("ui_tour.modal_subtitle"),
+              group: t("palette.group_quick"),
+              keywords: "tour preview showcase mascot demo motion svg",
+              icon: <Sparkles className="h-4 w-4 text-[var(--hibi-accent-text)]" />,
+              run: () => onOpenProductTour(),
+            } satisfies CommandItem,
+          ]
+        : []),
       {
         id: "act-ocr",
         label: t("palette.cmd_ocr"),
@@ -467,6 +482,7 @@ export function CommandPalette({
     toggleMouseMode,
     toggleStatusBarVisible,
     toggleToolbarVisible,
+    onOpenProductTour,
     updateHibiTheme,
   ]);
 

@@ -1569,7 +1569,7 @@ profile_name_required = "请输入布局配置文件的名称。"
 unrecognized_profiles_format = "无法识别的配置文件格式。"
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps 合成 · 帧"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps 合成 · 帧"
 hibi_clique_para_dar_oi = "Hibi — 点我打个招呼！"
 ilustracao_hibi = "Hibi 插画 {name}"
 speech_combo = "连击 ×{count}！极速翻译模式！"

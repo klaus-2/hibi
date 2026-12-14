@@ -1569,7 +1569,7 @@ profile_name_required = "Yerleşim profili için bir ad girin."
 unrecognized_profiles_format = "Tanınmayan profil dosyası biçimi."
 
 [ui_mascot]
-composicao_remotion_60_fps_frame = "Remotion 60 fps kompozisyon · Kare"
+composicao_remotion_60_fps_frame = "SVG + Motion 60 fps kompozisyon · Kare"
 hibi_clique_para_dar_oi = "Hibi — merhaba demek için tıklayın!"
 ilustracao_hibi = "Hibi Çizimi {name}"
 speech_combo = "Kombo ×{count}! Turbo çeviri modu!"

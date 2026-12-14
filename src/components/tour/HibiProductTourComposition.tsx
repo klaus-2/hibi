@@ -1,12 +1,11 @@
 import React from "react";
 import {
-  AbsoluteFill,
-  interpolate,
-  Sequence,
-  spring,
-  useCurrentFrame,
-  useVideoConfig,
-} from "remotion";
+  StageFill,
+  StageSequence,
+  useStageConfig,
+  useStageFrame,
+} from "@/components/motion/MotionStagePlayer";
+import { evaluateSpring, interpolateRange } from "@/lib/motion/stageTimeline";
 import type { SurfaceMode } from "@/types/hibi";
 import type { ComputedHibiPalette } from "@/theme/hibiTheme";
 import {
@@ -278,13 +277,13 @@ function DesktopWindowChrome({
 }
 
 function SceneWorkspace({ pal }: { pal: ComputedHibiPalette }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
-  const shellIn = spring({ frame, fps, config: { damping: 18, stiffness: 120 } });
+  const shellIn = evaluateSpring({ frame, fps, config: { damping: 18, stiffness: 120 } });
   const sourceFull = "静かなツールは、思考の流れを止めない。";
-  const typedChars = Math.floor(interpolate(frame, [10, 56], [0, sourceFull.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
-  const targetOpacity = clamp01(interpolate(frame, [46, 70], [0, 1]));
+  const typedChars = Math.floor(interpolateRange(frame, [10, 56], [0, sourceFull.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const targetOpacity = clamp01(interpolateRange(frame, [46, 70], [0, 1]));
 
   const deckCards = [
     {
@@ -468,7 +467,7 @@ function SceneWorkspace({ pal }: { pal: ComputedHibiPalette }) {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, flex: 1 }}>
             {deckCards.map((card, i) => {
-              const p = spring({
+              const p = evaluateSpring({
                 frame: Math.max(0, frame - card.delay),
                 fps,
                 config: { damping: 18, stiffness: 140 },
@@ -521,15 +520,15 @@ function SceneWorkspace({ pal }: { pal: ComputedHibiPalette }) {
 }
 
 function ScenePopup({ pal }: { pal: ComputedHibiPalette }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
-  const highlightW = interpolate(frame, [8, 30], [0, 100], {
+  const highlightW = interpolateRange(frame, [8, 30], [0, 100], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
   const keyPulse = frame >= 32 && frame <= 52;
-  const popupSpring = spring({
+  const popupSpring = evaluateSpring({
     frame: Math.max(0, frame - 48),
     fps,
     config: { damping: 16, stiffness: 150 },
@@ -789,19 +788,19 @@ function ScenePopup({ pal }: { pal: ComputedHibiPalette }) {
 }
 
 function SceneOcrAndDocs({ pal }: { pal: ComputedHibiPalette }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
-  const scanY = interpolate(frame, [10, 74], [6, 92], {
+  const scanY = interpolateRange(frame, [10, 74], [6, 92], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
   const scanActive = frame >= 8 && frame <= 78;
-  const box1 = spring({ frame: Math.max(0, frame - 42), fps, config: { damping: 16, stiffness: 150 } });
-  const box2 = spring({ frame: Math.max(0, frame - 66), fps, config: { damping: 16, stiffness: 150 } });
+  const box1 = evaluateSpring({ frame: Math.max(0, frame - 42), fps, config: { damping: 16, stiffness: 150 } });
+  const box2 = evaluateSpring({ frame: Math.max(0, frame - 66), fps, config: { damping: 16, stiffness: 150 } });
 
-  const pdfPct = Math.round(interpolate(frame, [20, 110], [32, 100], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
-  const docxPct = Math.round(interpolate(frame, [45, 145], [10, 84], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const pdfPct = Math.round(interpolateRange(frame, [20, 110], [32, 100], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const docxPct = Math.round(interpolateRange(frame, [45, 145], [10, 84], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
 
   return (
     <DesktopWindowChrome
@@ -1040,8 +1039,8 @@ function SceneOcrAndDocs({ pal }: { pal: ComputedHibiPalette }) {
 }
 
 function SceneEcosystem({ pal }: { pal: ComputedHibiPalette }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
   const plugins = [
     { name: "Markdown Preserver", scope: "transform:text", verifiedAt: 22 },
@@ -1160,7 +1159,7 @@ function SceneEcosystem({ pal }: { pal: ComputedHibiPalette }) {
 
             <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               {plugins.map((plugin) => {
-                const p = spring({
+                const p = evaluateSpring({
                   frame: Math.max(0, frame - plugin.verifiedAt),
                   fps,
                   config: { damping: 18, stiffness: 150 },
@@ -1259,12 +1258,12 @@ function SceneCraft({
   accentHue: number;
   accentChroma: number;
 }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const frame = useStageFrame();
+  const { fps } = useStageConfig();
 
   const activeSurface = resolveCraftShowcaseSurface(frame, baseSurface);
   const livePal = getTourSurfacePalette(activeSurface, accentHue, accentChroma);
-  const lockupIn = spring({
+  const lockupIn = evaluateSpring({
     frame: Math.max(0, frame - 8),
     fps,
     config: { damping: 18, stiffness: 130 },
@@ -1459,7 +1458,7 @@ export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProp
   chapterTitles,
   chapterSummaries,
 }) => {
-  const frame = useCurrentFrame();
+  const frame = useStageFrame();
   const activeChapter = resolveTourChapterAtFrame(frame);
   const pal = getTourSurfacePalette(surface, accentHue, accentChroma);
 
@@ -1472,7 +1471,7 @@ export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProp
   );
 
   return (
-    <AbsoluteFill
+    <StageFill
       style={{
         backgroundColor: pal.bgHex,
         fontFamily: FONT_SANS,
@@ -1551,28 +1550,32 @@ export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProp
 
       {/* Main 5-Scene Stage */}
       <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
-        <Sequence from={0} durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}>
+        <StageSequence sceneKey="workspace" from={0} durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}>
           <SceneWorkspace pal={pal} />
-        </Sequence>
-        <Sequence
+        </StageSequence>
+        <StageSequence
+          sceneKey="popup"
           from={PRODUCT_TOUR_CHAPTER_FRAMES}
           durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}
         >
           <ScenePopup pal={pal} />
-        </Sequence>
-        <Sequence
+        </StageSequence>
+        <StageSequence
+          sceneKey="ocr"
           from={PRODUCT_TOUR_CHAPTER_FRAMES * 2}
           durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}
         >
           <SceneOcrAndDocs pal={pal} />
-        </Sequence>
-        <Sequence
+        </StageSequence>
+        <StageSequence
+          sceneKey="ecosystem"
           from={PRODUCT_TOUR_CHAPTER_FRAMES * 3}
           durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}
         >
           <SceneEcosystem pal={pal} />
-        </Sequence>
-        <Sequence
+        </StageSequence>
+        <StageSequence
+          sceneKey="craft"
           from={PRODUCT_TOUR_CHAPTER_FRAMES * 4}
           durationInFrames={PRODUCT_TOUR_CHAPTER_FRAMES}
         >
@@ -1581,7 +1584,7 @@ export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProp
             accentHue={accentHue}
             accentChroma={accentChroma}
           />
-        </Sequence>
+        </StageSequence>
       </div>
 
       {/* 5-Segment Precision Chapter Progress Rail */}
@@ -1611,6 +1614,6 @@ export const HibiProductTourComposition: React.FC<HibiProductTourCompositionProp
           );
         })}
       </div>
-    </AbsoluteFill>
+    </StageFill>
   );
 };

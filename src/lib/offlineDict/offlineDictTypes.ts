@@ -3,11 +3,51 @@
  * 100% offline, configurable delimiter & column mapping, in-memory multi-tier index.
  */
 
+import type { DeinflectionCandidate, DeinflectionLanguage } from "./deinflector";
+
 export const OFFLINE_DICT_MAX_CSV_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
 export const OFFLINE_DICT_MAX_XDXF_BYTES = 50 * 1024 * 1024; // 50 MB decompressed XDXF safety cap
 export const OFFLINE_DICT_MAX_ROWS = 250_000; // 250k entries safety cap
 
-export type OfflineDictSourceFormat = "csv" | "xdxf";
+export type OfflineDictSourceFormat = "csv" | "xdxf" | "yomitan" | "stardict" | "dsl";
+
+export type CommunityDictFormat = "yomitan" | "stardict" | "dsl";
+
+export type CommunityDictSubformat =
+  | "yomitan-zip"
+  | "yomitan-json"
+  | "jmdict-xml"
+  | "stardict-bundle"
+  | "stardict-zip"
+  | "dsl-text";
+
+export interface CommunityDictMetaInfo {
+  format: CommunityDictFormat;
+  subformat: CommunityDictSubformat;
+  revision?: string;
+  author?: string;
+  compression: XdxfCompressionFormat;
+  encoding?: "utf-8" | "utf-16le" | "utf-16be";
+  sametypesequence?: string;
+  idxOffsetBits?: 32 | 64;
+  variantCount: number;
+  parseMs: number;
+}
+
+export interface CommunityDictParseResult {
+  format: CommunityDictFormat;
+  subformat: CommunityDictSubformat;
+  title: string;
+  description: string;
+  sourceLang: string;
+  targetLang: string;
+  entries: OfflineDictEntry[];
+  skippedCount: number;
+  rawByteSize: number;
+  meta: CommunityDictMetaInfo;
+  /** Optional raw UTF-8 text preserved for text-based formats (DSL / JMdict / small JSON) */
+  rawSourceText?: string;
+}
 
 export type XdxfFormatVariant = "logical" | "visual";
 
@@ -141,6 +181,8 @@ export interface OfflineCsvDictionaryRecord {
   rawXdxf?: string;
   /** Parsed XDXF metadata when sourceFormat === "xdxf" */
   xdxfMeta?: XdxfMetaInfo;
+  /** Parsed community format metadata when sourceFormat is yomitan | stardict | dsl */
+  communityMeta?: CommunityDictMetaInfo;
   /** Pre-parsed entries cached in IndexedDB for near-instant cold-boot index hydration */
   parsedEntries?: OfflineDictEntry[];
   /** Column headers detected or generated (`Coluna 1`, `Coluna 2`, ...) */
@@ -165,6 +207,7 @@ export interface OfflineDictSummary {
   sourceFormat?: OfflineDictSourceFormat;
   format: CsvFormatConfig;
   xdxfMeta?: XdxfMetaInfo;
+  communityMeta?: CommunityDictMetaInfo;
   headers: string[];
   entryCount: number;
   byteSize: number;
@@ -172,7 +215,7 @@ export interface OfflineDictSummary {
   updatedAt: string;
 }
 
-export type OfflineMatchType = "exact" | "synonym" | "prefix" | "fuzzy" | "definition";
+export type OfflineMatchType = "exact" | "lemma" | "synonym" | "prefix" | "fuzzy" | "definition";
 
 export type OfflineSearchMode = "smart" | "exact" | "prefix" | "fulltext";
 
@@ -185,6 +228,12 @@ export interface OfflineDictSearchMatch {
   matchType: OfflineMatchType;
   score: number;
   entry: OfflineDictEntry;
+  /** Canonical lemma resolved via morphological deinflection when matchType === "lemma" */
+  matchedLemma?: string;
+  /** Inflection steps connecting surface query to matchedLemma (e.g. ["potential_passive", "negative", "past"]) */
+  deinflectionChain?: string[];
+  /** Language detected by the deinflector */
+  deinflectionLang?: DeinflectionLanguage;
 }
 
 export interface OfflineDictSearchResult {
@@ -194,6 +243,8 @@ export interface OfflineDictSearchResult {
   totalMatches: number;
   elapsedMs: number;
   matches: OfflineDictSearchMatch[];
+  /** Top deinflection candidates that successfully matched entries in the offline index */
+  deinflectionCandidates?: DeinflectionCandidate[];
 }
 
 export interface CsvDetectionResult {

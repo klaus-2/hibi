@@ -337,6 +337,15 @@ export interface OfflineDictSlice {
     compression?: import("@/lib/offlineDict/offlineDictTypes").XdxfCompressionFormat;
     preParsed?: import("@/lib/offlineDict/offlineDictTypes").XdxfParseResult;
   }) => Promise<OfflineCsvDictionaryRecord>;
+  importOfflineCommunityDictionary: (params: {
+    id?: string;
+    name?: string;
+    fileName: string;
+    description?: string;
+    sourceLang?: string;
+    targetLang?: string;
+    parsed: import("@/lib/offlineDict/offlineDictTypes").CommunityDictParseResult;
+  }) => Promise<OfflineCsvDictionaryRecord>;
   updateOfflineDictionaryConfig: (
     id: string,
     patch: {

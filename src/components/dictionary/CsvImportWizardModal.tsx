@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Archive,
   BookOpen,
   CheckCircle2,
   Database,
+  FileCode2,
   FileSpreadsheet,
+  Languages,
   Loader2,
   SlidersHorizontal,
   Upload,
@@ -26,8 +29,19 @@ import {
   isXdxfXmlContent,
 } from "@/lib/offlineDict/xdxfParser";
 import { decodeAndParseXdxfFile } from "@/lib/offlineDict/xdxfWorkerClient";
+import {
+  detectFormatFromFileNames,
+  inspectZipDictionaryFormat,
+  parseCommunityDictionaryFiles,
+  parseCommunityDictionaryText,
+} from "@/lib/offlineDict/communityDictLoader";
+import { buildSampleYomitanZipBytes, isJmdictXmlContent } from "@/lib/offlineDict/yomitanParser";
+import { buildSampleStarDictZipBytes } from "@/lib/offlineDict/stardictParser";
+import { buildSampleDslText, isDslTextContent } from "@/lib/offlineDict/dslParser";
 import { formatOfflineBytes } from "@/lib/offlineDict/offlineDictStorage";
 import type {
+  CommunityDictFormat,
+  CommunityDictParseResult,
   CsvColumnMapping,
   CsvDelimiterOption,
   CsvFormatConfig,
@@ -73,6 +87,9 @@ export function CsvImportWizardModal({
   const defaultTargetLang = locale.toUpperCase();
   const importOfflineCsvDictionary = useHibiStore((s) => s.importOfflineCsvDictionary);
   const importOfflineXdxfDictionary = useHibiStore((s) => s.importOfflineXdxfDictionary);
+  const importOfflineCommunityDictionary = useHibiStore(
+    (s) => s.importOfflineCommunityDictionary
+  );
   const updateOfflineDictionaryConfig = useHibiStore((s) => s.updateOfflineDictionaryConfig);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -105,9 +122,17 @@ export function CsvImportWizardModal({
   const [xdxfProgress, setXdxfProgress] = useState<XdxfProgressEvent | null>(null);
   const xdxfAbortRef = useRef<AbortController | null>(null);
 
+  // Community formats state (Yomitan / JMdict, StarDict, DSL)
+  const [communityParsed, setCommunityParsed] = useState<CommunityDictParseResult | null>(null);
+  const [communityRawText, setCommunityRawText] = useState("");
+  const [communityParsing, setCommunityParsing] = useState(false);
+
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const isCommunityFormat =
+    importFormat === "yomitan" || importFormat === "stardict" || importFormat === "dsl";
 
   const cancelActiveXdxfParse = () => {
     if (xdxfAbortRef.current) {
@@ -169,9 +194,143 @@ export function CsvImportWizardModal({
     }
   };
 
-  const handleFilePicked = async (file: File) => {
+  const applyCommunityParsed = (parsed: CommunityDictParseResult, suggestedFileName?: string) => {
+    setImportFormat(parsed.format);
+    setCommunityParsed(parsed);
     setErrorMsg(null);
+    if (suggestedFileName) {
+      setFileName(suggestedFileName);
+    }
+    if (parsed.title) {
+      setName(parsed.title);
+    } else if (suggestedFileName) {
+      setName(suggestedFileName.replace(/\.(?:zip|ifo|dsl(?:\.(?:dz|gz))?|xml(?:\.gz)?|json)$/i, ""));
+    }
+    if (parsed.sourceLang && parsed.sourceLang !== "Auto") {
+      setSourceLang(parsed.sourceLang);
+    }
+    if (parsed.targetLang && parsed.targetLang !== "Auto") {
+      setTargetLang(parsed.targetLang);
+    }
+  };
+
+  const handleLoadCommunitySample = async (fmt: CommunityDictFormat) => {
+    setErrorMsg(null);
+    setCommunityParsing(true);
+    try {
+      if (fmt === "yomitan") {
+        const bytes = await buildSampleYomitanZipBytes();
+        const parsed = await parseCommunityDictionaryFiles(
+          [{ name: "jmdict-mini-yomitan.zip", bytes }],
+          "yomitan"
+        );
+        setCommunityRawText("");
+        applyCommunityParsed(parsed, "jmdict-mini-yomitan.zip");
+      } else if (fmt === "stardict") {
+        const bytes = await buildSampleStarDictZipBytes({ gzipDict: true });
+        const parsed = await parseCommunityDictionaryFiles(
+          [{ name: "hibi-multilingual-stardict.zip", bytes }],
+          "stardict"
+        );
+        setCommunityRawText("");
+        applyCommunityParsed(parsed, "hibi-multilingual-stardict.zip");
+      } else {
+        const dslText = buildSampleDslText();
+        setCommunityRawText(dslText);
+        const parsed = parseCommunityDictionaryText(dslText, "dsl", "hibi-lingvo-sample.dsl");
+        applyCommunityParsed(parsed, "hibi-lingvo-sample.dsl");
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
+    } finally {
+      setCommunityParsing(false);
+    }
+  };
+
+  const handleFilesPicked = async (files: File[]) => {
+    if (files.length === 0) return;
+    setErrorMsg(null);
+
+    const names = files.map((f) => f.name);
+    const detectedByName = detectFormatFromFileNames(names);
+
+    // Multi-file StarDict bundle (.ifo + .idx + .dict[.dz] + optional .syn)
+    if (detectedByName === "stardict" || detectedByName === "dsl" || detectedByName === "yomitan") {
+      setCommunityParsing(true);
+      try {
+        const binaryFiles = await Promise.all(
+          files.map(async (f) => ({
+            name: f.name,
+            bytes: new Uint8Array(await f.arrayBuffer()),
+          }))
+        );
+        const parsed = await parseCommunityDictionaryFiles(binaryFiles, detectedByName);
+        setCommunityRawText(parsed.rawSourceText ?? "");
+        applyCommunityParsed(parsed, files[0].name);
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
+      } finally {
+        setCommunityParsing(false);
+      }
+      return;
+    }
+
+    const file = files[0];
     const lower = file.name.trim().toLowerCase();
+
+    // Inspect ZIP archives to distinguish Yomitan vs StarDict vs DSL vs XDXF automatically
+    if (lower.endsWith(".zip")) {
+      setCommunityParsing(true);
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const zipKind = await inspectZipDictionaryFormat(bytes);
+        if (zipKind === "yomitan" || zipKind === "stardict" || zipKind === "dsl") {
+          const parsed = await parseCommunityDictionaryFiles([{ name: file.name, bytes }], zipKind);
+          setCommunityRawText("");
+          applyCommunityParsed(parsed, file.name);
+          return;
+        }
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
+        setCommunityParsing(false);
+        return;
+      } finally {
+        setCommunityParsing(false);
+      }
+    }
+
+    // Check plain .json (Yomitan term_bank_*.json)
+    if (lower.endsWith(".json")) {
+      setCommunityParsing(true);
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const parsed = await parseCommunityDictionaryFiles([{ name: file.name, bytes }], "yomitan");
+        setCommunityRawText("");
+        applyCommunityParsed(parsed, file.name);
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
+      } finally {
+        setCommunityParsing(false);
+      }
+      return;
+    }
+
+    // Check .xml (JMdict vs XDXF)
+    if (lower.endsWith(".xml")) {
+      try {
+        const text = await file.text();
+        if (isJmdictXmlContent(text)) {
+          const parsed = parseCommunityDictionaryText(text, "yomitan", file.name);
+          setCommunityRawText(text.length <= 200_000 ? text : "");
+          applyCommunityParsed(parsed, file.name);
+          return;
+        }
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
+        return;
+      }
+    }
+
     const looksXdxfBinary =
       isXdxfFileName(lower) ||
       lower.endsWith(".xml") ||
@@ -218,7 +377,6 @@ export function CsvImportWizardModal({
         if (isXdxfAbortError(err)) {
           return;
         }
-        // If user dropped a plain .xml that wasn't XDXF, show clear error without crashing
         setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_read_file"));
       } finally {
         if (xdxfAbortRef.current === controller) {
@@ -234,6 +392,14 @@ export function CsvImportWizardModal({
       const text = await file.text();
       if (isXdxfXmlContent(text)) {
         applyRawXdxfWithAutoDetect(text, file.name, "none");
+      } else if (isJmdictXmlContent(text)) {
+        const parsed = parseCommunityDictionaryText(text, "yomitan", file.name);
+        setCommunityRawText(text.length <= 200_000 ? text : "");
+        applyCommunityParsed(parsed, file.name);
+      } else if (isDslTextContent(text)) {
+        const parsed = parseCommunityDictionaryText(text, "dsl", file.name);
+        setCommunityRawText(text.length <= 200_000 ? text : "");
+        applyCommunityParsed(parsed, file.name);
       } else {
         applyRawCsvWithAutoDetect(text, file.name);
       }
@@ -260,21 +426,29 @@ export function CsvImportWizardModal({
       setRawXdxf(editingDict.rawXdxf ?? "");
       setXdxfCompression(editingDict.xdxfMeta?.compression ?? "none");
       setXdxfPreParsed(null);
+      setCommunityParsed(null);
+      setCommunityRawText("");
       setDelimiterMode(editingDict.format.delimiterMode);
       setCustomDelimiter(editingDict.format.customDelimiter ?? ":");
       setHasHeader(editingDict.format.hasHeader);
       setColumns({ ...editingDict.format.columns });
     } else {
-      const dropIsXdxf = initialDroppedFile ? isXdxfFileName(initialDroppedFile.name) : false;
-      setImportFormat(initialDroppedFile ? (dropIsXdxf ? "xdxf" : "csv") : "xdxf");
+      const detectedDrop = initialDroppedFile
+        ? detectFormatFromFileNames([initialDroppedFile.name])
+        : null;
+      const initialFmt: OfflineDictSourceFormat =
+        detectedDrop ?? (initialDroppedFile && isXdxfFileName(initialDroppedFile.name) ? "xdxf" : "xdxf");
+      setImportFormat(initialFmt);
       setName("");
-      setFileName(dropIsXdxf || !initialDroppedFile ? "local-dictionary.xdxf" : "local-dictionary.csv");
+      setFileName(initialFmt === "csv" ? "local-dictionary.csv" : `local-dictionary.${initialFmt}`);
       setSourceLang("Auto");
       setTargetLang(defaultTargetLang);
       setRawCsv("");
       setRawXdxf("");
       setXdxfCompression("none");
       setXdxfPreParsed(null);
+      setCommunityParsed(null);
+      setCommunityRawText("");
       setDelimiterMode("auto");
       setCustomDelimiter(":");
       setHasHeader(true);
@@ -288,7 +462,7 @@ export function CsvImportWizardModal({
         tagsCol: null,
       });
       if (initialDroppedFile) {
-        void handleFilePicked(initialDroppedFile);
+        void handleFilesPicked([initialDroppedFile]);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,12 +584,17 @@ export function CsvImportWizardModal({
   const canSubmit =
     !saving &&
     !xdxfParsing &&
+    !communityParsing &&
     (importFormat === "xdxf"
       ? rawXdxf.trim().length > 0 && Boolean(xdxfPreview?.valid)
-      : rawCsv.trim().length > 0 &&
-        !previewData.parseError &&
-        previewData.validCount > 0 &&
-        columns.termCol !== columns.definitionCol);
+      : isCommunityFormat
+        ? editingDict
+          ? name.trim().length > 0
+          : Boolean(communityParsed && communityParsed.entries.length > 0)
+        : rawCsv.trim().length > 0 &&
+          !previewData.parseError &&
+          previewData.validCount > 0 &&
+          columns.termCol !== columns.definitionCol);
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -442,6 +621,26 @@ export function CsvImportWizardModal({
             rawXdxf,
             compression: xdxfCompression,
             preParsed: xdxfPreParsed ?? undefined,
+          });
+        }
+        onClose();
+        return;
+      }
+
+      if (isCommunityFormat) {
+        if (editingDict) {
+          await updateOfflineDictionaryConfig(editingDict.id, {
+            name: name.trim() || editingDict.name,
+            sourceLang,
+            targetLang,
+          });
+        } else if (communityParsed) {
+          await importOfflineCommunityDictionary({
+            name: name.trim() || communityParsed.title,
+            fileName: fileName || `dictionary.${communityParsed.format}`,
+            sourceLang,
+            targetLang,
+            parsed: communityParsed,
           });
         }
         onClose();
@@ -491,10 +690,14 @@ export function CsvImportWizardModal({
         editingDict
           ? importFormat === "xdxf"
             ? t("xdxf_wizard.submit_edit")
-            : t("csv_wizard.title_edit", { name: editingDict.name })
+            : isCommunityFormat
+              ? t("community_wizard.submit_edit")
+              : t("csv_wizard.title_edit", { name: editingDict.name })
           : importFormat === "xdxf"
             ? t("xdxf_wizard.submit_new")
-            : t("csv_wizard.title_new")
+            : isCommunityFormat
+              ? t("community_wizard.submit_new")
+              : t("csv_wizard.title_new")
       }
       className="flex max-h-[90vh] w-[min(95vw,860px)] flex-col overflow-hidden"
     >
@@ -504,46 +707,43 @@ export function CsvImportWizardModal({
           {!editingDict ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-1"
+                className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-1"
                 role="tablist"
                 aria-label={t("ui_dictionary.modo_do_dicionario")}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={importFormat === "xdxf"}
-                  data-testid="import-format-xdxf"
-                  onClick={() => {
-                    setImportFormat("xdxf");
-                    setErrorMsg(null);
-                  }}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    importFormat === "xdxf"
-                      ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
-                      : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
-                  }`}
-                >
-                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                  <span>{t("xdxf_wizard.tab_xdxf")}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={importFormat === "csv"}
-                  data-testid="import-format-csv"
-                  onClick={() => {
-                    setImportFormat("csv");
-                    setErrorMsg(null);
-                  }}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    importFormat === "csv"
-                      ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
-                      : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
-                  }`}
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
-                  <span>{t("xdxf_wizard.tab_csv")}</span>
-                </button>
+                {(
+                  [
+                    { id: "xdxf", labelKey: "xdxf_wizard.tab_xdxf", Icon: BookOpen },
+                    { id: "yomitan", labelKey: "community_wizard.tab_yomitan", Icon: Languages },
+                    { id: "stardict", labelKey: "community_wizard.tab_stardict", Icon: Archive },
+                    { id: "dsl", labelKey: "community_wizard.tab_dsl", Icon: FileCode2 },
+                    { id: "csv", labelKey: "xdxf_wizard.tab_csv", Icon: FileSpreadsheet },
+                  ] as const
+                ).map(({ id, labelKey, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={importFormat === id}
+                    data-testid={`import-format-${id}`}
+                    onClick={() => {
+                      setImportFormat(id);
+                      setErrorMsg(null);
+                      if (id !== importFormat && (id === "yomitan" || id === "stardict" || id === "dsl")) {
+                        setCommunityParsed(null);
+                        setCommunityRawText("");
+                      }
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      importFormat === id
+                        ? "bg-[var(--hibi-accent-pill-bg)] text-[var(--hibi-accent-text)]"
+                        : "text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)]"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t(labelKey)}</span>
+                  </button>
+                ))}
               </div>
             </div>
           ) : null}
@@ -561,8 +761,8 @@ export function CsvImportWizardModal({
                 e.stopPropagation();
                 notifyFileDropConsumed();
                 setDragActive(false);
-                const f = e.dataTransfer.files?.[0];
-                if (f) void handleFilePicked(f);
+                const dropped = Array.from(e.dataTransfer.files ?? []);
+                if (dropped.length > 0) void handleFilesPicked(dropped);
               }}
               className={`rounded-xl border border-dashed p-3.5 transition-colors ${
                 dragActive
@@ -574,6 +774,12 @@ export function CsvImportWizardModal({
                 <div className="flex items-center gap-2.5">
                   {importFormat === "xdxf" ? (
                     <BookOpen className="h-4 w-4 shrink-0 text-[var(--hibi-accent-text)]" />
+                  ) : importFormat === "yomitan" ? (
+                    <Languages className="h-4 w-4 shrink-0 text-[var(--hibi-accent-text)]" />
+                  ) : importFormat === "stardict" ? (
+                    <Archive className="h-4 w-4 shrink-0 text-[var(--hibi-accent-text)]" />
+                  ) : importFormat === "dsl" ? (
+                    <FileCode2 className="h-4 w-4 shrink-0 text-[var(--hibi-accent-text)]" />
                   ) : (
                     <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--hibi-accent-text)]" />
                   )}
@@ -581,12 +787,24 @@ export function CsvImportWizardModal({
                     <div className="font-semibold text-[var(--hibi-text)]">
                       {importFormat === "xdxf"
                         ? t("xdxf_wizard.dropzone_title")
-                        : t("csv_wizard.dropzone_title")}
+                        : importFormat === "yomitan"
+                          ? t("community_wizard.yomitan_drop_title")
+                          : importFormat === "stardict"
+                            ? t("community_wizard.stardict_drop_title")
+                            : importFormat === "dsl"
+                              ? t("community_wizard.dsl_drop_title")
+                              : t("csv_wizard.dropzone_title")}
                     </div>
                     <div className="text-[11px] text-[var(--hibi-text-muted)]">
                       {importFormat === "xdxf"
                         ? t("xdxf_wizard.dropzone_subtitle")
-                        : t("csv_wizard.dropzone_subtitle")}
+                        : importFormat === "yomitan"
+                          ? t("community_wizard.yomitan_drop_subtitle")
+                          : importFormat === "stardict"
+                            ? t("community_wizard.stardict_drop_subtitle")
+                            : importFormat === "dsl"
+                              ? t("community_wizard.dsl_drop_subtitle")
+                              : t("csv_wizard.dropzone_subtitle")}
                     </div>
                   </div>
                 </div>
@@ -594,11 +812,13 @@ export function CsvImportWizardModal({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".xdxf,.xdxf.gz,.xdxf.dz,.xdxf.zip,.dz,.xml,.csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain,application/xml,text/xml"
+                    multiple
+                    data-testid="dict-import-file-input"
+                    accept=".xdxf,.xdxf.gz,.xdxf.dz,.xdxf.zip,.zip,.xml,.xml.gz,.json,.ifo,.idx,.idx.gz,.dict,.dict.dz,.syn,.syn.gz,.dsl,.dsl.dz,.dsl.gz,.dz,.csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain,application/xml,text/xml,application/json,application/zip"
                     className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleFilePicked(f);
+                      const picked = Array.from(e.target.files ?? []);
+                      if (picked.length > 0) void handleFilesPicked(picked);
                       e.currentTarget.value = "";
                     }}
                   />
@@ -628,6 +848,17 @@ export function CsvImportWizardModal({
                       className="whitespace-nowrap"
                     >
                       {t("xdxf_wizard.load_sample_btn")}
+                    </Button>
+                  ) : isCommunityFormat ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      data-testid={`community-load-sample-${importFormat}`}
+                      onClick={() => void handleLoadCommunitySample(importFormat)}
+                      className="whitespace-nowrap"
+                    >
+                      {t("community_wizard.load_sample_btn")}
                     </Button>
                   ) : (
                     <Button
@@ -669,7 +900,41 @@ export function CsvImportWizardModal({
                   placeholder={t("xdxf_wizard.raw_xdxf_placeholder")}
                   className="hibi-scroll mt-3 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
                 />
-              ) : (
+              ) : importFormat === "dsl" || importFormat === "yomitan" ? (
+                <textarea
+                  aria-label={
+                    importFormat === "dsl"
+                      ? t("community_wizard.dsl_paste_aria")
+                      : t("community_wizard.yomitan_paste_aria")
+                  }
+                  data-testid={`community-raw-input-${importFormat}`}
+                  value={communityRawText}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCommunityRawText(val);
+                    setErrorMsg(null);
+                    if (!val.trim()) {
+                      setCommunityParsed(null);
+                      return;
+                    }
+                    try {
+                      const parsed = parseCommunityDictionaryText(val, importFormat);
+                      applyCommunityParsed(parsed, importFormat === "dsl" ? "pasted.dsl" : "pasted-jmdict.xml");
+                    } catch (err: unknown) {
+                      setCommunityParsed(null);
+                      setErrorMsg(err instanceof Error ? err.message : t("csv_wizard.err_parse"));
+                    }
+                  }}
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={
+                    importFormat === "dsl"
+                      ? t("community_wizard.dsl_paste_placeholder")
+                      : t("community_wizard.yomitan_paste_placeholder")
+                  }
+                  className="hibi-scroll mt-3 w-full rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/60 outline-none focus:border-[var(--hibi-accent)]"
+                />
+              ) : importFormat === "stardict" ? null : (
                 <textarea
                   aria-label={t("csv_wizard.raw_csv_aria")}
                   data-testid="csv-raw-input"
@@ -678,6 +943,22 @@ export function CsvImportWizardModal({
                     const val = e.target.value;
                     if (isXdxfXmlContent(val)) {
                       applyRawXdxfWithAutoDetect(val, "pasted.xdxf", "none");
+                    } else if (isJmdictXmlContent(val)) {
+                      try {
+                        const parsed = parseCommunityDictionaryText(val, "yomitan", "pasted-jmdict.xml");
+                        setCommunityRawText(val);
+                        applyCommunityParsed(parsed, "pasted-jmdict.xml");
+                      } catch {
+                        applyRawCsvWithAutoDetect(val);
+                      }
+                    } else if (isDslTextContent(val)) {
+                      try {
+                        const parsed = parseCommunityDictionaryText(val, "dsl", "pasted.dsl");
+                        setCommunityRawText(val);
+                        applyCommunityParsed(parsed, "pasted.dsl");
+                      } catch {
+                        applyRawCsvWithAutoDetect(val);
+                      }
                     } else {
                       applyRawCsvWithAutoDetect(val);
                     }
@@ -900,6 +1181,93 @@ export function CsvImportWizardModal({
                   {t("xdxf_wizard.preview_empty")}
                 </div>
               )}
+            </div>
+          ) : isCommunityFormat ? (
+            /* Community Format (Yomitan/JMdict, StarDict, DSL) Metadata & Live Preview */
+            <div className="space-y-3">
+              {communityParsing ? (
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-4 text-xs text-[var(--hibi-text)]">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--hibi-accent-text)]" />
+                  <span>{t("community_wizard.parsing_status")}</span>
+                </div>
+              ) : communityParsed && communityParsed.entries.length > 0 ? (
+                <>
+                  <div
+                    data-testid="community-meta-summary"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--hibi-text)]">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>{t("community_wizard.meta_heading")}</span>
+                    </div>
+                    <div className="font-mono text-[11px] tabular-nums text-[var(--hibi-text-muted)]">
+                      {t("community_wizard.meta_summary", {
+                        format: communityParsed.meta.subformat.toUpperCase(),
+                        entries: formatNumber(communityParsed.entries.length),
+                        variants: formatNumber(communityParsed.meta.variantCount),
+                        ms: communityParsed.meta.parseMs,
+                      })}
+                    </div>
+                  </div>
+                  <div className="hibi-scroll overflow-x-auto rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)]">
+                    <table
+                      data-testid="community-preview-table"
+                      className="w-full border-collapse text-left text-[11.5px]"
+                    >
+                      <thead>
+                        <tr className="border-b border-[var(--hibi-border)] bg-[var(--hibi-bg)]">
+                          <th className="whitespace-nowrap px-3 py-2 font-medium text-[var(--hibi-text)]">
+                            {t("xdxf_wizard.col_headword")}
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium text-[var(--hibi-text)]">
+                            {t("xdxf_wizard.col_ipa")}
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium text-[var(--hibi-text)]">
+                            {t("xdxf_wizard.col_pos")}
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium text-[var(--hibi-text)]">
+                            {t("xdxf_wizard.col_definition")}
+                          </th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium text-[var(--hibi-text)]">
+                            {t("xdxf_wizard.col_variants")}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--hibi-border)]/70">
+                        {communityParsed.entries.slice(0, 8).map((entry) => (
+                          <tr key={`${entry.rowIndex}-${entry.term}`} className="hover:bg-[var(--hibi-elevated)]/40">
+                            <td className="whitespace-nowrap px-3 py-1.5 font-semibold text-[var(--hibi-text)]">
+                              {entry.term}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[11px] text-[var(--hibi-accent-text)]">
+                              {entry.reading || "—"}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-1.5 italic text-[var(--hibi-text-muted)]">
+                              {entry.partOfSpeech || "—"}
+                            </td>
+                            <td
+                              className="max-w-[300px] truncate px-3 py-1.5 text-[var(--hibi-text-muted)]"
+                              title={entry.definition}
+                            >
+                              {entry.definition}
+                            </td>
+                            <td
+                              className="max-w-[180px] truncate px-3 py-1.5 text-[var(--hibi-text-muted)]"
+                              title={entry.synonyms.join(" · ")}
+                            >
+                              {entry.synonyms.length > 0 ? entry.synonyms.join(" · ") : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : !editingDict ? (
+                <div className="rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)] p-5 text-center text-xs text-[var(--hibi-text-muted)]">
+                  {t("community_wizard.preview_empty")}
+                </div>
+              ) : null}
             </div>
           ) : (
             /* CSV Delimiter, Column Mapping & Live Parsed Table Preview */
@@ -1161,7 +1529,13 @@ export function CsvImportWizardModal({
             size="sm"
             disabled={!canSubmit}
             onClick={() => void handleSubmit()}
-            data-testid={importFormat === "xdxf" ? "xdxf-confirm-import" : "csv-confirm-import"}
+            data-testid={
+              importFormat === "xdxf"
+                ? "xdxf-confirm-import"
+                : isCommunityFormat
+                  ? "community-confirm-import"
+                  : "csv-confirm-import"
+            }
           >
             <Database className="h-3.5 w-3.5" />
             <span>
@@ -1169,9 +1543,13 @@ export function CsvImportWizardModal({
                 ? editingDict
                   ? t("xdxf_wizard.submit_edit")
                   : t("xdxf_wizard.submit_new")
-                : editingDict
-                  ? t("csv_wizard.submit_edit")
-                  : t("csv_wizard.submit_new")}
+                : isCommunityFormat
+                  ? editingDict
+                    ? t("community_wizard.submit_edit")
+                    : t("community_wizard.submit_new")
+                  : editingDict
+                    ? t("csv_wizard.submit_edit")
+                    : t("csv_wizard.submit_new")}
             </span>
           </Button>
         </div>

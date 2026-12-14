@@ -1433,8 +1433,8 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
   },
   "src/lib/offlineDict/offlineDictStorage.ts": {
     category: "functional-linguistic-data",
-    maxOutsideT: 57,
-    rationale: "Bundled offline XDXF & CSV starter dictionary fixtures (EN/JP→PT)",
+    maxOutsideT: 64,
+    rationale: "Bundled offline XDXF & CSV starter dictionary fixtures (EN/JP/KO/PT→PT)",
   },
   "src/lib/offlineDict/xdxfCatalog.ts": {
     category: "functional-linguistic-data",
@@ -1470,6 +1470,11 @@ const SRC_LIB_ACCENTED_LITERAL_MANIFEST: Readonly<Record<string, SrcLibAccentedP
     category: "functional-linguistic-data",
     maxOutsideT: 11,
     rationale: "Multilingual Latin stopword heuristics and preset sample sentences (DE/FR/ES/PT/IT) for client-side source-language detection",
+  },
+  "src/lib/offlineDict/deinflector.ts": {
+    category: "functional-linguistic-data",
+    maxOutsideT: 12,
+    rationale: "Morphological lemmatization irregular/suffix lemma targets (Portuguese pôr/-ão, French être) for client-side offline dictionary deinflection",
   },
 };
 

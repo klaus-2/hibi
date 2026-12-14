@@ -1,5 +1,10 @@
 import { parseOfflineDictEntries } from "./csvParser";
 import { parseXdxfEntries } from "./xdxfParser";
+import {
+  deinflectQuery,
+  type DeinflectionCandidate,
+  type DeinflectionLanguage,
+} from "./deinflector";
 import type {
   OfflineCsvDictionaryRecord,
   OfflineDictEntry,
@@ -176,6 +181,7 @@ export interface OfflineIndexStats {
   enabledDictionaryCount: number;
   xdxfDictionaryCount: number;
   csvDictionaryCount: number;
+  communityDictionaryCount: number;
   totalEntries: number;
   uniqueTerms: number;
   trigramKeys: number;
@@ -183,9 +189,10 @@ export interface OfflineIndexStats {
 }
 
 /**
- * Multi-tier, 100% offline in-memory index supporting both XDXF and CSV dictionaries:
+ * Multi-tier, 100% offline in-memory index supporting XDXF, Yomitan/JMdict, StarDict, DSL & CSV:
  * - Sub-millisecond O(1) single-word lookup (`lookupSingleWord`) across `exactMap`,
- *   `synonymMap` (secondary <k>, <opt> variants, <tr> readings, <sr> synonyms), and `foldedKeyMap`
+ *   `synonymMap` (secondary <k>, <opt> variants, <tr> readings, <sr> synonyms), `foldedKeyMap`,
+ *   and morphological deinflection / lemmatization (Japanese, Korean, Latin/Romance & English)
  * - O(log N) binary-search prefix matching & instant autocomplete (`sortedKeys`)
  * - Trigram-accelerated Damerau-Levenshtein typo tolerance & full-text definition search
  * - Incremental per-dictionary parse cache so untouched dictionaries never re-parse on updates
@@ -204,6 +211,7 @@ export class OfflineDictionaryIndex {
     enabledDictionaryCount: 0,
     xdxfDictionaryCount: 0,
     csvDictionaryCount: 0,
+    communityDictionaryCount: 0,
     totalEntries: 0,
     uniqueTerms: 0,
     trigramKeys: 0,
@@ -213,9 +221,13 @@ export class OfflineDictionaryIndex {
   private resolveDictionaryEntries(dict: OfflineCsvDictionaryRecord): OfflineDictEntry[] {
     const sourceFormat: OfflineDictSourceFormat = dict.sourceFormat ?? "csv";
 
-    // Zero-parse fast path when pre-parsed entries are attached (e.g. Worker import or IDB cache)
+    // Zero-parse fast path when pre-parsed entries are attached (e.g. Worker import, community formats, or IDB cache)
     if (Array.isArray(dict.parsedEntries) && dict.parsedEntries.length === dict.entryCount) {
       return dict.parsedEntries;
+    }
+
+    if (sourceFormat === "yomitan" || sourceFormat === "stardict" || sourceFormat === "dsl") {
+      return dict.parsedEntries ?? [];
     }
 
     const sig = `${sourceFormat}|${dict.updatedAt}|${dict.byteSize}|${dict.entryCount}|${dict.format.delimiter}|${dict.format.columns.termCol}|${dict.format.columns.definitionCol}`;
@@ -264,11 +276,13 @@ export class OfflineDictionaryIndex {
     let enabledCount = 0;
     let xdxfCount = 0;
     let csvCount = 0;
+    let communityCount = 0;
 
     for (const dict of dictionaries) {
       const sourceFormat: OfflineDictSourceFormat = dict.sourceFormat ?? "csv";
       if (sourceFormat === "xdxf") xdxfCount += 1;
-      else csvCount += 1;
+      else if (sourceFormat === "csv") csvCount += 1;
+      else communityCount += 1;
 
       const parsedEntries = this.resolveDictionaryEntries(dict);
       this.entriesByDict.set(dict.id, parsedEntries);
@@ -341,6 +355,7 @@ export class OfflineDictionaryIndex {
       enabledDictionaryCount: enabledCount,
       xdxfDictionaryCount: xdxfCount,
       csvDictionaryCount: csvCount,
+      communityDictionaryCount: communityCount,
       totalEntries: this.slots.length,
       uniqueTerms: this.sortedKeys.length,
       trigramKeys: this.trigramMap.size,
@@ -391,13 +406,20 @@ export class OfflineDictionaryIndex {
 
     const matches: OfflineDictSearchMatch[] = [];
     const seenSlots = new Set<number>();
+    const matchedCandidates: DeinflectionCandidate[] = [];
 
     const collect = (
       indices: number[] | undefined,
       matchType: OfflineMatchType,
-      score: number
-    ) => {
-      if (!indices) return;
+      score: number,
+      lemmaMeta?: {
+        matchedLemma: string;
+        deinflectionChain: string[];
+        deinflectionLang: DeinflectionLanguage;
+      }
+    ): boolean => {
+      if (!indices) return false;
+      let added = false;
       for (let i = 0; i < indices.length; i++) {
         const slotIdx = indices[i];
         if (seenSlots.has(slotIdx)) continue;
@@ -405,6 +427,7 @@ export class OfflineDictionaryIndex {
         if (!slot) continue;
         if (dictFilter && slot.dictionaryId !== dictFilter) continue;
         seenSlots.add(slotIdx);
+        added = true;
         matches.push({
           dictionaryId: slot.dictionaryId,
           dictionaryName: slot.dictionaryName,
@@ -414,8 +437,10 @@ export class OfflineDictionaryIndex {
           matchType,
           score,
           entry: slot.entry,
+          ...(lemmaMeta ?? {}),
         });
       }
+      return added;
     };
 
     // Tier 1: O(1) exact headword
@@ -428,6 +453,30 @@ export class OfflineDictionaryIndex {
     const folded = foldJoiners(normalizedQuery);
     collect(this.foldedKeyMap.get(folded), "synonym", 880);
 
+    // Tier 2c: O(1) Morphological Deinflection / Lemmatization (JP, KO, PT/ES/FR/IT/EN)
+    const deinf = deinflectQuery(rawWord);
+    for (const cand of deinf.candidates) {
+      const exactLemma = this.exactMap.get(cand.normalizedTerm);
+      const synLemma = this.synonymMap.get(cand.normalizedTerm);
+      const lemmaMeta = {
+        matchedLemma: cand.term,
+        deinflectionChain: cand.reasons,
+        deinflectionLang: cand.language,
+      };
+      const exactScore = Math.round(860 + cand.score * 0.9 - (cand.depth - 1) * 3);
+      const synScore = Math.round(820 + cand.score * 0.8 - (cand.depth - 1) * 3);
+      const hitExact = collect(exactLemma, "lemma", exactScore, lemmaMeta);
+      const hitSyn = collect(synLemma, "lemma", synScore, lemmaMeta);
+      if (hitExact || hitSyn) {
+        matchedCandidates.push(cand);
+      }
+    }
+
+    matches.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.entry.term.localeCompare(b.entry.term);
+    });
+
     const elapsedMs = Number((performance.now() - t0).toFixed(3));
     return {
       query: rawWord,
@@ -436,6 +485,7 @@ export class OfflineDictionaryIndex {
       totalMatches: matches.length,
       elapsedMs,
       matches: matches.length > limit ? matches.slice(0, limit) : matches,
+      deinflectionCandidates: matchedCandidates.length > 0 ? matchedCandidates : undefined,
     };
   }
 
@@ -505,16 +555,40 @@ export class OfflineDictionaryIndex {
       };
     }
 
-    const scored = new Map<number, { matchType: OfflineMatchType; score: number }>();
+    interface ScoredHit {
+      matchType: OfflineMatchType;
+      score: number;
+      matchedLemma?: string;
+      deinflectionChain?: string[];
+      deinflectionLang?: DeinflectionLanguage;
+    }
 
-    const recordHit = (slotIdx: number, matchType: OfflineMatchType, score: number) => {
+    const scored = new Map<number, ScoredHit>();
+    const matchedCandidates: DeinflectionCandidate[] = [];
+
+    const recordHit = (
+      slotIdx: number,
+      matchType: OfflineMatchType,
+      score: number,
+      lemmaMeta?: {
+        matchedLemma: string;
+        deinflectionChain: string[];
+        deinflectionLang: DeinflectionLanguage;
+      }
+    ): boolean => {
       const slot = this.slots[slotIdx];
-      if (!slot) return;
-      if (dictFilter && slot.dictionaryId !== dictFilter) return;
+      if (!slot) return false;
+      if (dictFilter && slot.dictionaryId !== dictFilter) return false;
       const existing = scored.get(slotIdx);
       if (!existing || score > existing.score) {
-        scored.set(slotIdx, { matchType, score });
+        scored.set(slotIdx, {
+          matchType,
+          score,
+          ...(lemmaMeta ?? {}),
+        });
+        return true;
       }
+      return false;
     };
 
     // Tier 1: O(1) Exact headword match
@@ -533,6 +607,36 @@ export class OfflineDictionaryIndex {
     const foldedHits = this.foldedKeyMap.get(foldJoiners(normalizedQuery));
     if (foldedHits) {
       for (const idx of foldedHits) recordHit(idx, "synonym", 880);
+    }
+
+    // Tier 2c: O(1) Morphological Deinflection / Lemmatization (JP, KO, PT/ES/FR/IT/EN)
+    if (mode === "smart" || mode === "fulltext") {
+      const deinf = deinflectQuery(rawQuery);
+      for (const cand of deinf.candidates) {
+        const lemmaMeta = {
+          matchedLemma: cand.term,
+          deinflectionChain: cand.reasons,
+          deinflectionLang: cand.language,
+        };
+        const exactScore = Math.round(860 + cand.score * 0.9 - (cand.depth - 1) * 3);
+        const synScore = Math.round(820 + cand.score * 0.8 - (cand.depth - 1) * 3);
+        let candHit = false;
+        const lemmaExact = this.exactMap.get(cand.normalizedTerm);
+        if (lemmaExact) {
+          for (const idx of lemmaExact) {
+            if (recordHit(idx, "lemma", exactScore, lemmaMeta)) candHit = true;
+          }
+        }
+        const lemmaSyn = this.synonymMap.get(cand.normalizedTerm);
+        if (lemmaSyn) {
+          for (const idx of lemmaSyn) {
+            if (recordHit(idx, "lemma", synScore, lemmaMeta)) candHit = true;
+          }
+        }
+        if (candHit) {
+          matchedCandidates.push(cand);
+        }
+      }
     }
 
     // Tier 3: O(log N) Binary-search prefix match
@@ -621,6 +725,9 @@ export class OfflineDictionaryIndex {
           matchType: meta.matchType,
           score: meta.score,
           entry: slot.entry,
+          matchedLemma: meta.matchedLemma,
+          deinflectionChain: meta.deinflectionChain,
+          deinflectionLang: meta.deinflectionLang,
         };
       })
       .sort((a, b) => {
@@ -637,6 +744,7 @@ export class OfflineDictionaryIndex {
       totalMatches: sortedMatches.length,
       elapsedMs,
       matches: sortedMatches.slice(0, limit),
+      deinflectionCandidates: matchedCandidates.length > 0 ? matchedCandidates : undefined,
     };
   }
 

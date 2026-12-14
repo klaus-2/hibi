@@ -10,6 +10,7 @@ import {
 import {
   BUILTIN_OFFLINE_CSV_PACKS,
   BUILTIN_OFFLINE_XDXF_PACKS,
+  buildDictionaryRecordFromCommunity,
   buildDictionaryRecordFromCsv,
   buildDictionaryRecordFromXdxf,
   createDefaultStarterDictionaries,
@@ -152,6 +153,45 @@ export const createOfflineDictSlice: StateCreator<
       return record;
     },
 
+    importOfflineCommunityDictionary: async (params) => {
+      const record = buildDictionaryRecordFromCommunity({
+        id: params.id,
+        name: params.name,
+        fileName: params.fileName,
+        description: params.description,
+        sourceLang: params.sourceLang,
+        targetLang: params.targetLang,
+        enabled: true,
+        builtIn: false,
+        parsed: params.parsed,
+      });
+
+      const current = get().offlineDictionaries;
+      const idx = current.findIndex((d) => d.id === record.id);
+      const next =
+        idx >= 0
+          ? current.map((d, i) => (i === idx ? { ...record, createdAt: d.createdAt } : d))
+          : [record, ...current];
+
+      await commitRecords(next);
+      const locale = get().activeUiLocale || "pt-BR";
+      const formattedCount = record.entryCount.toLocaleString(locale);
+      get().showToast(
+        translateNow(
+          "ui_errors.offline_dict_indexed_title",
+          { name: record.name },
+          `Offline dictionary indexed: ${record.name}`
+        ),
+        translateNow(
+          "ui_errors.offline_dict_indexed_detail",
+          { count: formattedCount },
+          `${formattedCount} entries in memory · 100% offline`
+        ),
+        "success"
+      );
+      return record;
+    },
+
     updateOfflineDictionaryConfig: async (id, patch) => {
       const current = get().offlineDictionaries;
       const target = current.find((d) => d.id === id);
@@ -175,6 +215,20 @@ export const createOfflineDictSlice: StateCreator<
           parsedEntries: parsed.entries,
           entryCount: parsed.entries.length,
           byteSize: parsed.rawXmlBytes,
+          updatedAt: new Date().toISOString(),
+        };
+      } else if (
+        target.sourceFormat === "yomitan" ||
+        target.sourceFormat === "stardict" ||
+        target.sourceFormat === "dsl"
+      ) {
+        updated = {
+          ...target,
+          name: patch.name?.trim() || target.name,
+          description:
+            patch.description !== undefined ? patch.description.trim() : target.description,
+          sourceLang: patch.sourceLang?.trim() || target.sourceLang,
+          targetLang: patch.targetLang?.trim() || target.targetLang,
           updatedAt: new Date().toISOString(),
         };
       } else {
@@ -250,9 +304,14 @@ export const createOfflineDictSlice: StateCreator<
       if (!target) return;
 
       const isXdxf = target.sourceFormat === "xdxf";
-      const currentEntries = isXdxf
-        ? hotOfflineIndex.getDictionaryEntries(dictId)
-        : parseOfflineDictEntries(target.rawCsv, target.format).entries;
+      const isCommunity =
+        target.sourceFormat === "yomitan" ||
+        target.sourceFormat === "stardict" ||
+        target.sourceFormat === "dsl";
+      const currentEntries =
+        isXdxf || isCommunity
+          ? hotOfflineIndex.getDictionaryEntries(dictId)
+          : parseOfflineDictEntries(target.rawCsv, target.format).entries;
       const list: OfflineDictEntry[] = [...currentEntries];
 
       const cleanEntry: OfflineDictEntry = {
@@ -302,6 +361,14 @@ export const createOfflineDictSlice: StateCreator<
           parsedEntries: reparsed.entries,
           entryCount: reparsed.entries.length,
           byteSize: reparsed.rawXmlBytes,
+          updatedAt: new Date().toISOString(),
+        };
+      } else if (isCommunity) {
+        const reindexedList = list.map((e, idx) => ({ ...e, rowIndex: idx }));
+        updated = {
+          ...target,
+          parsedEntries: reindexedList,
+          entryCount: reindexedList.length,
           updatedAt: new Date().toISOString(),
         };
       } else {
@@ -365,6 +432,21 @@ export const createOfflineDictSlice: StateCreator<
           parsedEntries: reparsed.entries,
           entryCount: reparsed.entries.length,
           byteSize: reparsed.rawXmlBytes,
+          updatedAt: new Date().toISOString(),
+        };
+      } else if (
+        target.sourceFormat === "yomitan" ||
+        target.sourceFormat === "stardict" ||
+        target.sourceFormat === "dsl"
+      ) {
+        const list = hotOfflineIndex
+          .getDictionaryEntries(dictId)
+          .filter((_, i) => i !== rowIndex)
+          .map((e, idx) => ({ ...e, rowIndex: idx }));
+        updated = {
+          ...target,
+          parsedEntries: list,
+          entryCount: list.length,
           updatedAt: new Date().toISOString(),
         };
       } else {

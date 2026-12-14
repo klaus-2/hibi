@@ -1,6 +1,7 @@
 import { detectCsvFormat, parseOfflineDictEntries } from "./csvParser";
 import { parseXdxfEntries } from "./xdxfParser";
 import type {
+  CommunityDictParseResult,
   CsvFormatConfig,
   OfflineCsvDictionaryRecord,
   XdxfCompressionFormat,
@@ -226,6 +227,102 @@ export const BUILTIN_OFFLINE_XDXF_PACKS: readonly BuiltInXdxfSamplePack[] = [
       "        <ant>asynchronous</ant>",
       "      </def>",
       "    </ar>",
+      "    <ar>",
+      "      <k>食べる</k>",
+      "      <k>たべる</k>",
+      "      <tr>ta-be-ru</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Comer, alimentar-se (verbo ichidan japonês — lema de 食べられなかった, 食べます, 食べていた).</deftext>",
+      "        <ex><ex_orig>ラーメンを食べられなかった。</ex_orig><ex_tran>Não consegui comer lámen.</ex_tran></ex>",
+      "        <categ>japones</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>書く</k>",
+      "      <k>かく</k>",
+      "      <tr>ka-ku</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Escrever, redigir, compor ou desenhar (verbo godan japonês — lema de 書かなかった, 書かせられた, 書いて).</deftext>",
+      "        <categ>japones</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>行く</k>",
+      "      <k>いく</k>",
+      "      <tr>i-ku</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Ir, deslocar-se em direção a um destino (verbo godan especial japonês — lema de 行った, 行かなかった).</deftext>",
+      "        <categ>japones</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>美しい</k>",
+      "      <k>うつくしい</k>",
+      "      <tr>u-tsu-ku-shi-i</tr>",
+      "      <gr><abbr>adj.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Belo, bonito, gracioso (adjetivo-i japonês — lema de 美しかった, 美しくない).</deftext>",
+      "        <categ>japones</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>먹다</k>",
+      "      <tr>meok-da</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Comer, consumir alimento (verbo coreano — lema de 먹었습니다, 먹어요, 먹었다).</deftext>",
+      "        <categ>coreano</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>가다</k>",
+      "      <tr>ga-da</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Ir, dirigir-se a algum lugar (verbo coreano — lema de 갔어요, 갑니다, 가고).</deftext>",
+      "        <categ>coreano</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>예쁘다</k>",
+      "      <tr>ye-ppeu-da</tr>",
+      "      <gr><abbr>adj.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Bonito, lindo, encantador (adjetivo coreano irregular em ㅡ — lema de 예뻤어, 예뻐요).</deftext>",
+      "        <categ>coreano</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>correr</k>",
+      "      <tr>/koˈʁeɾ/</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Mover-se rapidamente com passadas aceleradas; fluir ou decorrer com rapidez (lema de correndo, correram, corria).</deftext>",
+      "        <ex><ex_orig>Ele saiu correndo para alcançar o trem.</ex_orig><ex_tran>He ran out to catch the train.</ex_tran></ex>",
+      "        <categ>portugues</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>fazer</k>",
+      "      <tr>/faˈzeɾ/</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Realizar, criar, executar ou produzir uma ação ou obra (lema de fazendo, fizeram, feito, fazê-lo).</deftext>",
+      "        <categ>portugues</categ>",
+      "      </def>",
+      "    </ar>",
+      "    <ar>",
+      "      <k>run</k>",
+      "      <tr>/rʌn/</tr>",
+      "      <gr><abbr>v.</abbr></gr>",
+      "      <def>",
+      "        <deftext>Correr, deslocar-se velozmente; executar um programa ou processo (lema de running, ran, runs).</deftext>",
+      "        <categ>ingles</categ>",
+      "      </def>",
+      "    </ar>",
       "  </lexicon>",
       "</xdxf>",
     ].join("\n"),
@@ -380,6 +477,46 @@ export function buildDictionaryRecordFromXdxf(params: {
   };
 }
 
+export function buildDictionaryRecordFromCommunity(params: {
+  id?: string;
+  name?: string;
+  fileName: string;
+  description?: string;
+  sourceLang?: string;
+  targetLang?: string;
+  enabled?: boolean;
+  builtIn?: boolean;
+  parsed: CommunityDictParseResult;
+}): OfflineCsvDictionaryRecord {
+  const { parsed } = params;
+  const now = new Date().toISOString();
+
+  return {
+    id: params.id ?? `${parsed.format}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name:
+      params.name?.trim() ||
+      parsed.title ||
+      params.fileName.replace(/\.(?:zip|ifo|dsl(?:\.(?:dz|gz))?|xml(?:\.gz)?|json)$/i, "") ||
+      `${parsed.format.toUpperCase()} Dictionary`,
+    fileName: params.fileName.trim() || `dictionary.${parsed.format}`,
+    description: params.description?.trim() || parsed.description || "",
+    sourceLang: params.sourceLang?.trim() || parsed.sourceLang || "Auto",
+    targetLang: params.targetLang?.trim() || parsed.targetLang || "Auto",
+    enabled: params.enabled !== false,
+    builtIn: Boolean(params.builtIn),
+    sourceFormat: parsed.format,
+    format: DEFAULT_XDXF_PLACEHOLDER_FORMAT,
+    rawCsv: "",
+    communityMeta: parsed.meta,
+    parsedEntries: parsed.entries,
+    headers: ["Headword", "Definition", "Reading", "POS", "Example", "Synonyms", "Tags"],
+    entryCount: parsed.entries.length,
+    byteSize: parsed.rawByteSize,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export function createDefaultStarterDictionaries(): OfflineCsvDictionaryRecord[] {
   const xdxfStarters = BUILTIN_OFFLINE_XDXF_PACKS.map((pack) =>
     buildDictionaryRecordFromXdxf({
@@ -445,8 +582,18 @@ function loadFallbackLocalStorage(): OfflineCsvDictionaryRecord[] | null {
 function saveFallbackLocalStorage(records: OfflineCsvDictionaryRecord[]): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
-    // Strip parsedEntries cache from localStorage fallback to stay well inside 5 MB quota
-    const compact = records.map(({ parsedEntries: _omit, ...rest }) => rest);
+    // Strip parsedEntries cache for CSV/XDXF (re-parseable from raw source), keep compact entries for community binary formats
+    const compact = records.map((rec) => {
+      const fmt = rec.sourceFormat ?? "csv";
+      if (fmt === "csv" || fmt === "xdxf") {
+        const { parsedEntries: _omit, ...rest } = rec;
+        return rest;
+      }
+      return {
+        ...rec,
+        parsedEntries: rec.parsedEntries ? rec.parsedEntries.slice(0, 500) : undefined,
+      };
+    });
     window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(compact));
   } catch {
     // Ignore localStorage quota exceeded when large dictionaries live in IndexedDB

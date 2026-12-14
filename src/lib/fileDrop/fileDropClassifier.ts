@@ -231,7 +231,14 @@ export function classifyFileDescriptor(input: {
     lowerName.endsWith(".xdxf.gz") ||
     lowerName.endsWith(".xdxf.dz") ||
     lowerName.endsWith(".xdxf.zip") ||
-    ext === "dz"
+    lowerName.endsWith(".dsl") ||
+    lowerName.endsWith(".dsl.dz") ||
+    lowerName.endsWith(".dsl.gz") ||
+    ext === "dz" ||
+    ext === "ifo" ||
+    ext === "idx" ||
+    ext === "dict" ||
+    ext === "syn"
   ) {
     return "dictionary_xdxf";
   }

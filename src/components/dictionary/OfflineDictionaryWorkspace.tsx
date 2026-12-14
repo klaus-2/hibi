@@ -26,9 +26,11 @@ import {
   BUILTIN_OFFLINE_XDXF_PACKS,
   formatOfflineBytes,
 } from "@/lib/offlineDict/offlineDictStorage";
+import { getDeinflectionReasonMeta } from "@/lib/offlineDict/deinflector";
 import type {
   OfflineCsvDictionaryRecord,
   OfflineDictEntry,
+  OfflineDictSearchMatch,
   OfflineMatchType,
   OfflineSearchMode,
 } from "@/lib/offlineDict/offlineDictTypes";
@@ -48,11 +50,23 @@ const SEARCH_MODES: ReadonlyArray<{ id: OfflineSearchMode; labelKey: string }> =
 
 const MATCH_TYPE_LABEL_KEYS: Record<OfflineMatchType, string> = {
   exact: "ui_dictionary.match_exact",
+  lemma: "ui_dictionary.match_lemma",
   synonym: "ui_dictionary.match_synonym",
   prefix: "ui_dictionary.match_prefix",
   fuzzy: "ui_dictionary.match_fuzzy",
   definition: "ui_dictionary.match_definition",
 };
+
+function formatDictFormatLabel(dict: OfflineCsvDictionaryRecord): string {
+  const fmt = dict.sourceFormat ?? "csv";
+  if (fmt === "xdxf") return `XDXF${dict.xdxfMeta?.revision ? ` ${dict.xdxfMeta.revision}` : ""}`;
+  if (fmt === "yomitan") {
+    return dict.communityMeta?.subformat === "jmdict-xml" ? "JMdict" : "Yomitan";
+  }
+  if (fmt === "stardict") return "StarDict";
+  if (fmt === "dsl") return "DSL";
+  return "CSV";
+}
 
 function formatDelimiterLabel(delim: string, t: (key: string) => string): string {
   if (delim === "\t") return "TAB";
@@ -171,7 +185,12 @@ export function OfflineDictionaryWorkspace({
 
   const handleExportDictionary = (dict: OfflineCsvDictionaryRecord) => {
     const entries = getOfflineDictionaryEntries(dict.id);
-    if (dict.sourceFormat === "xdxf") {
+    if (
+      dict.sourceFormat === "xdxf" ||
+      dict.sourceFormat === "yomitan" ||
+      dict.sourceFormat === "stardict" ||
+      dict.sourceFormat === "dsl"
+    ) {
       const xml = serializeEntriesToXdxf(entries, {
         name: dict.name,
         description: dict.description,
@@ -215,8 +234,16 @@ export function OfflineDictionaryWorkspace({
   const renderEntryCard = (
     dict: OfflineCsvDictionaryRecord,
     entry: OfflineDictEntry,
-    matchType?: OfflineMatchType
-  ) => (
+    match?: OfflineDictSearchMatch
+  ) => {
+    const matchType = match?.matchType;
+    const isLemmaHit = matchType === "lemma" && Boolean(match?.matchedLemma);
+    const localizedChain = (match?.deinflectionChain ?? []).map((reason) => {
+      const meta = getDeinflectionReasonMeta(reason);
+      return t(meta.i18nKey, undefined, meta.fallback);
+    });
+
+    return (
     <article
       key={`${dict.id}-${entry.rowIndex}-${entry.term}`}
       data-testid={`offline-entry-${entry.term}`}
@@ -252,6 +279,21 @@ export function OfflineDictionaryWorkspace({
               </>
             ) : null}
           </div>
+          {isLemmaHit && match?.matchedLemma ? (
+            <div
+              data-testid={`offline-lemma-badge-${entry.term}`}
+              className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[var(--hibi-accent-text)]"
+            >
+              <span>
+                {query.trim()} → {match.matchedLemma}
+              </span>
+              {localizedChain.length > 0 ? (
+                <span className="text-[var(--hibi-text-muted)]">
+                  ({localizedChain.join(" · ")})
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -360,7 +402,8 @@ export function OfflineDictionaryWorkspace({
         </div>
       ) : null}
     </article>
-  );
+    );
+  };
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[310px_1fr]">
@@ -458,10 +501,10 @@ export function OfflineDictionaryWorkspace({
                       {dict.name}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--hibi-text-muted)]">
-                      <span>{dict.sourceFormat === "xdxf" ? `XDXF${dict.xdxfMeta?.revision ? ` ${dict.xdxfMeta.revision}` : ""}` : "CSV"}</span>
+                      <span>{formatDictFormatLabel(dict)}</span>
                       <span>·</span>
                       <span>{t("ui_dictionary.n_verbetes", { count: formatNumber(dict.entryCount) })}</span>
-                      {dict.sourceFormat !== "xdxf" ? (
+                      {(dict.sourceFormat ?? "csv") === "csv" ? (
                         <>
                           <span>·</span>
                           <span>{formatDelimiterLabel(dict.format.delimiter, t)}</span>
@@ -485,7 +528,14 @@ export function OfflineDictionaryWorkspace({
                             dict.xdxfMeta?.headwordVariantCount ?? dict.entryCount
                           ),
                         })
-                      : `${t("ui_dictionary.col")} ${dict.format.columns.termCol + 1} ${t("ui_dictionary.col_2")} ${dict.format.columns.definitionCol + 1}`}
+                      : dict.communityMeta
+                        ? t("ui_dictionary.community_meta_summary", {
+                            format: formatDictFormatLabel(dict),
+                            variants: formatNumber(
+                              dict.entryCount + (dict.communityMeta.variantCount ?? 0)
+                            ),
+                          })
+                        : `${t("ui_dictionary.col")} ${dict.format.columns.termCol + 1} ${t("ui_dictionary.col_2")} ${dict.format.columns.definitionCol + 1}`}
                   </span>
                   <div className="flex items-center gap-0.5">
                     <Button
@@ -521,9 +571,9 @@ export function OfflineDictionaryWorkspace({
                       size="icon"
                       variant="ghost"
                       title={
-                        dict.sourceFormat === "xdxf"
-                          ? t("ui_dictionary.exportar_xdxf")
-                          : t("ui_dictionary.exportar_csv")
+                        (dict.sourceFormat ?? "csv") === "csv"
+                          ? t("ui_dictionary.exportar_csv")
+                          : t("ui_dictionary.exportar_xdxf")
                       }
                       aria-label={t("ui_dictionary.exportar", { name: dict.name })}
                       onClick={() => handleExportDictionary(dict)}
@@ -719,12 +769,27 @@ export function OfflineDictionaryWorkspace({
             {query.trim() ? (
               <span>
                 {formatNumber(searchResult.totalMatches)} {t("ui_dictionary.resultado_s")}{" "}
-                {searchResult.elapsedMs} {t("ui_dictionary.ms_100_offline")} </span>
+                {searchResult.elapsedMs} {t("ui_dictionary.ms_100_offline")}
+              </span>
             ) : (
               <span>
                 {offlineIndexStats.enabledDictionaryCount} {t("ui_dictionary.dicionario_s_ativo_s")}{" "}
-                {formatNumber(offlineIndexStats.uniqueTerms)} {t("ui_dictionary.termos_unicos_indexados")} </span>
+                {formatNumber(offlineIndexStats.uniqueTerms)} {t("ui_dictionary.termos_unicos_indexados")}
+              </span>
             )}
+            {query.trim() &&
+            searchResult.deinflectionCandidates &&
+            searchResult.deinflectionCandidates.length > 0 ? (
+              <span
+                data-testid="offline-lemma-summary"
+                className="truncate text-[var(--hibi-accent-text)]"
+              >
+                {t("ui_dictionary.lemma_resolved_label", {
+                  source: query.trim(),
+                  lemma: searchResult.deinflectionCandidates[0].term,
+                })}
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -778,7 +843,7 @@ export function OfflineDictionaryWorkspace({
               searchResult.matches.map((match) => {
                 const dict = offlineDictionaries.find((d) => d.id === match.dictionaryId);
                 if (!dict) return null;
-                return renderEntryCard(dict, match.entry, match.matchType);
+                return renderEntryCard(dict, match.entry, match);
               })
             )
           ) : browseEntries.length === 0 ? (
@@ -808,10 +873,11 @@ export function OfflineDictionaryWorkspace({
                 <span>
                   {t("ui_dictionary.verbetes_indexados_em_memoria_digite_acima")} </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {["colour", "heuristic", "komorebi", "debounce"].map((sample) => (
+                  {["食べられなかった", "correndo", "먹었습니다", "colour", "komorebi"].map((sample) => (
                     <button
                       key={sample}
                       type="button"
+                      data-testid={`offline-sample-${sample}`}
                       onClick={() => onQueryChange(sample)}
                       className="cursor-pointer rounded-md border border-[var(--hibi-border)] bg-[var(--hibi-surface)] px-2 py-0.5 text-[11px] text-[var(--hibi-text)] hover:border-[var(--hibi-accent-pill-border)] hover:text-[var(--hibi-accent-text)]"
                     >

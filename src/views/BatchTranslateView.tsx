@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
-  AlertTriangle,
-  Check,
   ChevronDown,
   Copy,
   Download,
   Layers,
-  Loader2,
   Pause,
   Play,
   Plus,
@@ -25,7 +21,6 @@ import {
   useHibiStore,
 } from "@/store/useHibiStore";
 import { invoke } from "@/lib/tauri";
-import { resolveTranslationPaneDirection } from "@/lib/i18n/rtlEngine";
 import { createBatchItemId, parseBatchInput } from "@/lib/batch/batchParser";
 import { exportBatchTranslations } from "@/lib/batch/batchExporter";
 import { runBatchTranslation, type CellTargetKey } from "@/lib/batch/batchEngine";
@@ -40,6 +35,7 @@ import {
   type BatchTargetLanguage,
   type BatchTranslationOptions,
 } from "@/lib/batch/batchTypes";
+import { BatchGridRow } from "@/components/batch/BatchGridRow";
 import { BatchImportPanel } from "@/components/batch/BatchImportPanel";
 import { BatchTargetLanguagesPicker } from "@/components/batch/BatchTargetLanguagesPicker";
 import { GlossaryPopover } from "@/components/documents/GlossaryPopover";
@@ -51,6 +47,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
 import { useI18n } from "@/lib/i18n/useI18n";
+import { useVirtualList } from "@/lib/virtual/useVirtualList";
 import { GLOSSARY_STORAGE_KEY, loadSavedGlossary } from "@/lib/documents/translationEngine";
 import type { GlossaryTerm } from "@/types/documents";
 import type { ServiceMeta, TranslationOutput } from "@/types/hibi";
@@ -433,7 +430,10 @@ export function BatchTranslateView() {
     })();
   }, [clearPendingDroppedBatchFiles, handleImport, items.length, pendingDroppedBatchFiles, showToast]);
 
+  const pendingScrollToEndRef = useRef(false);
+
   const handleAddEmptyRow = useCallback(() => {
+    pendingScrollToEndRef.current = true;
     setItems((prev) => [
       ...prev,
       {
@@ -586,7 +586,75 @@ export function BatchTranslateView() {
     [options, saveOptions]
   );
 
+  const handleRetryCell = useCallback(
+    (itemId: string, langId: number) => {
+      void executeBatchRun({
+        onlyCells: [{ itemId, langId }],
+        skipCompleted: false,
+      });
+    },
+    [executeBatchRun]
+  );
+
+  const handleRetryRow = useCallback(
+    (itemId: string) => {
+      void executeBatchRun({
+        onlyCells: targetLanguages.map((l) => ({ itemId, langId: l.id })),
+        skipCompleted: false,
+      });
+    },
+    [executeBatchRun, targetLanguages]
+  );
+
+  const handleCopySingleCellCb = useCallback(
+    (key: string, text: string) => {
+      void handleCopySingleCell(key, text);
+    },
+    [handleCopySingleCell]
+  );
+
+  const filteredItemsRef = useRef(filteredItems);
+  filteredItemsRef.current = filteredItems;
+
+  const getBatchRowKey = useCallback((idx: number) => {
+    return filteredItemsRef.current[idx]?.id ?? `batch-${idx}`;
+  }, []);
+
+  const estimateBatchRowHeight = useCallback((idx: number) => {
+    const item = filteredItemsRef.current[idx];
+    if (!item) return 64;
+    const rows = Math.min(4, Math.max(1, Math.ceil(item.sourceText.length / 46)));
+    return 36 + rows * 21;
+  }, []);
+
+  const batchResetKey = `${metadata?.fileName ?? "none"}|${filter}|${searchQuery}`;
+
+  const batchVirtual = useVirtualList({
+    count: filteredItems.length,
+    getItemKey: getBatchRowKey,
+    estimateSize: estimateBatchRowHeight,
+    overscan: 6,
+    resetScrollKey: batchResetKey,
+  });
+
+  useEffect(() => {
+    if (!pendingScrollToEndRef.current) return;
+    pendingScrollToEndRef.current = false;
+    if (filteredItems.length > 0) {
+      batchVirtual.scrollToIndex(filteredItems.length - 1, "end");
+    }
+  }, [batchVirtual.scrollToIndex, filteredItems.length]);
+
+  const visibleBatchItems = useMemo(
+    () =>
+      batchVirtual.renderedCount > 0
+        ? filteredItems.slice(batchVirtual.startIndex, batchVirtual.endIndex + 1)
+        : [],
+    [batchVirtual.endIndex, batchVirtual.renderedCount, batchVirtual.startIndex, filteredItems]
+  );
+
   const hasKeys = useMemo(() => items.some((i) => Boolean(i.key)), [items]);
+  const totalTableColumns = targetLanguages.length + (hasKeys ? 4 : 3);
 
   return (
     <div data-testid="batch-translate-view" className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -1003,10 +1071,16 @@ export function BatchTranslateView() {
             </div>
           </div>
 
-          {/* Multi-Language Review Grid */}
-          <div className="hibi-scroll min-h-0 flex-1 overflow-auto">
+          {/* Virtualized Multi-Language Review Grid */}
+          <div
+            ref={batchVirtual.scrollContainerRef}
+            data-testid="batch-scroll-container"
+            data-total-count={filteredItems.length}
+            className="hibi-scroll min-h-0 flex-1 overflow-auto"
+          >
             <table
               data-testid="batch-grid-table"
+              aria-rowcount={filteredItems.length + 1}
               className="w-full min-w-[760px] border-collapse text-start text-xs"
             >
               <thead className="sticky top-0 z-20 border-b border-[var(--hibi-border)] bg-[var(--hibi-surface)] text-[11px] font-semibold uppercase tracking-wider text-[var(--hibi-text-muted)]">
@@ -1051,210 +1125,56 @@ export function BatchTranslateView() {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-[var(--hibi-border)]">
-                {filteredItems.map((item) => (
-                  <tr
-                    key={item.id}
-                    data-testid={`batch-row-${item.index}`}
-                    className="group align-top transition-colors hover:bg-white/[0.015]"
-                  >
-                    <td className="px-2.5 py-2.5 font-mono text-[11px] tabular-nums text-[var(--hibi-text-muted)]">
-                      {item.index + 1}
-                    </td>
-
-                    {hasKeys ? (
-                      <td className="px-2.5 py-2.5">
-                        <div
-                          title={item.key}
-                          className="max-w-[144px] truncate font-mono text-[11px] text-[var(--hibi-accent-text)]"
-                        >
-                          {item.key || "—"}
-                        </div>
-                        {item.context ? (
-                          <div
-                            title={item.context}
-                            className="mt-0.5 max-w-[144px] truncate text-[10.5px] text-[var(--hibi-text-muted)]"
-                          >
-                            {item.context}
-                          </div>
-                        ) : null}
-                      </td>
-                    ) : null}
-
-                    {/* Editable Source Cell */}
-                    <td className="px-3 py-2">
-                      <textarea
-                        dir={resolveTranslationPaneDirection(sourceLangCode, item.sourceText)}
-                        value={item.sourceText}
-                        disabled={running}
-                        aria-label={t("ui_translate.texto_de_origem_da_linha", { v1: item.index + 1 })}
-                        rows={Math.min(4, Math.max(1, Math.ceil(item.sourceText.length / 46)))}
-                        onChange={(e) => handleSourceEdit(item.id, e.target.value)}
-                        className="w-full resize-none rounded-lg border border-transparent bg-transparent px-2 py-1 text-[12.5px] leading-relaxed text-[var(--hibi-text)] outline-none transition-colors hover:border-[var(--hibi-border)] focus:border-[var(--hibi-accent)] focus:bg-[var(--hibi-input-bg)]"
-                      />
-                    </td>
-
-                    {/* Target Language Cells */}
-                    {targetLanguages.map((lang) => {
-                      const cell = item.cells[lang.id];
-                      const cKey = `${item.id}:${lang.id}`;
-                      const cellDir = resolveTranslationPaneDirection(
-                        lang.code,
-                        cell?.translatedText || ""
-                      );
-                      const isTranslating = cell?.status === "translating";
-                      const isError = cell?.status === "error";
-                      const isSkipped = cell?.status === "skipped";
-                      const hasWarnings = (cell?.warnings.length ?? 0) > 0;
-
-                      return (
-                        <td
-                          key={lang.id}
-                          data-testid={`batch-cell-${item.index}-${lang.code}`}
-                          data-cell-status={cell?.status ?? "pending"}
-                          className="px-3 py-2"
-                        >
-                          <div className="space-y-1">
-                            <div className="relative">
-                              <textarea
-                                dir={cellDir}
-                                value={cell?.translatedText ?? ""}
-                                disabled={running && isTranslating}
-                                aria-label={t("ui_translate.traducao_em_da_linha", { name: lang.name, v2: item.index + 1 })}
-                                placeholder={
-                                  isTranslating
-                                    ? t("translate.translating")
-                                    : isError
-                                      ? t("batch.cell_error")
-                                      : t("common.pending")
-                                }
-                                rows={Math.min(
-                                  4,
-                                  Math.max(
-                                    1,
-                                    Math.ceil(
-                                      (cell?.translatedText || item.sourceText).length / 46
-                                    )
-                                  )
-                                )}
-                                onChange={(e) => handleCellEdit(item.id, lang.id, e.target.value)}
-                                className={`w-full resize-none rounded-lg border px-2 py-1 pe-12 text-[12.5px] leading-relaxed text-[var(--hibi-text)] placeholder:text-[var(--hibi-text-muted)]/55 outline-none transition-colors ${
-                                  isError
-                                    ? "border-[var(--hibi-danger)]/50 bg-[var(--hibi-danger)]/[0.06]"
-                                    : hasWarnings
-                                      ? "border-[var(--hibi-warning)]/50 bg-[var(--hibi-warning)]/[0.05]"
-                                      : "border-transparent bg-transparent hover:border-[var(--hibi-border)] focus:border-[var(--hibi-accent)] focus:bg-[var(--hibi-input-bg)]"
-                                }`}
-                              />
-
-                              <div className="absolute end-1 top-1 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                                {cell?.translatedText ? (
-                                  <button
-                                    type="button"
-                                    title={t("common.copy")}
-                                    onClick={() =>
-                                      void handleCopySingleCell(cKey, cell.translatedText)
-                                    }
-                                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[var(--hibi-text-muted)] hover:bg-white/[0.08] hover:text-[var(--hibi-text)]"
-                                  >
-                                    {copiedCellKey === cKey ? (
-                                      <Check className="h-3 w-3 text-[var(--hibi-success)]" />
-                                    ) : (
-                                      <Copy className="h-3 w-3" />
-                                    )}
-                                  </button>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  title={t("common.retry")}
-                                  disabled={running}
-                                  onClick={() =>
-                                    void executeBatchRun({
-                                      onlyCells: [{ itemId: item.id, langId: lang.id }],
-                                      skipCompleted: false,
-                                    })
-                                  }
-                                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[var(--hibi-text-muted)] hover:bg-white/[0.08] hover:text-[var(--hibi-text)] disabled:opacity-40"
-                                >
-                                  <RefreshCw className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Unboxed status / diagnostics metadata line */}
-                            {isTranslating ? (
-                              <div className="flex items-center gap-1.5 px-2 text-[10.5px] text-[var(--hibi-accent-text)]">
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                                <span>{t("translate.translating")}</span>
-                              </div>
-                            ) : isError ? (
-                              <div className="flex items-center gap-1.5 px-2 text-[10.5px] text-[var(--hibi-danger)]">
-                                <AlertCircle className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{cell.error || t("common.error")}</span>
-                              </div>
-                            ) : hasWarnings ? (
-                              <div className="flex items-center gap-1.5 px-2 text-[10.5px] text-[var(--hibi-warning)]">
-                                <AlertTriangle className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{cell.warnings[0]}</span>
-                              </div>
-                            ) : isSkipped ? (
-                              <div className="px-2 text-[10.5px] text-[var(--hibi-text-muted)]">
-                                {cell.skipReason || "—"}
-                              </div>
-                            ) : cell?.status === "done" && (cell.fromCache || cell.edited || cell.latencyMs) ? (
-                              <div className="px-2 text-[10.5px] tabular-nums text-[var(--hibi-text-muted)]/75">
-                                {cell.edited
-                                  ? t("common.edited")
-                                  : cell.fromCache
-                                    ? "TM"
-                                    : cell.latencyMs
-                                      ? `${cell.latencyMs} ms`
-                                      : ""}
-                              </div>
-                            ) : null}
-                          </div>
-                        </td>
-                      );
-                    })}
-
-                    {/* Row Actions */}
-                    <td className="sticky end-0 z-10 border-s border-[var(--hibi-border)]/60 bg-[var(--hibi-bg)] px-2 py-2 text-end">
-                      <div className="inline-flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          title={t("common.retry")}
-                          disabled={running}
-                          onClick={() =>
-                            void executeBatchRun({
-                              onlyCells: targetLanguages.map((l) => ({
-                                itemId: item.id,
-                                langId: l.id,
-                              })),
-                              skipCompleted: false,
-                            })
-                          }
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--hibi-text-muted)] transition-colors hover:bg-white/[0.06] hover:text-[var(--hibi-text)] disabled:opacity-40"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title={t("common.remove")}
-                          disabled={running}
-                          onClick={() => handleDeleteRow(item.id)}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-danger)]/15 hover:text-[var(--hibi-danger)] disabled:opacity-40"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+              <tbody>
+                {batchVirtual.paddingTop > 0 ? (
+                  <tr aria-hidden="true" data-virtual-spacer="top">
+                    <td
+                      colSpan={totalTableColumns}
+                      style={{ height: batchVirtual.paddingTop, padding: 0, border: 0 }}
+                    />
                   </tr>
-                ))}
+                ) : null}
+
+                {visibleBatchItems.map((item, offsetIdx) => {
+                  const virtualIdx = batchVirtual.startIndex + offsetIdx;
+                  const rowCopiedKey =
+                    copiedCellKey && copiedCellKey.startsWith(`${item.id}:`)
+                      ? copiedCellKey
+                      : null;
+                  return (
+                    <BatchGridRow
+                      key={item.id}
+                      item={item}
+                      virtualIndex={virtualIdx}
+                      hasKeys={hasKeys}
+                      sourceLangCode={sourceLangCode}
+                      targetLanguages={targetLanguages}
+                      running={running}
+                      activeCopiedCellKey={rowCopiedKey}
+                      onMeasureRow={batchVirtual.measureRow}
+                      onSourceEdit={handleSourceEdit}
+                      onCellEdit={handleCellEdit}
+                      onCopySingleCell={handleCopySingleCellCb}
+                      onRetryCell={handleRetryCell}
+                      onRetryRow={handleRetryRow}
+                      onDeleteRow={handleDeleteRow}
+                    />
+                  );
+                })}
+
+                {batchVirtual.paddingBottom > 0 ? (
+                  <tr aria-hidden="true" data-virtual-spacer="bottom">
+                    <td
+                      colSpan={totalTableColumns}
+                      style={{ height: batchVirtual.paddingBottom, padding: 0, border: 0 }}
+                    />
+                  </tr>
+                ) : null}
 
                 {filteredItems.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={targetLanguages.length + (hasKeys ? 4 : 3)}
+                      colSpan={totalTableColumns}
                       className="px-4 py-10 text-center text-xs text-[var(--hibi-text-muted)]"
                     >
                       {t("batch.no_matching_rows")}

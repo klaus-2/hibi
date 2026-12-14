@@ -1,19 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight,
-  BookMarked,
-  Check,
   ChevronDown,
-  ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Copy,
   Download,
   RotateCcw,
   Search,
   Star,
   Trash2,
-  Volume2,
   X,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
@@ -25,14 +19,14 @@ import {
   computeHistoryStats,
   extractHistoryFacets,
   filterHistoryEntries,
-  formatHistoryPreview,
 } from "@/lib/history/historyHelpers";
+import { HistoryEntryCard } from "@/components/history/HistoryEntryCard";
 import { HibiIllustrationAsset } from "@/components/mascot/HibiAssets";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { AddToStudyButton } from "@/components/study/AddToStudyButton";
 import { useI18n } from "@/lib/i18n/useI18n";
+import { useVirtualList } from "@/lib/virtual/useVirtualList";
 import type {
   ExportedHistoryPayload,
   HistoryEntry,
@@ -184,31 +178,115 @@ export function HistoryView() {
     setTargetLangFilter(0);
   };
 
-  const handleCopyTranslation = async (key: string, text: string) => {
-    await invoke("set_clipboard", { text });
-    setCopiedKey(key);
-    showToast(t("history.copied_toast"));
-    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopiedKey((current) => (current === key ? null : current));
-    }, 1800);
-  };
+  const handleCopyTranslation = useCallback(
+    (key: string, text: string) => {
+      void invoke("set_clipboard", { text });
+      setCopiedKey(key);
+      showToast(t("history.copied_toast"));
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedKey((current) => (current === key ? null : current));
+      }, 1800);
+    },
+    [showToast, t]
+  );
 
-  const handleSaveToGlossary = (
-    key: string,
-    src: string,
-    translation: HistoryTranslation
-  ) => {
-    const input = buildGlossaryInputFromHistory(src, translation);
-    if (!input) return;
-    glossaryStore.upsertEntry(input);
-    setSavedGlossaryKey(key);
-    showToast(t("history.saved_to_glossary_toast"));
-    if (glossaryTimerRef.current !== null) window.clearTimeout(glossaryTimerRef.current);
-    glossaryTimerRef.current = window.setTimeout(() => {
-      setSavedGlossaryKey((current) => (current === key ? null : current));
-    }, 2400);
-  };
+  const handleSaveToGlossary = useCallback(
+    (key: string, src: string, translation: HistoryTranslation) => {
+      const input = buildGlossaryInputFromHistory(src, translation);
+      if (!input) return;
+      glossaryStore.upsertEntry(input);
+      setSavedGlossaryKey(key);
+      showToast(t("history.saved_to_glossary_toast"));
+      if (glossaryTimerRef.current !== null) window.clearTimeout(glossaryTimerRef.current);
+      glossaryTimerRef.current = window.setTimeout(() => {
+        setSavedGlossaryKey((current) => (current === key ? null : current));
+      }, 2400);
+    },
+    [showToast, t]
+  );
+
+  const handleToggleExpandItem = useCallback((idx: number, nextOpen: boolean) => {
+    setExpanded((prev) => ({ ...prev, [idx]: nextOpen }));
+  }, []);
+
+  const handleOpenInTranslator = useCallback(
+    (entry: HistoryEntry) => {
+      void emit("hibi://load-history-item", { entry });
+      setActiveTab("translate");
+    },
+    [setActiveTab]
+  );
+
+  const defaultFromLang = options?.General?.LanguageFrom ?? 17;
+  const handleListenSource = useCallback(
+    (entry: HistoryEntry) => {
+      const [src, trs] = entry;
+      const lang = trs[0]?.[1] ?? defaultFromLang;
+      const svc = trs[0]?.[0] ?? 1;
+      void invoke("listen_tts", {
+        serviceId: svc,
+        text: src,
+        langId: lang,
+        slower: false,
+      });
+    },
+    [defaultFromLang]
+  );
+
+  const handleToggleFavorite = useCallback((source: string, nextFavorite: boolean) => {
+    void invoke<HistoryEntry[]>("toggle_history_favorite", {
+      source,
+      favorite: nextFavorite,
+    }).then((next) => setEntries(next ?? []));
+  }, []);
+
+  const handleDeleteItem = useCallback((idx: number) => {
+    void invoke<HistoryEntry[]>("delete_history_item", {
+      index: idx,
+    }).then((next) => setEntries(next ?? []));
+  }, []);
+
+  const filteredRef = useRef(filtered);
+  filteredRef.current = filtered;
+
+  const getHistoryItemKey = useCallback(
+    (index: number) => {
+      const item = filteredRef.current[index];
+      if (!item) return `hist-${index}`;
+      const isOpen = expanded[item.idx] ?? defaultExpanded;
+      return `${item.idx}:${isOpen ? "1" : "0"}:${item.entry[0].slice(0, 28)}`;
+    },
+    [defaultExpanded, expanded]
+  );
+
+  const estimateHistoryItemHeight = useCallback(
+    (index: number) => {
+      const item = filteredRef.current[index];
+      if (!item) return 72;
+      const isOpen = expanded[item.idx] ?? defaultExpanded;
+      return isOpen ? 86 + item.visibleTranslations.length * 50 : 72;
+    },
+    [defaultExpanded, expanded]
+  );
+
+  const historyResetKey = `${filter}|${favOnly ? "1" : "0"}|${serviceFilter}|${targetLangFilter}`;
+
+  const historyVirtual = useVirtualList({
+    count: filtered.length,
+    getItemKey: getHistoryItemKey,
+    estimateSize: estimateHistoryItemHeight,
+    overscan: 8,
+    resetScrollKey: historyResetKey,
+  });
+
+  const visibleHistoryItems = useMemo(
+    () =>
+      historyVirtual.renderedCount > 0
+        ? filtered.slice(historyVirtual.startIndex, historyVirtual.endIndex + 1)
+        : [],
+    [filtered, historyVirtual.endIndex, historyVirtual.renderedCount, historyVirtual.startIndex]
+  );
 
   const handleExport = async (pluginName: string) => {
     setExportOpen(false);
@@ -413,7 +491,12 @@ export function HistoryView() {
         </div>
       ) : null}
 
-      <div className="hibi-glass hibi-scroll min-h-0 flex-1 space-y-1.5 p-2.5">
+      <div
+        ref={historyVirtual.scrollContainerRef}
+        data-testid="history-list-container"
+        data-total-count={filtered.length}
+        className="hibi-glass hibi-scroll min-h-0 flex-1 p-2.5"
+      >
         {filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 py-8 text-center text-xs text-[var(--hibi-text-muted)]">
             {entries.length === 0 ? (
@@ -432,252 +515,59 @@ export function HistoryView() {
             )}
           </div>
         ) : (
-          filtered.map(({ idx, entry, visibleTranslations }) => {
-            const [src, trs, fav] = entry;
-            const isOpen = expanded[idx] ?? defaultExpanded;
-            const preview = formatHistoryPreview(src, 28);
-            const firstTr = visibleTranslations[0] ?? trs[0];
-            const firstSvc = firstTr ? serviceById.get(firstTr[0]) : undefined;
-            const fromLangName = firstTr ? langById.get(firstTr[1])?.name : undefined;
-            const toLangName = firstTr ? langById.get(firstTr[2])?.name : undefined;
-            const extraCount = Math.max(0, visibleTranslations.length - 1);
-
-            return (
+          <div role="list" className="flex flex-col">
+            {historyVirtual.paddingTop > 0 ? (
               <div
-                key={`${idx}-${src.slice(0, 18)}`}
-                data-testid="history-item"
-                className="rounded-[var(--hibi-radius-ctrl)] border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)] p-2.5 transition-colors hover:border-[var(--hibi-border-strong)]"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setExpanded((prev) => ({ ...prev, [idx]: !isOpen }))}
-                    className="flex min-w-0 flex-1 items-start gap-2 text-start"
-                  >
-                    <span className="mt-0.5 shrink-0 text-[var(--hibi-text-muted)]">
-                      {isOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1 space-y-0.5">
-                      <span
-                        dir="auto"
-                        className="block line-clamp-2 text-xs font-medium text-[var(--hibi-text)]"
-                      >
-                        {src}
-                      </span>
-                      {!isOpen && firstTr ? (
-                        <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--hibi-text-muted)] tabular-nums">
-                          {fromLangName && toLangName ? (
-                            <span>
-                              {fromLangName} → {toLangName}
-                            </span>
-                          ) : null}
-                          {fromLangName && toLangName && firstSvc ? (
-                            <span aria-hidden="true">·</span>
-                          ) : null}
-                          {firstSvc ? <span>{firstSvc.name}</span> : null}
-                          {extraCount > 0 ? <span>+{extraCount}</span> : null}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
+                aria-hidden="true"
+                data-virtual-spacer="top"
+                style={{ height: historyVirtual.paddingTop }}
+              />
+            ) : null}
+            {visibleHistoryItems.map(({ idx, entry, visibleTranslations }, offsetIdx) => {
+              const virtualIdx = historyVirtual.startIndex + offsetIdx;
+              const isOpen = expanded[idx] ?? defaultExpanded;
+              const reactKey = `${idx}:${entry[0].slice(0, 28)}`;
+              const measureKey = `${idx}:${isOpen ? "1" : "0"}:${entry[0].slice(0, 28)}`;
+              const rowCopiedKey =
+                copiedKey && copiedKey.startsWith(`${idx}-`) ? copiedKey : null;
+              const rowSavedGlossaryKey =
+                savedGlossaryKey && savedGlossaryKey.startsWith(`${idx}-`)
+                  ? savedGlossaryKey
+                  : null;
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    {firstTr ? (
-                      <AddToStudyButton
-                        variant="icon"
-                        testId={`history-add-study-${idx}`}
-                        payload={{
-                          word: src.trim().split(/\s+/).length <= 5 ? src.trim() : src.trim().slice(0, 64),
-                          contextSentence: src.trim(),
-                          translation: firstTr[3],
-                          sourceLangId: firstTr[1],
-                          sourceLangCode: langById.get(firstTr[1])?.code ?? "",
-                          sourceLangName: fromLangName ?? "",
-                          targetLangId: firstTr[2],
-                          targetLangCode: langById.get(firstTr[2])?.code ?? "",
-                          targetLangName: toLangName ?? "",
-                          serviceId: firstTr[0],
-                          origin: "history",
-                        }}
-                      />
-                    ) : null}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title={t("history.open_in_translator")}
-                      aria-label={`${t("history.open_in_translator")}: ${preview}`}
-                      onClick={() => {
-                        void emit("hibi://load-history-item", { entry });
-                        setActiveTab("translate");
-                      }}
-                    >
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title={t("translate.listen")}
-                      aria-label={`${t("translate.listen")}: ${preview}`}
-                      onClick={() => {
-                        const lang = trs[0]?.[1] ?? options?.General?.LanguageFrom ?? 17;
-                        const svc = trs[0]?.[0] ?? 1;
-                        void invoke("listen_tts", {
-                          serviceId: svc,
-                          text: src,
-                          langId: lang,
-                          slower: false,
-                        });
-                      }}
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title={t("translate.favorite")}
-                      aria-label={`${t("translate.favorite")}: ${preview}`}
-                      aria-pressed={fav}
-                      onClick={async () => {
-                        const next = await invoke<HistoryEntry[]>("toggle_history_favorite", {
-                          source: src,
-                          favorite: !fav,
-                        });
-                        setEntries(next ?? []);
-                      }}
-                    >
-                      <Star
-                        className={`h-3.5 w-3.5 ${
-                          fav ? "fill-amber-400 text-amber-400" : "text-[var(--hibi-text-muted)]"
-                        }`}
-                      />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title={t("common.delete")}
-                      aria-label={`${t("common.delete")}: ${preview}`}
-                      onClick={async () => {
-                        const next = await invoke<HistoryEntry[]>("delete_history_item", {
-                          index: idx,
-                        });
-                        setEntries(next ?? []);
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-
-                {isOpen && visibleTranslations.length > 0 ? (
-                  <div className="mt-2 space-y-1.5 border-t border-[var(--hibi-border)] pt-2">
-                    {visibleTranslations.map((translation, tIdx) => {
-                      const [svcId, fromId, toId, tr] = translation;
-                      const svc = serviceById.get(svcId);
-                      const fromLang = langById.get(fromId)?.name;
-                      const toLang = langById.get(toId)?.name;
-                      const rowKey = `${idx}-${svcId}-${tIdx}`;
-                      const isCopied = copiedKey === rowKey;
-                      const isSavedToGlossary = savedGlossaryKey === rowKey;
-                      const canPromoteToGlossary =
-                        buildGlossaryInputFromHistory(src, translation) !== null;
-                      const rowLabel = svc?.name ?? `#${svcId}`;
-
-                      return (
-                        <div
-                          key={rowKey}
-                          className="flex items-start justify-between gap-2 text-xs text-[var(--hibi-text-muted)]"
-                        >
-                          <div className="flex min-w-0 flex-1 items-start gap-1.5">
-                            {svc?.icon_data_url ? (
-                              <img
-                                src={svc.icon_data_url}
-                                alt=""
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                              />
-                            ) : null}
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--hibi-text-muted)]">
-                                <span className="font-medium text-[var(--hibi-text)]/75">
-                                  {rowLabel}
-                                </span>
-                                {fromLang && toLang ? (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>
-                                      {fromLang} → {toLang}
-                                    </span>
-                                  </>
-                                ) : null}
-                              </div>
-                              <div
-                                dir="auto"
-                                className="break-words text-xs text-[var(--hibi-text)]/95"
-                              >
-                                {tr}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-0.5">
-                            <AddToStudyButton
-                              variant="icon"
-                              testId={`history-row-add-study-${rowKey}`}
-                              payload={{
-                                word: src.trim().split(/\s+/).length <= 5 ? src.trim() : src.trim().slice(0, 64),
-                                contextSentence: src.trim(),
-                                translation: tr,
-                                sourceLangId: fromId,
-                                sourceLangCode: langById.get(fromId)?.code ?? "",
-                                sourceLangName: fromLang ?? "",
-                                targetLangId: toId,
-                                targetLangCode: langById.get(toId)?.code ?? "",
-                                targetLangName: toLang ?? "",
-                                serviceId: svcId,
-                                origin: "history",
-                              }}
-                            />
-                            {canPromoteToGlossary ? (
-                              <button
-                                type="button"
-                                onClick={() => handleSaveToGlossary(rowKey, src, translation)}
-                                title={t("history.save_to_glossary")}
-                                aria-label={`${t("history.save_to_glossary")} (${rowLabel})`}
-                                className="shrink-0 rounded p-1 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-soft)] hover:text-[var(--hibi-accent)]"
-                              >
-                                {isSavedToGlossary ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-500" />
-                                ) : (
-                                  <BookMarked className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyTranslation(rowKey, tr)}
-                              title={t("history.copy_translation")}
-                              aria-label={`${t("history.copy_translation")} (${rowLabel})`}
-                              className="shrink-0 rounded p-1 text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-soft)] hover:text-[var(--hibi-text)]"
-                            >
-                              {isCopied ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
+              return (
+                <HistoryEntryCard
+                  key={reactKey}
+                  idx={idx}
+                  entry={entry}
+                  visibleTranslations={visibleTranslations}
+                  itemKey={measureKey}
+                  virtualIndex={virtualIdx}
+                  totalCount={filtered.length}
+                  isOpen={isOpen}
+                  serviceById={serviceById}
+                  langById={langById}
+                  activeCopiedKey={rowCopiedKey}
+                  activeSavedGlossaryKey={rowSavedGlossaryKey}
+                  onMeasureRow={historyVirtual.measureRow}
+                  onToggleExpand={handleToggleExpandItem}
+                  onOpenInTranslator={handleOpenInTranslator}
+                  onListenSource={handleListenSource}
+                  onToggleFavorite={handleToggleFavorite}
+                  onDeleteItem={handleDeleteItem}
+                  onCopyTranslation={handleCopyTranslation}
+                  onSaveToGlossary={handleSaveToGlossary}
+                />
+              );
+            })}
+            {historyVirtual.paddingBottom > 0 ? (
+              <div
+                aria-hidden="true"
+                data-virtual-spacer="bottom"
+                style={{ height: historyVirtual.paddingBottom }}
+              />
+            ) : null}
+          </div>
         )}
       </div>
     </div>

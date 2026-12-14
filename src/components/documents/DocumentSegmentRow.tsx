@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -23,6 +23,10 @@ interface DocumentSegmentRowProps {
   segment: DocumentSegment;
   docFormat?: DocumentFormat;
   disabled: boolean;
+  virtualIndex?: number;
+  totalCount?: number;
+  onMeasureRow?: (itemKey: string, index: number, node: HTMLElement | null) => void;
+  onFocusNextSegment?: (virtualIndex: number) => void;
   onEdit: (segmentId: string, nextValue: string) => void;
   onEditSource?: (segmentId: string, nextSource: string) => void;
   onEditTiming?: (segmentId: string, nextStartMs: number, nextEndMs: number) => void;
@@ -36,6 +40,10 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
   segment,
   docFormat,
   disabled,
+  virtualIndex,
+  totalCount,
+  onMeasureRow,
+  onFocusNextSegment,
   onEdit,
   onEditSource,
   onEditTiming,
@@ -46,6 +54,15 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
 }: DocumentSegmentRowProps) {
   const [copied, setCopied] = useState(false);
   const [editingSource, setEditingSource] = useState(false);
+
+  const attachRowRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (onMeasureRow && virtualIndex !== undefined) {
+        onMeasureRow(segment.id, virtualIndex, node);
+      }
+    },
+    [onMeasureRow, segment.id, virtualIndex]
+  );
 
   const subFormat: "srt" | "vtt" = docFormat === "vtt" ? "vtt" : "srt";
   const subMeta = segment.subtitleMeta;
@@ -137,6 +154,10 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
 
   return (
     <div
+      ref={attachRowRef}
+      role="listitem"
+      aria-setsize={totalCount}
+      aria-posinset={virtualIndex !== undefined ? virtualIndex + 1 : undefined}
       data-segment-id={segment.id}
       className="grid grid-cols-1 border-b border-[var(--hibi-border)]/70 transition-colors hover:bg-[var(--hibi-elevated)]/35 md:grid-cols-2 md:divide-x md:divide-[var(--hibi-border)]/70"
     >
@@ -394,7 +415,11 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
               e.preventDefault();
-              focusNextCueTextarea(e.currentTarget);
+              if (onFocusNextSegment && virtualIndex !== undefined) {
+                onFocusNextSegment(virtualIndex);
+              } else {
+                focusNextCueTextarea(e.currentTarget);
+              }
             }
           }}
           disabled={segment.status === "translating"}

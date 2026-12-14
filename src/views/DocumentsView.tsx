@@ -75,6 +75,7 @@ import { Select } from "@/components/ui/Select";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Switch } from "@/components/ui/Switch";
 import { useI18n } from "@/lib/i18n/useI18n";
+import { useVirtualList } from "@/lib/virtual/useVirtualList";
 import { notifyFileDropConsumed } from "@/components/fileDrop/GlobalFileDropController";
 import type {
   ConcurrencyLevel,
@@ -953,6 +954,64 @@ export function DocumentsView() {
     });
   }, [activePdfPage, activePdfRangeSubset, doc, filter, onlySubtitleIssues, searchQuery]);
 
+  const filteredSegmentsRef = useRef(filteredSegments);
+  filteredSegmentsRef.current = filteredSegments;
+
+  const getSegmentKey = useCallback((idx: number) => {
+    return filteredSegmentsRef.current[idx]?.id ?? `seg-${idx}`;
+  }, []);
+
+  const estimateSegmentHeight = useCallback((idx: number) => {
+    const seg = filteredSegmentsRef.current[idx];
+    if (!seg) return 124;
+    const lines = Math.min(
+      8,
+      Math.max(2, seg.sourceText.split("\n").length + (seg.sourceText.length > 90 ? 1 : 0))
+    );
+    const hasTmBanner = Boolean(seg.tmMatch && !seg.tmMatch.applied && seg.tmMatch.score >= 80);
+    return 66 + lines * 22 + (hasTmBanner ? 44 : 0);
+  }, []);
+
+  const segmentsResetKey = `${doc?.id ?? "none"}|${filter}|${searchQuery}|${activePdfPage ?? "all"}|${pdfPageRangeInput}|${onlySubtitleIssues ? "1" : "0"}`;
+
+  const segmentsVirtual = useVirtualList({
+    count: filteredSegments.length,
+    getItemKey: getSegmentKey,
+    estimateSize: estimateSegmentHeight,
+    overscan: 6,
+    resetScrollKey: segmentsResetKey,
+  });
+
+  const handleFocusNextSegment = useCallback(
+    (virtualIdx: number) => {
+      const nextSeg = filteredSegmentsRef.current[virtualIdx + 1];
+      if (!nextSeg) return;
+      segmentsVirtual.scrollToIndex(virtualIdx + 1, "auto");
+      window.requestAnimationFrame(() => {
+        const escapedId =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(nextSeg.id)
+            : nextSeg.id.replace(/"/g, '\\"');
+        const nextArea = document.querySelector<HTMLTextAreaElement>(
+          `[data-segment-id="${escapedId}"] textarea[data-translation-input]`
+        );
+        if (nextArea) {
+          nextArea.focus();
+          nextArea.select();
+        }
+      });
+    },
+    [segmentsVirtual.scrollToIndex]
+  );
+
+  const visibleSegments = useMemo(
+    () =>
+      segmentsVirtual.renderedCount > 0
+        ? filteredSegments.slice(segmentsVirtual.startIndex, segmentsVirtual.endIndex + 1)
+        : [],
+    [filteredSegments, segmentsVirtual.endIndex, segmentsVirtual.renderedCount, segmentsVirtual.startIndex]
+  );
+
   const hasUntranslated = useMemo(() => {
     if (!doc) return false;
     const scope = scopedPdfSegmentIds
@@ -1681,8 +1740,13 @@ export function DocumentsView() {
                   </div>
                 </div>
 
-                {/* Scrollable Side-by-Side Segment List */}
-                <div className="hibi-scroll min-h-0 flex-1">
+                {/* Scrollable Virtualized Side-by-Side Segment List */}
+                <div
+                  ref={segmentsVirtual.scrollContainerRef}
+                  data-testid="documents-segment-list"
+                  data-total-count={filteredSegments.length}
+                  className="hibi-scroll min-h-0 flex-1"
+                >
                   {filteredSegments.length === 0 ? (
                     <div className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[var(--hibi-text-muted)]">
                       {doc.format === "pdf" &&
@@ -1722,29 +1786,52 @@ export function DocumentsView() {
                       )}
                     </div>
                   ) : (
-                    filteredSegments.map((seg) => (
-                      <DocumentSegmentRow
-                        key={seg.id}
-                        segment={seg}
-                        docFormat={doc.format}
-                        disabled={running}
-                        onEdit={handleEditSegment}
-                        onEditSource={
-                          isSubtitleDocumentFormat(doc.format)
-                            ? handleEditSegmentSource
-                            : undefined
-                        }
-                        onEditTiming={
-                          isSubtitleDocumentFormat(doc.format)
-                            ? handleEditSegmentTiming
-                            : undefined
-                        }
-                        onRetranslate={handleRetranslateSegment}
-                        onCopy={handleCopyText}
-                        onApplyTmMatch={handleApplyTmMatch}
-                        onCommitToTm={handleCommitSegmentToTm}
-                      />
-                    ))
+                    <div role="list" className="flex flex-col">
+                      {segmentsVirtual.paddingTop > 0 ? (
+                        <div
+                          aria-hidden="true"
+                          data-virtual-spacer="top"
+                          style={{ height: segmentsVirtual.paddingTop }}
+                        />
+                      ) : null}
+                      {visibleSegments.map((seg, offsetIdx) => {
+                        const virtualIdx = segmentsVirtual.startIndex + offsetIdx;
+                        return (
+                          <DocumentSegmentRow
+                            key={seg.id}
+                            segment={seg}
+                            docFormat={doc.format}
+                            disabled={running}
+                            virtualIndex={virtualIdx}
+                            totalCount={filteredSegments.length}
+                            onMeasureRow={segmentsVirtual.measureRow}
+                            onFocusNextSegment={handleFocusNextSegment}
+                            onEdit={handleEditSegment}
+                            onEditSource={
+                              isSubtitleDocumentFormat(doc.format)
+                                ? handleEditSegmentSource
+                                : undefined
+                            }
+                            onEditTiming={
+                              isSubtitleDocumentFormat(doc.format)
+                                ? handleEditSegmentTiming
+                                : undefined
+                            }
+                            onRetranslate={handleRetranslateSegment}
+                            onCopy={handleCopyText}
+                            onApplyTmMatch={handleApplyTmMatch}
+                            onCommitToTm={handleCommitSegmentToTm}
+                          />
+                        );
+                      })}
+                      {segmentsVirtual.paddingBottom > 0 ? (
+                        <div
+                          aria-hidden="true"
+                          data-virtual-spacer="bottom"
+                          style={{ height: segmentsVirtual.paddingBottom }}
+                        />
+                      ) : null}
+                    </div>
                   )}
                 </div>
               </div>

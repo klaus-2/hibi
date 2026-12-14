@@ -1034,9 +1034,24 @@ async function createServer() {
       }
       const sourceLangName = String(body.sourceLangName ?? "Auto");
       const targetLangName = String(body.targetLangName ?? "English");
+      const rawCtx = Array.isArray(body.contextWindow) ? body.contextWindow : [];
+      const contextWindow = rawCtx
+        .filter(
+          (item): item is { source: string; target: string } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as Record<string, unknown>).source === "string" &&
+            typeof (item as Record<string, unknown>).target === "string"
+        )
+        .slice(-3)
+        .map((pair) => ({
+          source: pair.source.slice(0, 320),
+          target: pair.target.slice(0, 320),
+        }));
       const translation = await runAiTranslation(service, text, sourceLangName, targetLangName, {
         resilience: parseResilienceFromBody(body),
         circuitKey: `ai:${service.id}`,
+        ...(contextWindow.length > 0 ? { contextWindow } : {}),
       });
       res.json({ translation });
     } catch (err) {

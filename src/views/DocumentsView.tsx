@@ -28,6 +28,7 @@ import {
   createSampleDocument,
   exportTranslatedDocument,
   formatFileSize,
+  isSubtitleDocumentFormat,
   parseDocumentFile,
 } from "@/lib/documents/documentService";
 import {
@@ -40,9 +41,11 @@ import {
   loadSavedGlossary,
   runDocumentTranslation,
 } from "@/lib/documents/translationEngine";
+import { translationMemoryStore } from "@/lib/documents/translationMemory";
 import { resolveInitialOcrProviderId } from "@/lib/ocrWorkspace";
 import { ServiceDockBar } from "@/components/services/ServiceDockBar";
 import { GlossaryPopover } from "@/components/documents/GlossaryPopover";
+import { TranslationMemoryPopover } from "@/components/documents/TranslationMemoryPopover";
 import { DocumentSegmentRow } from "@/components/documents/DocumentSegmentRow";
 import { DocumentCostEstimateBar } from "@/components/documents/DocumentCostEstimateBar";
 import { SubtitleStudioBar } from "@/components/documents/SubtitleStudioBar";
@@ -76,6 +79,7 @@ import { useI18n } from "@/lib/i18n/useI18n";
 import { notifyFileDropConsumed } from "@/components/fileDrop/GlobalFileDropController";
 import type {
   ConcurrencyLevel,
+  ContextWindowSize,
   DocumentFormat,
   DocumentTranslationOptions,
   ExportFormat,
@@ -91,17 +95,55 @@ type SegmentFilter = "all" | "done" | "pending" | "edited" | "error";
 const FORMAT_LABELS: Record<DocumentFormat, string> = {
   docx: "DOCX",
   pdf: "PDF",
+  epub: "EPUB",
+  ass: "ASS",
+  ssa: "SSA",
+  md: "MD",
+  json: "JSON",
+  po: "PO",
+  yaml: "YAML",
+  toml: "TOML",
+  xlsx: "XLSX",
   txt: "TXT",
   srt: "SRT",
   vtt: "VTT",
 };
 
-const SAMPLE_FORMATS: { format: DocumentFormat; label: string; hintKey: string }[] = [
-  { format: "docx", label: "DOCX", hintKey: "ui_documents.sample_docx_hint" },
-  { format: "pdf", label: "PDF", hintKey: "ui_documents.sample_pdf_hint" },
-  { format: "srt", label: "SRT", hintKey: "ui_documents.sample_srt_hint" },
-  { format: "vtt", label: "VTT", hintKey: "ui_documents.sample_vtt_hint" },
-  { format: "txt", label: "TXT", hintKey: "ui_documents.sample_txt_hint" },
+interface SampleFormatItem {
+  format: DocumentFormat;
+  label: string;
+  hintKey: string;
+}
+
+const SAMPLE_GROUPS: { groupKey: string; items: SampleFormatItem[] }[] = [
+  {
+    groupKey: "ui_documents.sample_group_docs",
+    items: [
+      { format: "epub", label: "EPUB", hintKey: "ui_documents.sample_epub_hint" },
+      { format: "md", label: "MD", hintKey: "ui_documents.sample_md_hint" },
+      { format: "docx", label: "DOCX", hintKey: "ui_documents.sample_docx_hint" },
+      { format: "pdf", label: "PDF", hintKey: "ui_documents.sample_pdf_hint" },
+      { format: "txt", label: "TXT", hintKey: "ui_documents.sample_txt_hint" },
+    ],
+  },
+  {
+    groupKey: "ui_documents.sample_group_subtitles",
+    items: [
+      { format: "ass", label: "ASS", hintKey: "ui_documents.sample_ass_hint" },
+      { format: "srt", label: "SRT", hintKey: "ui_documents.sample_srt_hint" },
+      { format: "vtt", label: "VTT", hintKey: "ui_documents.sample_vtt_hint" },
+    ],
+  },
+  {
+    groupKey: "ui_documents.sample_group_dev",
+    items: [
+      { format: "json", label: "JSON", hintKey: "ui_documents.sample_json_hint" },
+      { format: "po", label: "PO", hintKey: "ui_documents.sample_po_hint" },
+      { format: "yaml", label: "YAML", hintKey: "ui_documents.sample_yaml_hint" },
+      { format: "toml", label: "TOML", hintKey: "ui_documents.sample_toml_hint" },
+      { format: "xlsx", label: "XLSX", hintKey: "ui_documents.sample_xlsx_hint" },
+    ],
+  },
 ];
 
 function triggerFileDownload(bytes: Uint8Array, fileName: string, mimeType: string): void {
@@ -171,12 +213,14 @@ export function DocumentsView() {
     Record<number, CustomCostRateOverride>
   >({});
   const [cacheVersion, setCacheVersion] = useState(0);
+  const [tmVersion, setTmVersion] = useState(0);
 
   const [runStats, setRunStats] = useState<{
     cacheHits: number;
+    tmHits: number;
     apiCalls: number;
     elapsedMs: number;
-  }>({ cacheHits: 0, apiCalls: 0, elapsedMs: 0 });
+  }>({ cacheHits: 0, tmHits: 0, apiCalls: 0, elapsedMs: 0 });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -201,10 +245,22 @@ export function DocumentsView() {
     });
   }, []);
 
+  useEffect(() => {
+    return translationMemoryStore.subscribe(() => {
+      setTmVersion((v) => v + 1);
+    });
+  }, []);
+
   const activeService = useMemo(
     () => translators.find((s) => s.id === serviceId) ?? translators[0],
     [serviceId, translators]
   );
+
+  const sourceLangCode = useMemo(() => {
+    if (fromLang <= 1) return "auto";
+    const found = boot?.languages.find((l) => l.id === fromLang);
+    return found?.code || "auto";
+  }, [boot?.languages, fromLang]);
 
   const targetLangCode = useMemo(() => {
     const found = boot?.languages.find((l) => l.id === toLang);
@@ -246,7 +302,7 @@ export function DocumentsView() {
       setPdfPageRangeInput("");
       setPdfPreviewOpen(false);
       setOnlySubtitleIssues(false);
-      setRunStats({ cacheHits: 0, apiCalls: 0, elapsedMs: 0 });
+      setRunStats({ cacheHits: 0, tmHits: 0, apiCalls: 0, elapsedMs: 0 });
       setParsing(true);
 
       try {
@@ -274,6 +330,42 @@ export function DocumentsView() {
     },
     [showToast, t]
   );
+
+  // Pre-scan pending segments against persistent Translation Memory so fuzzy (80–99%) & exact (100%)
+  // suggestions appear live when a document is opened or when TM / target language changes.
+  useEffect(() => {
+    if (!doc || docOptions.useTranslationMemory === false || running) return;
+    void tmVersion;
+    let changed = false;
+    const nextSegments = doc.segments.map((seg) => {
+      if (seg.tmMatch?.applied) return seg;
+      const match = translationMemoryStore.findBestMatch(
+        seg.sourceText,
+        sourceLangCode,
+        targetLangCode,
+        80
+      );
+      if (!match) {
+        if (seg.tmMatch) {
+          changed = true;
+          return { ...seg, tmMatch: undefined };
+        }
+        return seg;
+      }
+      if (
+        seg.tmMatch?.entryId === match.entryId &&
+        seg.tmMatch?.score === match.score &&
+        seg.tmMatch?.matchedTarget === match.matchedTarget
+      ) {
+        return seg;
+      }
+      changed = true;
+      return { ...seg, tmMatch: match };
+    });
+    if (changed) {
+      setDoc((prev) => (prev && prev.id === doc.id ? { ...prev, segments: nextSegments } : prev));
+    }
+  }, [doc, docOptions.useTranslationMemory, running, sourceLangCode, targetLangCode, tmVersion]);
 
   const handleFilePicked = useCallback(
     async (file: File) => {
@@ -360,13 +452,19 @@ export function DocumentsView() {
 
       const isSingleSegmentForceRetry = Boolean(onlySegmentIds && onlySegmentIds.size === 1);
 
-      const translateOne = async (text: string): Promise<string> => {
+      const translateOne = async (
+        text: string,
+        callContext?: { contextWindow?: { source: string; target: string }[] }
+      ): Promise<string> => {
         const res = await invoke<TranslationOutput>("translate_text", {
           serviceId,
           text,
           fromLang,
           toLang,
           ...(isSingleSegmentForceRetry ? { bypassCache: true } : {}),
+          ...(callContext?.contextWindow && callContext.contextWindow.length > 0
+            ? { contextWindow: callContext.contextWindow, bypassCache: true }
+            : {}),
         });
         if (res.error && !res.translation) {
           throw new Error(res.error);
@@ -383,6 +481,27 @@ export function DocumentsView() {
           signal: controller.signal,
           waitIfPaused,
           onlySegmentIds,
+          lookupTranslationMemory: (text) => {
+            const match = translationMemoryStore.findBestMatch(
+              text,
+              sourceLangCode,
+              targetLangCode,
+              80
+            );
+            if (match && match.score >= (docOptions.tmAutoApplyThreshold ?? 100)) {
+              translationMemoryStore.recordReuse(match.entryId);
+            }
+            return match;
+          },
+          storeTranslationMemory: (srcText, tgtText) => {
+            translationMemoryStore.upsert({
+              sourceLang: sourceLangCode,
+              targetLang: targetLangCode,
+              sourceText: srcText,
+              targetText: tgtText,
+              originDoc: doc.fileName,
+            });
+          },
           lookupExternalCache: (text) => {
             const hit = lookupCachedTranslation({
               serviceId,
@@ -426,6 +545,7 @@ export function DocumentsView() {
                           patch.status === "translating" ? seg.translatedText : patch.translatedText,
                         error: patch.error,
                         skipReason: patch.skipReason,
+                        tmMatch: patch.tmMatch !== undefined ? patch.tmMatch : seg.tmMatch,
                         edited: patch.status === "done" ? false : seg.edited,
                       }
                     : seg
@@ -433,9 +553,10 @@ export function DocumentsView() {
               };
             });
           },
-          onStatsUpdate: ({ cacheHits, apiCalls }) => {
+          onStatsUpdate: ({ cacheHits, tmHits, apiCalls }) => {
             setRunStats({
               cacheHits,
+              tmHits,
               apiCalls,
               elapsedMs: Math.round(performance.now() - startedAt),
             });
@@ -445,6 +566,7 @@ export function DocumentsView() {
         setRunStats((prev) => ({
           ...prev,
           cacheHits: summary.cacheHits,
+          tmHits: summary.tmHits,
           apiCalls: summary.apiCalls,
           elapsedMs: Math.round(performance.now() - startedAt),
         }));
@@ -481,7 +603,20 @@ export function DocumentsView() {
         setRunning(false);
       }
     },
-    [activeService?.is_ai, activeService?.name, doc, docOptions, fromLang, serviceId, showToast, t, toLang, waitIfPaused]
+    [
+      activeService?.is_ai,
+      activeService?.name,
+      doc,
+      docOptions,
+      fromLang,
+      serviceId,
+      showToast,
+      sourceLangCode,
+      t,
+      targetLangCode,
+      toLang,
+      waitIfPaused,
+    ]
   );
 
   const handleEditSegment = useCallback((segmentId: string, nextValue: string) => {
@@ -503,6 +638,50 @@ export function DocumentsView() {
       };
     });
   }, []);
+
+  const handleApplyTmMatch = useCallback(
+    (segmentId: string, targetText: string, entryId: string) => {
+      if (!targetText.trim()) return;
+      if (entryId) {
+        translationMemoryStore.recordReuse(entryId);
+      }
+      setDoc((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          segments: prev.segments.map((seg) =>
+            seg.id === segmentId
+              ? {
+                  ...seg,
+                  translatedText: targetText,
+                  status: "done",
+                  edited: true,
+                  error: null,
+                  tmMatch: seg.tmMatch ? { ...seg.tmMatch, applied: true } : undefined,
+                }
+              : seg
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const handleCommitSegmentToTm = useCallback(
+    (segmentId: string) => {
+      if (!doc || docOptions.useTranslationMemory === false) return;
+      const seg = doc.segments.find((s) => s.id === segmentId);
+      if (!seg || !seg.sourceText.trim() || !seg.translatedText.trim()) return;
+      translationMemoryStore.upsert({
+        sourceLang: sourceLangCode,
+        targetLang: targetLangCode,
+        sourceText: seg.sourceText,
+        targetText: seg.translatedText,
+        originDoc: doc.fileName,
+      });
+    },
+    [doc, docOptions.useTranslationMemory, sourceLangCode, targetLangCode]
+  );
 
   const handleEditSegmentSource = useCallback((segmentId: string, nextSource: string) => {
     setDoc((prev) => (prev ? updateSubtitleCueSource(prev, segmentId, nextSource) : null));
@@ -790,7 +969,7 @@ export function DocumentsView() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".docx,.pdf,.txt,.md,.srt,.vtt"
+        accept=".docx,.pdf,.epub,.ass,.ssa,.md,.markdown,.json,.po,.pot,.yaml,.yml,.toml,.xlsx,.txt,.srt,.vtt"
         aria-label={t("ui_documents.selecionar_arquivo_de_documento")}
         className="hidden"
         onChange={(e) => {
@@ -803,7 +982,7 @@ export function DocumentsView() {
       {/* Top Control Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
         {/* Language Pair Strip */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-[230px] flex-1 items-center gap-1.5">
           <Select
             aria-label={t("translate.source_lang_aria")}
             value={String(fromLang)}
@@ -832,15 +1011,29 @@ export function DocumentsView() {
           />
         </div>
 
-        {/* Right Controls: Glossary, Pipeline Options & Single Primary CTA */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Right Controls: Translation Memory, Glossary, Pipeline Options & Single Primary CTA */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <TranslationMemoryPopover
+            enabled={docOptions.useTranslationMemory !== false}
+            autoApplyThreshold={docOptions.tmAutoApplyThreshold ?? 100}
+            sourceLangCode={sourceLangCode}
+            targetLangCode={targetLangCode}
+            onToggleEnabled={(v) =>
+              setDocOptions((p) => ({ ...p, useTranslationMemory: v }))
+            }
+            onChangeThreshold={(v) =>
+              setDocOptions((p) => ({ ...p, tmAutoApplyThreshold: v }))
+            }
+            onNotify={showToast}
+          />
+
           <GlossaryPopover terms={docOptions.glossary} onChange={updateGlossary} />
 
           <Popover
             open={settingsOpen}
             onOpenChange={setSettingsOpen}
             align="end"
-            className="w-72 p-3.5"
+            className="w-80 p-3.5"
             trigger={
               <Button
                 size="sm"
@@ -915,6 +1108,33 @@ export function DocumentsView() {
                   options={[
                     { value: "preserve-layout", label: t("ui_documents.layout_original") },
                     { value: "reflow", label: t("ui_documents.refluxo_a4") },
+                  ]}
+                  className="w-full justify-between"
+                />
+              </div>
+
+              <div className="space-y-1.5 border-t border-[var(--hibi-border)] pt-2.5">
+                <div>
+                  <div className="text-[11px] font-medium text-[var(--hibi-text)]">
+                    {t("ui_documents.context_window_title")}
+                  </div>
+                  <div className="text-[10px] text-[var(--hibi-text-muted)]">
+                    {t("ui_documents.context_window_desc")}
+                  </div>
+                </div>
+                <SegmentedControl
+                  aria-label={t("ui_documents.context_window_aria")}
+                  value={String(docOptions.contextWindowSize ?? 3)}
+                  onValueChange={(v) =>
+                    setDocOptions((p) => ({
+                      ...p,
+                      contextWindowSize: Number(v) as ContextWindowSize,
+                    }))
+                  }
+                  options={[
+                    { value: "0", label: t("ui_documents.context_window_off") },
+                    { value: "2", label: t("ui_documents.context_window_sentences", { count: 2 }) },
+                    { value: "3", label: t("ui_documents.context_window_sentences", { count: 3 }) },
                   ]}
                   className="w-full justify-between"
                 />
@@ -1025,13 +1245,13 @@ export function DocumentsView() {
 
         {!doc ? (
           /* Empty / Upload Dropzone State */
-          <div className="hibi-scroll flex min-h-0 flex-1 flex-col items-center justify-center p-6 sm:p-10">
-            <div className="w-full max-w-2xl space-y-6">
+          <div className="hibi-scroll flex min-h-0 flex-1 flex-col items-center justify-center p-5 sm:p-8">
+            <div className="w-full max-w-3xl space-y-6">
               <div className="space-y-1.5 text-center">
                 <h1 className="text-lg font-semibold tracking-tight text-[var(--hibi-text)] sm:text-xl">
                   {t("documents.title")}
                 </h1>
-                <p className="mx-auto max-w-lg text-xs leading-relaxed text-[var(--hibi-text-muted)]">
+                <p className="mx-auto max-w-xl text-xs leading-relaxed text-[var(--hibi-text-muted)]">
                   {t("documents.subtitle")}
                 </p>
               </div>
@@ -1110,27 +1330,37 @@ export function DocumentsView() {
                 </Button>
               </div>
 
-              {/* Quick Sample Document Loaders */}
-              <div className="space-y-2 border-t border-[var(--hibi-border)] pt-5">
+              {/* Quick Sample Document Loaders grouped cleanly by category */}
+              <div className="space-y-3 border-t border-[var(--hibi-border)] pt-5">
                 <div className="flex items-center justify-between text-xs text-[var(--hibi-text-muted)]">
                   <span>{t("batch.samples_hint")}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {SAMPLE_FORMATS.map((sample) => (
-                    <button
-                      key={sample.format}
-                      type="button"
-                      disabled={parsing}
-                      onClick={() => void handleLoadSample(sample.format)}
-                      className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)]/40 px-3 py-2 text-start transition-colors hover:border-[var(--hibi-accent-pill-border)] hover:bg-[var(--hibi-elevated)] disabled:opacity-50"
-                    >
-                      <span className="font-mono text-xs font-semibold text-[var(--hibi-text)]">
-                        .{sample.label.toLowerCase()}
-                      </span>
-                      <span className="line-clamp-1 text-[10.5px] text-[var(--hibi-text-muted)]">
-                        {t(sample.hintKey)}
-                      </span>
-                    </button>
+                <div className="space-y-3">
+                  {SAMPLE_GROUPS.map((group) => (
+                    <div key={group.groupKey} className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--hibi-text-muted)]">
+                        {t(group.groupKey)}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5">
+                        {group.items.map((sample) => (
+                          <button
+                            key={sample.format}
+                            type="button"
+                            disabled={parsing}
+                            data-testid={`sample-doc-${sample.format}`}
+                            onClick={() => void handleLoadSample(sample.format)}
+                            className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-[var(--hibi-border)] bg-[var(--hibi-input-bg)]/40 px-2.5 py-2 text-start transition-colors hover:border-[var(--hibi-accent-pill-border)] hover:bg-[var(--hibi-elevated)] disabled:opacity-50"
+                          >
+                            <span className="font-mono text-xs font-semibold text-[var(--hibi-text)]">
+                              .{sample.label.toLowerCase()}
+                            </span>
+                            <span className="line-clamp-2 text-[10.5px] leading-snug text-[var(--hibi-text-muted)]">
+                              {t(sample.hintKey)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1173,7 +1403,16 @@ export function DocumentsView() {
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="text-emerald-400">
-                          {metrics.cacheHits} {t("ui_documents.reaproveitado_s_do_cache")} </span>
+                          {metrics.cacheHits} {t("ui_documents.reaproveitado_s_do_cache")}
+                        </span>
+                      </>
+                    ) : null}
+                    {metrics.tmHits && metrics.tmHits > 0 ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[var(--hibi-accent-text)]">
+                          {t("ui_documents.tm_reused_summary", { count: metrics.tmHits })}
+                        </span>
                       </>
                     ) : null}
                     {lastExportName ? (
@@ -1305,8 +1544,8 @@ export function DocumentsView() {
               onChangeCustomRate={handleChangeCustomCostRate}
             />
 
-            {/* Bilingual Subtitle Studio Bar for SRT & VTT */}
-            {doc.format === "srt" || doc.format === "vtt" ? (
+            {/* Bilingual Subtitle Studio Bar for SRT, VTT & ASS/SSA */}
+            {isSubtitleDocumentFormat(doc.format) ? (
               <SubtitleStudioBar
                 doc={doc}
                 bilingual={docOptions.bilingual}
@@ -1371,7 +1610,7 @@ export function DocumentsView() {
               </div>
 
               <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-                {!(doc.format === "srt" || doc.format === "vtt") ? (
+                {!isSubtitleDocumentFormat(doc.format) ? (
                   <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-[var(--hibi-text-muted)] @[740px]:flex">
                     <Switch
                       checked={docOptions.bilingual}
@@ -1491,17 +1730,19 @@ export function DocumentsView() {
                         disabled={running}
                         onEdit={handleEditSegment}
                         onEditSource={
-                          doc.format === "srt" || doc.format === "vtt"
+                          isSubtitleDocumentFormat(doc.format)
                             ? handleEditSegmentSource
                             : undefined
                         }
                         onEditTiming={
-                          doc.format === "srt" || doc.format === "vtt"
+                          isSubtitleDocumentFormat(doc.format)
                             ? handleEditSegmentTiming
                             : undefined
                         }
                         onRetranslate={handleRetranslateSegment}
                         onCopy={handleCopyText}
+                        onApplyTmMatch={handleApplyTmMatch}
+                        onCommitToTm={handleCommitSegmentToTm}
                       />
                     ))
                   )}

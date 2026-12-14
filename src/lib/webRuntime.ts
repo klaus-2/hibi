@@ -1238,6 +1238,16 @@ export async function invokeWebRuntime<T>(
         }
         const fromInfo = getLangInfo(fromLang, assets);
         const toInfo = getLangInfo(toLang, assets);
+        const rawCtx = Array.isArray(a.contextWindow) ? a.contextWindow : [];
+        const contextWindow = rawCtx
+          .filter(
+            (item): item is { source: string; target: string } =>
+              Boolean(item) &&
+              typeof item === "object" &&
+              typeof (item as Record<string, unknown>).source === "string" &&
+              typeof (item as Record<string, unknown>).target === "string"
+          )
+          .slice(-3);
         const res = await postByokJson<{ translation: string }>(
           "/api/byok/translate",
           {
@@ -1245,11 +1255,13 @@ export async function invokeWebRuntime<T>(
             text: processed,
             sourceLangName: fromInfo.name,
             targetLangName: toInfo.name,
+            ...(contextWindow.length > 0 ? { contextWindow } : {}),
           },
           async () => ({
             translation: await runAiTranslation(svc, processed, fromInfo.name, toInfo.name, {
               resilience: internetOptionsToResiliencePolicy(opts.Internet),
               signal,
+              ...(contextWindow.length > 0 ? { contextWindow } : {}),
             }),
           }),
           signal

@@ -159,8 +159,9 @@ export function updateSubtitleCueTiming(
   nextStartMs: number,
   nextEndMs: number
 ): ParsedDocument {
-  if (doc.format !== "srt" && doc.format !== "vtt") return doc;
-  const format = doc.format;
+  const isAss = doc.format === "ass" || doc.format === "ssa";
+  if (doc.format !== "srt" && doc.format !== "vtt" && !isAss) return doc;
+  const timingFmt: "srt" | "vtt" = doc.format === "vtt" ? "vtt" : "srt";
   const safeStart = Math.max(0, Math.round(nextStartMs));
   const safeEnd = Math.max(safeStart + 100, Math.round(nextEndMs));
 
@@ -170,7 +171,7 @@ export function updateSubtitleCueTiming(
     updatedTimingLine = buildRawTimingLine(
       safeStart,
       safeEnd,
-      format,
+      timingFmt,
       seg.subtitleMeta.settings
     );
     const namedPrefix =
@@ -236,10 +237,15 @@ export function updateSubtitleCueSource(
 }
 
 export function shiftAllSubtitleTimings(doc: ParsedDocument, deltaMs: number): ParsedDocument {
-  if ((doc.format !== "srt" && doc.format !== "vtt") || !Number.isFinite(deltaMs) || deltaMs === 0) {
+  const isAss = doc.format === "ass" || doc.format === "ssa";
+  if (
+    (doc.format !== "srt" && doc.format !== "vtt" && !isAss) ||
+    !Number.isFinite(deltaMs) ||
+    deltaMs === 0
+  ) {
     return doc;
   }
-  const format = doc.format;
+  const timingFmt: "srt" | "vtt" = doc.format === "vtt" ? "vtt" : "srt";
   const timingBySeg = new Map<string, string>();
 
   const nextSegments = doc.segments.map((seg) => {
@@ -247,7 +253,7 @@ export function shiftAllSubtitleTimings(doc: ParsedDocument, deltaMs: number): P
     const duration = Math.max(100, seg.subtitleMeta.endMs - seg.subtitleMeta.startMs);
     const nextStart = Math.max(0, Math.round(seg.subtitleMeta.startMs + deltaMs));
     const nextEnd = nextStart + duration;
-    const rawTiming = buildRawTimingLine(nextStart, nextEnd, format, seg.subtitleMeta.settings);
+    const rawTiming = buildRawTimingLine(nextStart, nextEnd, timingFmt, seg.subtitleMeta.settings);
     timingBySeg.set(seg.id, rawTiming);
     const namedPrefix =
       seg.subtitleMeta.cueId && seg.subtitleMeta.cueId !== String(seg.index + 1)

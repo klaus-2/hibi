@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { formatShortTiming, serializeSubtitleDocument } from "@/lib/documents/subtitleFormat";
+import { serializeAssDocument } from "@/lib/documents/assFormat";
 import {
   summarizeSubtitleDeck,
   type SubtitleBilingualOrder,
@@ -57,6 +58,9 @@ export function SubtitleStudioBar({
 
   const previewContent = useMemo(() => {
     if (!previewOpen) return "";
+    if (doc.format === "ass" || doc.format === "ssa") {
+      return serializeAssDocument(doc, bilingual, bilingualOrder);
+    }
     return serializeSubtitleDocument(doc, bilingual, bilingualOrder);
   }, [bilingual, bilingualOrder, doc, previewOpen]);
 

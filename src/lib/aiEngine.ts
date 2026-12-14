@@ -51,6 +51,11 @@ import {
 
 export type FetchLike = typeof fetch;
 
+export interface AiContextWindowPair {
+  source: string;
+  target: string;
+}
+
 export interface RequestContext {
   fetchImpl?: FetchLike;
   signal?: AbortSignal;
@@ -60,6 +65,8 @@ export interface RequestContext {
   onRetry?: (event: RetryAttemptEvent) => void;
   /** Disable retries for one-shot diagnostic probes if desired. */
   disableRetries?: boolean;
+  /** Optional read-only sliding window of the last 2–3 translated sentences for pronoun & tone continuity. */
+  contextWindow?: readonly AiContextWindowPair[];
 }
 
 function getFetch(ctx?: RequestContext): FetchLike {
@@ -890,6 +897,30 @@ async function runCustomHttpText(
 /*  1. AI TRANSLATION                                                         */
 /* -------------------------------------------------------------------------- */
 
+export function buildReadOnlyContextPromptBlock(
+  contextWindow?: readonly AiContextWindowPair[]
+): string {
+  if (!contextWindow || contextWindow.length === 0) return "";
+  const sanitized = contextWindow
+    .filter((pair) => pair.source.trim().length > 0 && pair.target.trim().length > 0)
+    .slice(-3);
+  if (sanitized.length === 0) return "";
+
+  const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 280);
+  const lines = sanitized.map(
+    (pair, idx) =>
+      `${idx + 1}. Source: "${clip(pair.source)}" -> Translation: "${clip(pair.target)}"`
+  );
+
+  return [
+    "",
+    "READ-ONLY PREVIOUS CONTEXT (DO NOT TRANSLATE OR REPEAT THESE LINES IN YOUR OUTPUT):",
+    "Use the previously translated sentences below strictly as reference to keep pronouns, character names, honorifics, terminology, and tone consistent:",
+    ...lines,
+    "Translate ONLY the new user message below and preserve any [[[HB#]]] batch markers or ⟦...⟧ placeholders verbatim.",
+  ].join("\n");
+}
+
 export async function runAiTranslation(
   service: AiServiceConfig,
   text: string,
@@ -898,9 +929,10 @@ export async function runAiTranslation(
   ctx?: RequestContext
 ): Promise<string> {
   if (!text.trim()) return "";
-  const defaultSystem =
+  const baseSystem =
     service.systemPrompt?.trim() ||
     `You are a precise professional translator. Translate the user's text from ${sourceLangName} to ${targetLangName}. Return ONLY the translated text without explanations, quotes, or markdown wrappers. Preserve formatting and line breaks.`;
+  const defaultSystem = `${baseSystem}${buildReadOnlyContextPromptBlock(ctx?.contextWindow)}`;
 
   if (service.apiFormat === "custom-http") {
     return runCustomHttpText(

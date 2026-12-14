@@ -26,7 +26,7 @@ const SYSTEM_JUNK_NAMES = new Set([
 ]);
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "tif", "tiff"]);
-const DOCUMENT_EXTS = new Set(["pdf", "docx", "doc", "rtf", "odt", "epub", "srt", "vtt", "ass", "ssa", "md", "markdown", "html", "htm", "xml"]);
+const DOCUMENT_EXTS = new Set(["pdf", "docx", "doc", "rtf", "odt", "epub", "xlsx", "srt", "vtt", "ass", "ssa", "md", "markdown", "html", "htm", "xml"]);
 const PLAIN_TEXT_EXTS = new Set(["txt", "text", "log"]);
 const CSV_EXTS = new Set(["csv", "tsv"]);
 const BATCH_STRUCTURED_EXTS = new Set(["properties", "po", "pot", "xliff", "xlf", "yaml", "yml", "arb", "strings"]);

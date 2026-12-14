@@ -485,41 +485,54 @@ export function MainWindow() {
           {layoutConfig.sidebarMode === "rail" ? (
             <aside
               data-testid="sidebar-rail"
-              className="order-2 flex shrink-0 flex-row items-center justify-between gap-1 border-t border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-2 py-1.5 sm:order-1 sm:w-16 sm:flex-col sm:border-e sm:border-t-0 sm:px-2 sm:py-3"
+              className="order-2 flex shrink-0 flex-row items-center justify-between gap-1.5 border-t border-[var(--hibi-border)] bg-[var(--hibi-sidebar)] px-2 py-1.5 sm:order-1 sm:w-14 sm:flex-col sm:overflow-hidden sm:border-e sm:border-t-0 sm:px-1.5 sm:py-1.5 [@media(min-height:840px)]:sm:py-2"
             >
               <nav
                 aria-label={t("nav.aria_modules")}
-                className="flex flex-1 flex-row items-center justify-around gap-1 sm:w-full sm:flex-none sm:flex-col sm:gap-1.5"
+                className="hibi-no-scrollbar flex min-h-0 min-w-0 flex-1 flex-row items-center justify-start gap-1 overflow-x-auto overflow-y-hidden max-sm:[mask-image:linear-gradient(90deg,#000_0%,#000_calc(100%-16px),transparent_100%)] sm:w-full sm:flex-col sm:justify-start sm:gap-0.5 sm:overflow-x-hidden sm:overflow-y-auto [@media(min-height:840px)]:sm:gap-1"
               >
-                {PRIMARY_TABS.map((tab) => {
+                {PRIMARY_TABS.map((tab, index) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
                   const label = t(tab.key);
                   return (
-                    <Tooltip key={tab.id} content={label} side="inline-end">
-                      <button
-                        type="button"
-                        data-hibi-nav-tab={tab.id}
-                        aria-label={label}
-                        aria-current={active ? "page" : undefined}
-                        onMouseEnter={() => preloadTabChunk(tab.id)}
-                        onFocus={() => preloadTabChunk(tab.id)}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-10 sm:w-full ${
-                          active
-                            ? "hibi-nav-pill-active"
-                            : "text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
-                        }`}
-                      >
-                        <Icon
-                          className={`h-[18px] w-[18px] shrink-0 ${
-                            active ? "text-[var(--hibi-accent-text)]" : ""
-                          }`}
+                    <div key={tab.id} className="contents">
+                      {index === 6 ? (
+                        <span
+                          aria-hidden="true"
+                          className="mx-0.5 h-4 w-px shrink-0 bg-[var(--hibi-border)]/75 sm:mx-0 sm:my-1 sm:h-px sm:w-6"
                         />
-                      </button>
-                    </Tooltip>
+                      ) : null}
+                      <Tooltip content={label} side="inline-end">
+                        <button
+                          type="button"
+                          data-hibi-nav-tab={tab.id}
+                          aria-label={label}
+                          aria-current={active ? "page" : undefined}
+                          onMouseEnter={() => preloadTabChunk(tab.id)}
+                          onFocus={() => preloadTabChunk(tab.id)}
+                          onClick={() => setActiveTab(tab.id)}
+                          className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-8 sm:w-full [@media(min-height:840px)]:sm:h-9 ${
+                            active
+                              ? "hibi-nav-pill-active"
+                              : "text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
+                          }`}
+                        >
+                          <Icon
+                            className={`h-[17px] w-[17px] shrink-0 ${
+                              active ? "text-[var(--hibi-accent-text)]" : ""
+                            }`}
+                          />
+                        </button>
+                      </Tooltip>
+                    </div>
                   );
                 })}
+
+                <span
+                  aria-hidden="true"
+                  className="mx-0.5 h-4 w-px shrink-0 bg-[var(--hibi-border)]/75 sm:mx-0 sm:my-1 sm:h-px sm:w-6"
+                />
 
                 <Tooltip content={t("nav.ocr_capture")} side="inline-end">
                   <button
@@ -528,9 +541,9 @@ export function MainWindow() {
                     onMouseEnter={preloadOcrOverlay}
                     onFocus={preloadOcrOverlay}
                     onClick={() => void invoke("open_screen_capture")}
-                    className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-accent-text)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] sm:mt-1 sm:h-10 sm:w-full"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-accent-text)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] sm:h-8 sm:w-full [@media(min-height:840px)]:sm:h-9"
                   >
-                    <ScanText className="h-[18px] w-[18px] shrink-0" />
+                    <ScanText className="h-[17px] w-[17px] shrink-0" />
                   </button>
                 </Tooltip>
 
@@ -540,9 +553,9 @@ export function MainWindow() {
                     data-testid="open-continuous-ocr-btn"
                     aria-label={t("continuous_ocr.nav_tooltip")}
                     onClick={() => void invoke("open_screen_capture", { mode: "continuous" })}
-                    className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-10 sm:w-full"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-8 sm:w-full [@media(min-height:840px)]:sm:h-9"
                   >
-                    <ScanEye className="h-[18px] w-[18px] shrink-0" />
+                    <ScanEye className="h-[17px] w-[17px] shrink-0" />
                   </button>
                 </Tooltip>
 
@@ -559,14 +572,14 @@ export function MainWindow() {
                         fromSystemHotkey: false,
                       });
                     }}
-                    className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-10 sm:w-full"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-8 sm:w-full [@media(min-height:840px)]:sm:h-9"
                   >
-                    <Wand2 className="h-[18px] w-[18px] shrink-0" />
+                    <Wand2 className="h-[17px] w-[17px] shrink-0" />
                   </button>
                 </Tooltip>
               </nav>
 
-              <div className="flex flex-row items-center gap-1 sm:w-full sm:flex-col sm:gap-1.5 sm:border-t sm:border-[var(--hibi-border)] sm:pt-3">
+              <div className="flex shrink-0 flex-row items-center gap-1 border-s border-[var(--hibi-border)] ps-1.5 sm:w-full sm:flex-col sm:gap-0.5 sm:border-s-0 sm:border-t sm:ps-0 sm:pt-1.5 [@media(min-height:840px)]:sm:gap-1 [@media(min-height:840px)]:sm:pt-2">
                 {SECONDARY_TABS.map((tab) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
@@ -581,14 +594,14 @@ export function MainWindow() {
                         onMouseEnter={() => preloadTabChunk(tab.id)}
                         onFocus={() => preloadTabChunk(tab.id)}
                         onClick={() => setActiveTab(tab.id)}
-                        className={`flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-10 sm:w-full ${
+                        className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[var(--hibi-radius-ctrl)] transition-colors sm:h-8 sm:w-full [@media(min-height:840px)]:sm:h-9 ${
                           active
                             ? "hibi-nav-pill-active"
                             : "text-[var(--hibi-text-muted)] hover:bg-[var(--hibi-elevated)] hover:text-[var(--hibi-text)]"
                         }`}
                       >
                         <Icon
-                          className={`h-[18px] w-[18px] shrink-0 ${
+                          className={`h-[17px] w-[17px] shrink-0 ${
                             active ? "text-[var(--hibi-accent-text)]" : ""
                           }`}
                         />
@@ -597,10 +610,10 @@ export function MainWindow() {
                   );
                 })}
 
-                <div className="hibi-sidebar-peek relative mt-1 hidden w-full justify-center overflow-visible pt-1 sm:flex">
+                <div className="hibi-sidebar-peek relative mt-0.5 hidden w-full justify-center overflow-visible pt-0.5 [@media(min-height:760px)]:sm:flex">
                   <SidebarPeekMotion
-                    size={44}
-                    className="-mb-2"
+                    size={36}
+                    className="-mb-1.5"
                     alt={t("ui_windows.mascote_hibi_espiando")}
                   />
                 </div>

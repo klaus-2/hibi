@@ -1,7 +1,9 @@
 import type {
+  ContextWindowPair,
   DocumentSegment,
   DocumentTranslationOptions,
   GlossaryTerm,
+  TranslationMemoryMatch,
 } from "@/types/documents";
 import {
   ResilientHttpError,
@@ -37,7 +39,15 @@ export interface MaskedTextResult {
   tokens: MaskedToken[];
 }
 
-const INLINE_TAG_RE = /\{\\[^}]*\}|<\/?(?:i|b|u|c|v|ruby|rt|lang|font)(?:\.[^>\s]+|\s[^>]*)?>/gi;
+/**
+ * Protects:
+ * 1. ASS/SSA override tags (`{\pos(320,40)}`, `{\an8}`, `{\i1}`) & hard breaks (`\N`, `\n`, `\h`)
+ * 2. HTML / EPUB / Subtitle inline tags (`<i>`, `<b>`, `<em>`, `<strong>`, `<v Speaker>`, `<ruby>`, `<rt>`, `<span ...>`, `<a ...>`, `<br/>`)
+ * 3. Markdown inline code spans (`` `code` ``) & link destination URLs (`](https://...)`)
+ * 4. Developer i18n interpolation placeholders (`{{var}}`, `%{var}`, `${var}`, `{name}`, `%1$s`, `%d`, `%s`)
+ */
+const INLINE_TAG_RE =
+  /\{\\[^}]*\}|\\[Nnh]|<\/?(?:i|b|u|c|v|em|strong|small|sub|sup|ruby|rt|rp|span|a|br|lang|font|cite|q|mark|abbr)(?:\.[^>\s]+|\s[^>]*)?\/?>|`[^`\n]+`|(?<=\])\((?:https?:\/\/|mailto:|\/|#)[^)\s]+(?:\s+"[^"]*")?\)|\{\{[^{}\n]+\}\}|%\{[a-zA-Z0-9_.-]+\}|\$\{[a-zA-Z0-9_.-]+\}|\{[a-zA-Z0-9_.-]+\}|%(?:\d+\$)?[+#0\- ]*(?:\d+)?(?:\.\d+)?[sdifuxXoebg%]/gi;
 
 export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -72,7 +82,7 @@ export function maskProtectedSpans(
   const tokens: MaskedToken[] = [];
   let working = text;
 
-  // 1. Protect subtitle / inline markup tags first so glossary never mutates tag attributes
+  // 1. Protect subtitle / EPUB / Markdown / i18n placeholders first so glossary never mutates attributes or code
   if (preserveInlineTags) {
     working = working.replace(INLINE_TAG_RE, (match) => {
       const idx = tokens.length;
@@ -92,7 +102,9 @@ export function maskProtectedSpans(
     const target = term.target.trim() || src;
     const escaped = escapeRegex(src);
     const wordBounded = /^[A-Za-z0-9À-ÖØ-öø-ÿ_]+$/.test(src);
-    const pattern = wordBounded ? `(?<![A-Za-z0-9À-ÖØ-öø-ÿ_])${escaped}(?![A-Za-z0-9À-ÖØ-öø-ÿ_])` : escaped;
+    const pattern = wordBounded
+      ? `(?<![A-Za-z0-9À-ÖØ-öø-ÿ_])${escaped}(?![A-Za-z0-9À-ÖØ-öø-ÿ_])`
+      : escaped;
     const flags = term.caseSensitive ? "g" : "gi";
     const re = new RegExp(pattern, flags);
 
@@ -129,9 +141,11 @@ export function restoreProtectedSpans(translated: string, tokens: MaskedToken[])
 
 export interface TranslationBatchItem {
   segmentId: string;
+  sourceText?: string;
   maskedText: string;
   tokens: MaskedToken[];
   cacheKey: string;
+  fuzzyMatch?: TranslationMemoryMatch;
 }
 
 export interface TranslationBatch {
@@ -223,7 +237,22 @@ export function parseBatchResponse(
 
 /* ------------------------------------------- Resilient Orchestrator Runner */
 
-export type TranslateFn = (text: string) => Promise<string>;
+export interface TranslateCallContext {
+  contextWindow?: ContextWindowPair[];
+}
+
+export type TranslateFn = (
+  text: string,
+  callContext?: TranslateCallContext
+) => Promise<string>;
+
+export interface SegmentUpdatePatch {
+  status: DocumentSegment["status"];
+  translatedText: string;
+  error: string | null;
+  skipReason?: string;
+  tmMatch?: TranslationMemoryMatch;
+}
 
 export interface RunDocumentTranslationParams {
   segments: DocumentSegment[];
@@ -232,16 +261,17 @@ export interface RunDocumentTranslationParams {
   translate: TranslateFn;
   signal?: AbortSignal;
   waitIfPaused?: () => Promise<void>;
-  onSegmentUpdate?: (
-    segmentId: string,
-    patch: Pick<DocumentSegment, "status" | "translatedText" | "error" | "skipReason">
-  ) => void;
-  onStatsUpdate?: (stats: { cacheHits: number; apiCalls: number }) => void;
+  onSegmentUpdate?: (segmentId: string, patch: SegmentUpdatePatch) => void;
+  onStatsUpdate?: (stats: { cacheHits: number; tmHits: number; apiCalls: number }) => void;
   onlySegmentIds?: Set<string>;
   /** Optional persistent local cache lookup (checked before packing API batches when glossary is empty). */
   lookupExternalCache?: (text: string) => string | null;
   /** Optional persistent local cache writer called per successfully translated segment. */
   storeExternalCache?: (text: string, translated: string) => void;
+  /** Optional cross-document Translation Memory lookup returning exact (100%) or fuzzy (80–99%) match. */
+  lookupTranslationMemory?: (text: string) => TranslationMemoryMatch | null;
+  /** Optional cross-document Translation Memory writer called per successfully translated segment. */
+  storeTranslationMemory?: (sourceText: string, translatedText: string) => void;
 }
 
 export interface RunDocumentTranslationSummary {
@@ -249,6 +279,8 @@ export interface RunDocumentTranslationSummary {
   skipped: number;
   errors: number;
   cacheHits: number;
+  tmHits: number;
+  fuzzySuggestions: number;
   apiCalls: number;
   aborted: boolean;
 }
@@ -271,6 +303,7 @@ export function extractRetryAfterFromError(err: unknown): number | null {
 async function translateWithRetry(
   translate: TranslateFn,
   text: string,
+  callContext: TranslateCallContext | undefined,
   signal?: AbortSignal,
   maxRetries = 2
 ): Promise<string> {
@@ -282,7 +315,7 @@ async function translateWithRetry(
       throw new DOMException("Translation cancelled.", "AbortError");
     }
     try {
-      const result = await translate(text);
+      const result = callContext ? await translate(text, callContext) : await translate(text);
       return result;
     } catch (err) {
       lastError = err;
@@ -326,27 +359,47 @@ export async function runDocumentTranslation(
     onlySegmentIds,
     lookupExternalCache,
     storeExternalCache,
+    lookupTranslationMemory,
+    storeTranslationMemory,
   } = params;
 
   const canUseExternalCache = options.glossary.length === 0;
+  const useTm = options.useTranslationMemory !== false;
+  const tmAutoThreshold = Math.min(100, Math.max(80, options.tmAutoApplyThreshold ?? 100));
+  const contextWindowSize = isAiEngine ? Math.min(3, Math.max(0, options.contextWindowSize ?? 3)) : 0;
 
   const tmCache = new Map<string, string>();
   const pendingItems: TranslationBatchItem[] = [];
   const duplicatesByKey = new Map<string, TranslationBatchItem[]>();
+  const rollingContext: ContextWindowPair[] = [];
+
+  const pushRollingContext = (source: string, target: string) => {
+    if (contextWindowSize <= 0) return;
+    const s = source.trim();
+    const t = target.trim();
+    if (!s || !t) return;
+    rollingContext.push({ source: s, target: t });
+    if (rollingContext.length > contextWindowSize) {
+      rollingContext.splice(0, rollingContext.length - contextWindowSize);
+    }
+  };
 
   let translated = 0;
   let skipped = 0;
   let errors = 0;
   let cacheHits = 0;
+  let tmHits = 0;
+  let fuzzySuggestions = 0;
   let apiCalls = 0;
 
-  // Seed TM cache from already completed/edited segments so re-runs stay instant & consistent
+  // Seed in-document cache & initial rolling context from already completed/edited segments
   for (const seg of segments) {
     if (seg.status === "done" && seg.translatedText.trim() && !onlySegmentIds?.has(seg.id)) {
       const key = seg.sourceText.trim();
       if (key && !tmCache.has(key)) {
         tmCache.set(key, seg.translatedText);
       }
+      pushRollingContext(seg.sourceText, seg.translatedText);
     }
   }
 
@@ -374,6 +427,35 @@ export async function runDocumentTranslation(
     }
 
     const cacheKey = seg.sourceText.trim();
+
+    // 1. Cross-document Translation Memory lookup (exact 100% or fuzzy 80–99%)
+    let fuzzyMatch: TranslationMemoryMatch | undefined;
+    if (useTm && lookupTranslationMemory && !onlySegmentIds) {
+      const match = lookupTranslationMemory(cacheKey);
+      if (match) {
+        if (match.score >= tmAutoThreshold) {
+          tmHits++;
+          cacheHits++;
+          translated++;
+          tmCache.set(cacheKey, match.matchedTarget);
+          pushRollingContext(seg.sourceText, match.matchedTarget);
+          onSegmentUpdate?.(seg.id, {
+            status: "done",
+            translatedText: match.matchedTarget,
+            error: null,
+            skipReason: undefined,
+            tmMatch: { ...match, applied: true },
+          });
+          onStatsUpdate?.({ cacheHits, tmHits, apiCalls });
+          continue;
+        } else if (match.score >= 80) {
+          fuzzySuggestions++;
+          fuzzyMatch = { ...match, applied: false };
+        }
+      }
+    }
+
+    // 2. In-document & external cache lookup
     let cached = tmCache.get(cacheKey);
     if (cached === undefined && canUseExternalCache && lookupExternalCache && !onlySegmentIds) {
       const externalHit = lookupExternalCache(cacheKey);
@@ -385,13 +467,15 @@ export async function runDocumentTranslation(
     if (cached !== undefined) {
       cacheHits++;
       translated++;
+      pushRollingContext(seg.sourceText, cached);
       onSegmentUpdate?.(seg.id, {
         status: "done",
         translatedText: cached,
         error: null,
         skipReason: undefined,
+        ...(fuzzyMatch ? { tmMatch: fuzzyMatch } : {}),
       });
-      onStatsUpdate?.({ cacheHits, apiCalls });
+      onStatsUpdate?.({ cacheHits, tmHits, apiCalls });
       continue;
     }
 
@@ -403,9 +487,11 @@ export async function runDocumentTranslation(
 
     const item: TranslationBatchItem = {
       segmentId: seg.id,
+      sourceText: seg.sourceText,
       maskedText: masked,
       tokens,
       cacheKey,
+      fuzzyMatch,
     };
 
     // Deduplicate identical segments within this run
@@ -423,16 +509,24 @@ export async function runDocumentTranslation(
 
   const applyItemSuccess = (item: TranslationBatchItem, rawTranslated: string) => {
     const finalText = restoreProtectedSpans(rawTranslated.trim(), item.tokens);
+    const resolvedSource = item.sourceText ?? item.cacheKey;
     tmCache.set(item.cacheKey, finalText);
+    pushRollingContext(resolvedSource, finalText);
+
     if (canUseExternalCache && storeExternalCache && finalText.trim().length > 0) {
       storeExternalCache(item.cacheKey, finalText);
     }
+    if (useTm && storeTranslationMemory && finalText.trim().length > 0) {
+      storeTranslationMemory(resolvedSource, finalText);
+    }
+
     translated++;
     onSegmentUpdate?.(item.segmentId, {
       status: "done",
       translatedText: finalText,
       error: null,
       skipReason: undefined,
+      ...(item.fuzzyMatch ? { tmMatch: item.fuzzyMatch } : {}),
     });
 
     const dupes = duplicatesByKey.get(item.cacheKey);
@@ -445,11 +539,12 @@ export async function runDocumentTranslation(
           translatedText: finalText,
           error: null,
           skipReason: undefined,
+          ...(d.fuzzyMatch ? { tmMatch: d.fuzzyMatch } : {}),
         });
       }
       duplicatesByKey.delete(item.cacheKey);
     }
-    onStatsUpdate?.({ cacheHits, apiCalls });
+    onStatsUpdate?.({ cacheHits, tmHits, apiCalls });
   };
 
   const applyItemError = (item: TranslationBatchItem, message: string) => {
@@ -459,6 +554,7 @@ export async function runDocumentTranslation(
       translatedText: "",
       error: message,
       skipReason: undefined,
+      ...(item.fuzzyMatch ? { tmMatch: item.fuzzyMatch } : {}),
     });
     const dupes = duplicatesByKey.get(item.cacheKey);
     if (dupes && dupes.length > 0) {
@@ -469,6 +565,7 @@ export async function runDocumentTranslation(
           translatedText: "",
           error: message,
           skipReason: undefined,
+          ...(d.fuzzyMatch ? { tmMatch: d.fuzzyMatch } : {}),
         });
       }
       duplicatesByKey.delete(item.cacheKey);
@@ -476,7 +573,11 @@ export async function runDocumentTranslation(
   };
 
   let nextBatchIdx = 0;
-  const workerCount = Math.max(1, Math.min(4, options.concurrency, batches.length || 1));
+  // When LLM context window is active, process batches in chronological order so each batch
+  // receives the last 2–3 translated sentences from the preceding batch for pronoun/tone consistency.
+  const effectiveConcurrency =
+    contextWindowSize > 0 && batches.length > 1 ? 1 : options.concurrency;
+  const workerCount = Math.max(1, Math.min(4, effectiveConcurrency, batches.length || 1));
 
   const runWorker = async () => {
     while (true) {
@@ -494,14 +595,23 @@ export async function runDocumentTranslation(
           translatedText: "",
           error: null,
           skipReason: undefined,
+          ...(item.fuzzyMatch ? { tmMatch: item.fuzzyMatch } : {}),
         });
       }
+
+      const activeContextWindow =
+        contextWindowSize > 0 && rollingContext.length > 0
+          ? rollingContext.slice(-contextWindowSize)
+          : undefined;
+      const callContext: TranslateCallContext | undefined = activeContextWindow
+        ? { contextWindow: activeContextWindow }
+        : undefined;
 
       try {
         const prompt = buildBatchPromptText(batch.items);
         apiCalls++;
-        onStatsUpdate?.({ cacheHits, apiCalls });
-        const rawBatchOut = await translateWithRetry(translate, prompt, signal);
+        onStatsUpdate?.({ cacheHits, tmHits, apiCalls });
+        const rawBatchOut = await translateWithRetry(translate, prompt, callContext, signal);
         const parsed = parseBatchResponse(rawBatchOut, batch.items.length);
 
         if (parsed) {
@@ -517,8 +627,17 @@ export async function runDocumentTranslation(
           if (waitIfPaused) await waitIfPaused();
           try {
             apiCalls++;
-            onStatsUpdate?.({ cacheHits, apiCalls });
-            const singleOut = await translateWithRetry(translate, item.maskedText, signal);
+            onStatsUpdate?.({ cacheHits, tmHits, apiCalls });
+            const itemCtx =
+              contextWindowSize > 0 && rollingContext.length > 0
+                ? { contextWindow: rollingContext.slice(-contextWindowSize) }
+                : undefined;
+            const singleOut = await translateWithRetry(
+              translate,
+              item.maskedText,
+              itemCtx,
+              signal
+            );
             applyItemSuccess(item, singleOut);
           } catch (singleErr) {
             if (signal?.aborted) return;
@@ -543,6 +662,8 @@ export async function runDocumentTranslation(
     skipped,
     errors,
     cacheHits,
+    tmHits,
+    fuzzySuggestions,
     apiCalls,
     aborted: Boolean(signal?.aborted),
   };

@@ -8,8 +8,40 @@ import type {
   PdfExportLayoutMode,
   PdfParseOptions,
 } from "@/types/documents";
-import { buildDocxFromSegments, exportTranslatedDocx, parseDocxDocument } from "@/lib/documents/docxFormat";
+import {
+  buildDocxFromSegments,
+  exportTranslatedDocx,
+  parseDocxDocument,
+} from "@/lib/documents/docxFormat";
 import { exportTranslatedPdf, parsePdfDocument } from "@/lib/documents/pdfFormat";
+import {
+  createSampleEpub,
+  exportTranslatedEpub,
+  parseEpubDocument,
+} from "@/lib/documents/epubFormat";
+import {
+  createSampleAss,
+  parseAssDocument,
+  serializeAssDocument,
+} from "@/lib/documents/assFormat";
+import {
+  createSampleMarkdown,
+  parseMarkdownDocument,
+  serializeMarkdownDocument,
+} from "@/lib/documents/markdownFormat";
+import {
+  createSampleDevI18n,
+  parseJsonI18nDocument,
+  parsePoDocument,
+  parseTomlDocument,
+  parseYamlDocument,
+  serializeStructuredI18nDocument,
+} from "@/lib/documents/devI18nFormats";
+import {
+  createSampleXlsx,
+  exportTranslatedXlsx,
+  parseXlsxDocument,
+} from "@/lib/documents/xlsxFormat";
 import { parseSubtitleDocument, serializeSubtitleDocument } from "@/lib/documents/subtitleFormat";
 import { buildRawTimingLine } from "@/lib/documents/subtitleEditorEngine";
 import { parseTxtDocument, serializeTxtDocument } from "@/lib/documents/txtFormat";
@@ -20,6 +52,15 @@ export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024; // 25 MB hard safety cap
 const MIME_BY_FORMAT: Record<ExportFormat, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pdf: "application/pdf",
+  epub: "application/epub+zip",
+  ass: "text/x-ssa;charset=utf-8",
+  ssa: "text/x-ssa;charset=utf-8",
+  md: "text/markdown;charset=utf-8",
+  json: "application/json;charset=utf-8",
+  po: "text/x-gettext-translation;charset=utf-8",
+  yaml: "application/x-yaml;charset=utf-8",
+  toml: "application/toml;charset=utf-8",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   txt: "text/plain;charset=utf-8",
   srt: "application/x-subrip;charset=utf-8",
   vtt: "text/vtt;charset=utf-8",
@@ -32,10 +73,23 @@ export function detectDocumentFormat(fileName: string): DocumentFormat | null {
   const ext = lower.slice(dot + 1);
   if (ext === "docx") return "docx";
   if (ext === "pdf") return "pdf";
-  if (ext === "txt" || ext === "md" || ext === "markdown") return "txt";
+  if (ext === "epub") return "epub";
+  if (ext === "ass") return "ass";
+  if (ext === "ssa") return "ssa";
+  if (ext === "md" || ext === "markdown") return "md";
+  if (ext === "json") return "json";
+  if (ext === "po" || ext === "pot") return "po";
+  if (ext === "yaml" || ext === "yml") return "yaml";
+  if (ext === "toml") return "toml";
+  if (ext === "xlsx") return "xlsx";
+  if (ext === "txt") return "txt";
   if (ext === "srt") return "srt";
   if (ext === "vtt") return "vtt";
   return null;
+}
+
+export function isSubtitleDocumentFormat(format: DocumentFormat): boolean {
+  return format === "srt" || format === "vtt" || format === "ass" || format === "ssa";
 }
 
 export function sanitizeExportFileName(
@@ -78,7 +132,7 @@ export function formatFileSize(bytes: number): string {
 
 export function computeDocumentMetrics(
   doc: ParsedDocument | null,
-  extra?: { cacheHits?: number; apiCalls?: number; elapsedMs?: number }
+  extra?: { cacheHits?: number; tmHits?: number; apiCalls?: number; elapsedMs?: number }
 ): DocumentMetrics {
   if (!doc) {
     return {
@@ -91,6 +145,7 @@ export function computeDocumentMetrics(
       totalWords: 0,
       totalChars: 0,
       cacheHits: extra?.cacheHits ?? 0,
+      tmHits: extra?.tmHits ?? 0,
       apiCalls: extra?.apiCalls ?? 0,
       elapsedMs: extra?.elapsedMs ?? 0,
     };
@@ -125,6 +180,7 @@ export function computeDocumentMetrics(
     totalWords,
     totalChars,
     cacheHits: extra?.cacheHits ?? 0,
+    tmHits: extra?.tmHits ?? 0,
     apiCalls: extra?.apiCalls ?? 0,
     elapsedMs: extra?.elapsedMs ?? 0,
   };
@@ -157,20 +213,37 @@ export async function parseDocumentFile(
       translateNow(
         "ui_documents.err_unsupported_format",
         undefined,
-        "Unsupported format. Upload DOCX, PDF, TXT, SRT, or VTT files."
+        "Unsupported format. Upload DOCX, PDF, EPUB, ASS/SSA, MD, JSON, PO, YAML, TOML, XLSX, TXT, SRT, or VTT files."
       )
     );
   }
 
-  if (format === "docx") {
-    return parseDocxDocument(fileName, bytes);
-  }
-  if (format === "pdf") {
-    return parsePdfDocument(fileName, bytes, options);
-  }
+  if (format === "docx") return parseDocxDocument(fileName, bytes);
+  if (format === "pdf") return parsePdfDocument(fileName, bytes, options);
+  if (format === "epub") return parseEpubDocument(fileName, bytes);
+  if (format === "xlsx") return parseXlsxDocument(fileName, bytes);
 
   const decoder = new TextDecoder("utf-8", { fatal: false });
   const text = decoder.decode(bytes);
+
+  if (format === "ass" || format === "ssa") {
+    return parseAssDocument(fileName, bytes.byteLength, text, format);
+  }
+  if (format === "md") {
+    return parseMarkdownDocument(fileName, bytes.byteLength, text);
+  }
+  if (format === "json") {
+    return parseJsonI18nDocument(fileName, bytes.byteLength, text);
+  }
+  if (format === "po") {
+    return parsePoDocument(fileName, bytes.byteLength, text);
+  }
+  if (format === "yaml") {
+    return parseYamlDocument(fileName, bytes.byteLength, text);
+  }
+  if (format === "toml") {
+    return parseTomlDocument(fileName, bytes.byteLength, text);
+  }
   if (format === "txt") {
     return parseTxtDocument(fileName, bytes.byteLength, text);
   }
@@ -197,6 +270,16 @@ export async function exportTranslatedDocument(
     return { bytes, fileName, mimeType, warnings: [] };
   }
 
+  if (exportFormat === "epub") {
+    const bytes = await exportTranslatedEpub(doc, bilingual);
+    return { bytes, fileName, mimeType, warnings: [] };
+  }
+
+  if (exportFormat === "xlsx") {
+    const bytes = await exportTranslatedXlsx(doc, bilingual);
+    return { bytes, fileName, mimeType, warnings: [] };
+  }
+
   if (exportFormat === "pdf") {
     const { bytes, warnings } = await exportTranslatedPdf(doc, bilingual, {
       layoutMode: options?.pdfLayoutMode ?? "preserve-layout",
@@ -204,6 +287,32 @@ export async function exportTranslatedDocument(
       pageNumbers: options?.pageNumbers,
     });
     return { bytes, fileName, mimeType, warnings };
+  }
+
+  if (exportFormat === "ass" || exportFormat === "ssa") {
+    const text = serializeAssDocument(
+      doc,
+      bilingual,
+      options?.subtitleBilingualOrder ?? "translation-first"
+    );
+    return { bytes: encoder.encode(text), fileName, mimeType, warnings: [] };
+  }
+
+  if (exportFormat === "md") {
+    const text = serializeMarkdownDocument(doc, bilingual);
+    return { bytes: encoder.encode(text), fileName, mimeType, warnings: [] };
+  }
+
+  if (
+    exportFormat === "json" ||
+    exportFormat === "po" ||
+    exportFormat === "yaml" ||
+    exportFormat === "toml"
+  ) {
+    const targetDoc: ParsedDocument =
+      doc.format === exportFormat ? doc : { ...doc, format: exportFormat, structuredMeta: undefined };
+    const text = serializeStructuredI18nDocument(targetDoc, bilingual);
+    return { bytes: encoder.encode(text), fileName, mimeType, warnings: [] };
   }
 
   if (exportFormat === "srt" || exportFormat === "vtt") {
@@ -270,6 +379,14 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
   bytes: Uint8Array;
 }> {
   const encoder = new TextEncoder();
+
+  if (format === "epub") return createSampleEpub();
+  if (format === "ass" || format === "ssa") return createSampleAss();
+  if (format === "md") return createSampleMarkdown();
+  if (format === "json" || format === "po" || format === "yaml" || format === "toml") {
+    return createSampleDevI18n(format);
+  }
+  if (format === "xlsx") return createSampleXlsx();
 
   if (format === "srt") {
     const srt = [
@@ -393,14 +510,12 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
   }
 
   // Real 3-page binary PDF sample with vector header, two-column technical layout, and summary card
-  // to demonstrate full multi-page navigation, page-range export, and Unicode layout-aware reconstruction
   const samplePdf = await PDFDocument.create();
   samplePdf.setTitle("guia_usuario_demo.pdf");
   samplePdf.setCreator("Hibi Multi-Page Sample Builder");
   const helv = await samplePdf.embedFont(StandardFonts.Helvetica);
   const helvBold = await samplePdf.embedFont(StandardFonts.HelveticaBold);
 
-  // Page 1: Cover & overview with vector banner + bordered summary box
   const page1 = samplePdf.addPage([595.28, 841.89]);
   page1.drawRectangle({
     x: 0,
@@ -453,7 +568,6 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
     { x: 52, y: 556, size: 10.5, font: helv, color: rgb(0.18, 0.21, 0.28) }
   );
 
-  // Page 2: Genuine two-column technical layout
   const page2 = samplePdf.addPage([595.28, 841.89]);
   page2.drawRectangle({
     x: 0,
@@ -475,7 +589,6 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
     thickness: 0.75,
     color: rgb(0.86, 0.89, 0.94),
   });
-  // Left column
   page2.drawText("Column Detection", {
     x: 52,
     y: 740,
@@ -504,7 +617,6 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
     font: helv,
     color: rgb(0.16, 0.2, 0.28),
   });
-  // Right column
   page2.drawText("Page-Range Export", {
     x: 318,
     y: 740,
@@ -534,7 +646,6 @@ export async function createSampleDocument(format: DocumentFormat): Promise<{
     color: rgb(0.16, 0.2, 0.28),
   });
 
-  // Page 3: Summary & bilingual verification page
   const page3 = samplePdf.addPage([595.28, 841.89]);
   page3.drawRectangle({
     x: 0,

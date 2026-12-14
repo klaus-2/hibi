@@ -28,6 +28,8 @@ interface DocumentSegmentRowProps {
   onEditTiming?: (segmentId: string, nextStartMs: number, nextEndMs: number) => void;
   onRetranslate: (segmentId: string) => void;
   onCopy: (text: string) => void;
+  onApplyTmMatch?: (segmentId: string, targetText: string, entryId: string) => void;
+  onCommitToTm?: (segmentId: string) => void;
 }
 
 export const DocumentSegmentRow = memo(function DocumentSegmentRow({
@@ -39,6 +41,8 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
   onEditTiming,
   onRetranslate,
   onCopy,
+  onApplyTmMatch,
+  onCommitToTm,
 }: DocumentSegmentRowProps) {
   const [copied, setCopied] = useState(false);
   const [editingSource, setEditingSource] = useState(false);
@@ -299,6 +303,15 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
                 · {subtitleAudit.lineCount}L · {subtitleAudit.maxLineChars}/{SUBTITLE_MAX_LINE_CHARS}
               </span>
             ) : null}
+
+            {segment.tmMatch?.applied ? (
+              <span
+                title={segment.tmMatch.matchedSource}
+                className="font-mono tabular-nums text-[var(--hibi-accent-text)]"
+              >
+                · TM {segment.tmMatch.score}%
+              </span>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1">
@@ -335,11 +348,49 @@ export const DocumentSegmentRow = memo(function DocumentSegmentRow({
           <p className="text-[11px] text-rose-400">{segment.error}</p>
         ) : null}
 
+        {segment.tmMatch &&
+        !segment.tmMatch.applied &&
+        segment.tmMatch.score >= 80 &&
+        segment.translatedText.trim() !== segment.tmMatch.matchedTarget.trim() &&
+        onApplyTmMatch ? (
+          <div
+            data-testid={`tm-suggestion-${segment.index + 1}`}
+            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--hibi-border)] bg-[var(--hibi-surface)]/80 px-2.5 py-1.5 text-[11px]"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="font-mono font-medium tabular-nums text-[var(--hibi-accent-text)]">
+                {translateNow("ui_documents.tm_suggestion_label", { score: segment.tmMatch.score })}
+              </span>
+              <span className="mx-1.5 text-[var(--hibi-text-muted)]">·</span>
+              <span className="text-[var(--hibi-text)]">{segment.tmMatch.matchedTarget}</span>
+            </div>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                onApplyTmMatch(
+                  segment.id,
+                  segment.tmMatch?.matchedTarget ?? "",
+                  segment.tmMatch?.entryId ?? ""
+                )
+              }
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--hibi-accent-text)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] disabled:opacity-40"
+            >
+              {translateNow("ui_documents.tm_apply_btn")}
+            </button>
+          </div>
+        ) : null}
+
         <textarea
           data-translation-input="true"
           data-testid={`segment-translation-${segment.index + 1}`}
           value={segment.translatedText}
           onChange={(e) => onEdit(segment.id, e.target.value)}
+          onBlur={() => {
+            if (segment.edited && segment.translatedText.trim()) {
+              onCommitToTm?.(segment.id);
+            }
+          }}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
               e.preventDefault();

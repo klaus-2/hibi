@@ -218,8 +218,8 @@ export async function invoke<T = unknown>(
       const { invokeWebRuntime } = await loadWebRuntimeModule();
       rawResult = await invokeWebRuntime<T>(cmd, dispatchArgs);
     }
-  } else if (dispatchArgs && "signal" in dispatchArgs) {
-    const { signal: _omitted, ...serializable } = dispatchArgs;
+  } else if (dispatchArgs && ("signal" in dispatchArgs || "contextWindow" in dispatchArgs)) {
+    const { signal: _omitted, contextWindow: _ctxOmitted, ...serializable } = dispatchArgs;
     rawResult = await tauriInvoke<T>(cmd, serializable);
   } else {
     rawResult = await tauriInvoke<T>(cmd, dispatchArgs);

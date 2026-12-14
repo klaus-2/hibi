@@ -16,6 +16,12 @@ import {
   type TranslationCacheLookupKey,
 } from "@/lib/cache/translationCache";
 import {
+  RequestCoalescer,
+  buildTranslationCoalesceKey,
+  type RequestCoalescerStats,
+  type TranslationCoalesceContextPair,
+} from "@/lib/resilience/requestCoalescer";
+import {
   restoreGlossaryInTranslation,
   type GlossaryTranslationPlan,
 } from "@/lib/glossary/glossaryEngine";
@@ -146,10 +152,46 @@ function extractTranslateCacheKey(args?: Record<string, unknown>): TranslationCa
   return { serviceId, fromLang, toLang, text };
 }
 
+function extractContextWindowPairs(
+  args?: Record<string, unknown>
+): TranslationCoalesceContextPair[] | undefined {
+  if (!args || !Array.isArray(args.contextWindow)) return undefined;
+  const pairs: TranslationCoalesceContextPair[] = [];
+  for (const item of args.contextWindow) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.source === "string" && typeof rec.target === "string") {
+      pairs.push({ source: rec.source, target: rec.target });
+    }
+  }
+  return pairs.length > 0 ? pairs : undefined;
+}
+
 function isTranslationOutputLike(value: unknown): value is TranslationOutput {
   if (!value || typeof value !== "object") return false;
   const obj = value as Record<string, unknown>;
   return typeof obj.translation === "string" && "error" in obj;
+}
+
+/**
+ * Shared in-flight translation coalescer deduplicating identical concurrent requests
+ * across `invoke("translate_text", ...)` and `invokeTranslateStream(...)`
+ * (TranslateView, PopupWindow, FloatingPopupPreview, DocumentsView, BatchTranslateView, OCR).
+ *
+ * Uses a 30ms abort-grace window so rapid abort-then-redispatch sequences (e.g., double-click
+ * or overlapping hotkeys on identical text) reclaim the live upstream request instead of
+ * cancelling and spending quota twice.
+ */
+export const translationRequestCoalescer = new RequestCoalescer<
+  TranslationOutput,
+  TranslateStreamProgress
+>({
+  abortGraceMs: 30,
+  cloneResult: (output) => ({ ...output }),
+});
+
+export function getTranslationCoalescerStats(): RequestCoalescerStats {
+  return translationRequestCoalescer.getStats();
 }
 
 export async function invoke<T = unknown>(
@@ -194,23 +236,90 @@ export async function invoke<T = unknown>(
     };
   }
 
-  let rawResult: T;
   const localRoute =
     cmd === "translate_text" && dispatchArgs
       ? shouldRouteToLocalNmt(Number(dispatchArgs.serviceId ?? 1))
       : { useLocal: false, failover: false };
 
-  if (localRoute.useLocal && dispatchArgs) {
-    const out = await runDirectLocalNmt({
-      serviceId: Number(dispatchArgs.serviceId ?? LOCAL_NMT_SERVICE_ID),
-      text: String(dispatchArgs.text ?? ""),
-      fromLang: Number(dispatchArgs.fromLang ?? 1),
-      toLang: Number(dispatchArgs.toLang ?? 44),
-      failover: localRoute.failover,
-      signal: dispatchArgs.signal instanceof AbortSignal ? dispatchArgs.signal : undefined,
+  if (cmd === "translate_text" && translateCacheKey && dispatchArgs) {
+    const callerSignal =
+      dispatchArgs.signal instanceof AbortSignal ? dispatchArgs.signal : undefined;
+    const contextWindow = extractContextWindowPairs(dispatchArgs);
+    const coalesceKey = buildTranslationCoalesceKey({
+      serviceId: translateCacheKey.serviceId,
+      fromLang: translateCacheKey.fromLang,
+      toLang: translateCacheKey.toLang,
+      text: translateCacheKey.text,
+      glossaryFingerprint: translateCacheKey.glossaryFingerprint,
+      contextWindow,
+      bypassCache,
+      extraScope: localRoute.useLocal
+        ? localRoute.failover
+          ? "local-failover"
+          : "local"
+        : undefined,
     });
-    rawResult = out as unknown as T;
-  } else if (!isRealTauriRuntime()) {
+
+    const coalescedResult = await translationRequestCoalescer.run(
+      coalesceKey,
+      async ({ signal: sharedSignal }) => {
+        const sharedDispatchArgs: Record<string, unknown> = {
+          ...dispatchArgs,
+          signal: sharedSignal,
+        };
+        let upstreamResult: TranslationOutput;
+        if (localRoute.useLocal) {
+          upstreamResult = await runDirectLocalNmt({
+            serviceId: Number(sharedDispatchArgs.serviceId ?? LOCAL_NMT_SERVICE_ID),
+            text: String(sharedDispatchArgs.text ?? ""),
+            fromLang: Number(sharedDispatchArgs.fromLang ?? 1),
+            toLang: Number(sharedDispatchArgs.toLang ?? 44),
+            failover: localRoute.failover,
+            signal: sharedSignal,
+          });
+        } else if (!isRealTauriRuntime()) {
+          const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
+          if (mockInvoke) {
+            upstreamResult = await mockInvoke<TranslationOutput>(cmd, sharedDispatchArgs);
+          } else {
+            const { invokeWebRuntime } = await loadWebRuntimeModule();
+            upstreamResult = await invokeWebRuntime<TranslationOutput>(cmd, sharedDispatchArgs);
+          }
+        } else {
+          const { signal: _omitted, contextWindow: _ctxOmitted, ...serializable } =
+            sharedDispatchArgs;
+          upstreamResult = await tauriInvoke<TranslationOutput>(cmd, serializable);
+        }
+
+        const restoredResult: TranslationOutput =
+          glossaryPlan &&
+          glossaryPlan.appliedCount > 0 &&
+          isTranslationOutputLike(upstreamResult) &&
+          upstreamResult.translation
+            ? {
+                ...upstreamResult,
+                translation: restoreGlossaryInTranslation(
+                  upstreamResult.translation,
+                  glossaryPlan
+                ),
+                glossary_applied_count: glossaryPlan.appliedCount,
+              }
+            : upstreamResult;
+
+        if (isTranslationOutputLike(restoredResult)) {
+          storeCachedTranslation(translateCacheKey, restoredResult);
+        }
+        interceptUsageTracking("translate_text", sharedDispatchArgs, restoredResult);
+        return restoredResult;
+      },
+      { signal: callerSignal }
+    );
+
+    return coalescedResult as unknown as T;
+  }
+
+  let rawResult: T;
+  if (!isRealTauriRuntime()) {
     const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
     if (mockInvoke) {
       rawResult = await mockInvoke<T>(cmd, dispatchArgs);
@@ -228,28 +337,10 @@ export async function invoke<T = unknown>(
   // 2. Automatic `onOCR` post-processing for all OCR entry points
   const ocrResult = await interceptOcrInvokeResult<T>(cmd, args, rawResult);
 
-  // 2b. Restore glossary tokens in translation output
-  const finalResult: T =
-    glossaryPlan &&
-    glossaryPlan.appliedCount > 0 &&
-    isTranslationOutputLike(ocrResult) &&
-    ocrResult.translation
-      ? ({
-          ...ocrResult,
-          translation: restoreGlossaryInTranslation(ocrResult.translation, glossaryPlan),
-          glossary_applied_count: glossaryPlan.appliedCount,
-        } as unknown as T)
-      : (ocrResult as T);
+  // 3. Automatic non-blocking per-provider usage & quota tracking (only on real non-cached calls)
+  interceptUsageTracking(cmd, dispatchArgs, ocrResult);
 
-  // 3. Persist successful translate_text result in local cache for instant reuse
-  if (translateCacheKey && isTranslationOutputLike(finalResult)) {
-    storeCachedTranslation(translateCacheKey, finalResult);
-  }
-
-  // 4. Automatic non-blocking per-provider usage & quota tracking (only on real non-cached calls)
-  interceptUsageTracking(cmd, dispatchArgs, finalResult);
-
-  return finalResult;
+  return ocrResult;
 }
 
 export interface TranslateStreamParams {
@@ -347,18 +438,6 @@ export async function invokeTranslateStream(
       ? glossaryPlan.maskedText
       : params.text;
 
-  const projector = new StreamingGlossaryProjector(glossaryPlan);
-  const emitDelta = (delta: string, ttftMs: number, chunkCount: number) => {
-    if (!delta || params.signal?.aborted) return;
-    const projected = projector.push(delta);
-    callbacks.onProgress?.({
-      text: projected,
-      delta,
-      ttftMs,
-      chunkCount,
-    });
-  };
-
   const dispatchArgs: Record<string, unknown> = {
     serviceId: params.serviceId,
     text: dispatchedText,
@@ -366,92 +445,126 @@ export async function invokeTranslateStream(
     toLang: params.toLang,
   };
 
-  let rawResult: TranslationOutput;
   const localStreamRoute = shouldRouteToLocalNmt(params.serviceId);
-  if (localStreamRoute.useLocal) {
-    rawResult = await runDirectLocalNmt({
-      serviceId: params.serviceId,
-      text: dispatchedText,
-      fromLang: params.fromLang,
-      toLang: params.toLang,
-      failover: localStreamRoute.failover,
-      signal: params.signal,
-      onDelta: emitDelta,
-    });
-  } else if (isRealTauriRuntime()) {
-    const streamId = generateStreamId();
-    const channel = new Channel<TauriTranslationStreamEvent>();
-    channel.onmessage = (msg) => {
-      if (msg.event === "delta") {
-        emitDelta(msg.data.delta, msg.data.ttftMs, msg.data.chunkCount);
-      }
-    };
+  const coalesceKey = buildTranslationCoalesceKey({
+    serviceId: params.serviceId,
+    fromLang: params.fromLang,
+    toLang: params.toLang,
+    text: params.text,
+    glossaryFingerprint: translateCacheKey?.glossaryFingerprint,
+    bypassCache,
+    extraScope: localStreamRoute.useLocal
+      ? localStreamRoute.failover
+        ? "local-failover"
+        : "local"
+      : undefined,
+  });
 
-    const onAbort = () => {
-      void tauriInvoke("cancel_translation_stream", { streamId }).catch(() => {});
-    };
-    if (params.signal) {
-      params.signal.addEventListener("abort", onAbort, { once: true });
-    }
+  return translationRequestCoalescer.run(
+    coalesceKey,
+    async ({ signal: sharedSignal, emitProgress }) => {
+      const projector = new StreamingGlossaryProjector(glossaryPlan);
+      const emitDelta = (delta: string, ttftMs: number, chunkCount: number) => {
+        if (!delta || sharedSignal.aborted) return;
+        const projected = projector.push(delta);
+        emitProgress({
+          text: projected,
+          delta,
+          ttftMs,
+          chunkCount,
+        });
+      };
 
-    try {
-      rawResult = await tauriInvoke<TranslationOutput>("translate_text_stream", {
-        streamId,
-        serviceId: params.serviceId,
-        text: dispatchedText,
-        fromLang: params.fromLang,
-        toLang: params.toLang,
-        onEvent: channel,
-      });
-    } finally {
-      if (params.signal) {
-        params.signal.removeEventListener("abort", onAbort);
-      }
-    }
-
-    if (params.signal?.aborted) {
-      throw new DOMException("Translation stream aborted.", "AbortError");
-    }
-  } else {
-    const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
-    if (mockInvoke) {
-      rawResult = await mockInvoke<TranslationOutput>("translate_text", dispatchArgs);
-    } else {
-      const { streamTranslateWebRuntime } = await loadWebRuntimeModule();
-      rawResult = await streamTranslateWebRuntime(
-        {
+      let rawResult: TranslationOutput;
+      if (localStreamRoute.useLocal) {
+        rawResult = await runDirectLocalNmt({
           serviceId: params.serviceId,
           text: dispatchedText,
           fromLang: params.fromLang,
           toLang: params.toLang,
-          signal: params.signal,
-        },
-        ({ delta, ttftMs, chunkCount }) => {
-          emitDelta(delta, ttftMs, chunkCount);
+          failover: localStreamRoute.failover,
+          signal: sharedSignal,
+          onDelta: emitDelta,
+        });
+      } else if (isRealTauriRuntime()) {
+        const streamId = generateStreamId();
+        const channel = new Channel<TauriTranslationStreamEvent>();
+        channel.onmessage = (msg) => {
+          if (msg.event === "delta") {
+            emitDelta(msg.data.delta, msg.data.ttftMs, msg.data.chunkCount);
+          }
+        };
+
+        const onAbort = () => {
+          void tauriInvoke("cancel_translation_stream", { streamId }).catch(() => {});
+        };
+        sharedSignal.addEventListener("abort", onAbort, { once: true });
+
+        try {
+          rawResult = await tauriInvoke<TranslationOutput>("translate_text_stream", {
+            streamId,
+            serviceId: params.serviceId,
+            text: dispatchedText,
+            fromLang: params.fromLang,
+            toLang: params.toLang,
+            onEvent: channel,
+          });
+        } finally {
+          sharedSignal.removeEventListener("abort", onAbort);
         }
-      );
+
+        if (sharedSignal.aborted) {
+          throw new DOMException("Translation stream aborted.", "AbortError");
+        }
+      } else {
+        const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
+        if (mockInvoke) {
+          rawResult = await mockInvoke<TranslationOutput>("translate_text", {
+            ...dispatchArgs,
+            signal: sharedSignal,
+          });
+        } else {
+          const { streamTranslateWebRuntime } = await loadWebRuntimeModule();
+          rawResult = await streamTranslateWebRuntime(
+            {
+              serviceId: params.serviceId,
+              text: dispatchedText,
+              fromLang: params.fromLang,
+              toLang: params.toLang,
+              signal: sharedSignal,
+            },
+            ({ delta, ttftMs, chunkCount }) => {
+              emitDelta(delta, ttftMs, chunkCount);
+            }
+          );
+        }
+      }
+
+      const finalResult: TranslationOutput =
+        glossaryPlan &&
+        glossaryPlan.appliedCount > 0 &&
+        isTranslationOutputLike(rawResult) &&
+        rawResult.translation
+          ? {
+              ...rawResult,
+              translation: projector.finish(rawResult.translation),
+              glossary_applied_count: glossaryPlan.appliedCount,
+            }
+          : rawResult;
+
+      if (translateCacheKey && isTranslationOutputLike(finalResult)) {
+        storeCachedTranslation(translateCacheKey, finalResult);
+      }
+
+      interceptUsageTracking("translate_text", dispatchArgs, finalResult);
+
+      return finalResult;
+    },
+    {
+      signal: params.signal,
+      onProgress: callbacks.onProgress,
     }
-  }
-
-  const finalResult: TranslationOutput =
-    glossaryPlan &&
-    glossaryPlan.appliedCount > 0 &&
-    isTranslationOutputLike(rawResult) &&
-    rawResult.translation
-      ? {
-          ...rawResult,
-          translation: projector.finish(rawResult.translation),
-          glossary_applied_count: glossaryPlan.appliedCount,
-        }
-      : rawResult;
-
-  if (translateCacheKey && isTranslationOutputLike(finalResult)) {
-    storeCachedTranslation(translateCacheKey, finalResult);
-  }
-
-  interceptUsageTracking("translate_text", dispatchArgs, finalResult);
-
-  return finalResult;
+  );
 }
 
 export async function listen<T = unknown>(

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,6 +62,10 @@ import {
   type SystemHealthSnapshot,
 } from "./src/lib/resilience/healthCheck";
 import { sharedRequestPacer } from "./src/lib/resilience/requestPacer";
+import {
+  RequestCoalescer,
+  buildTranslationCoalesceKey,
+} from "./src/lib/resilience/requestCoalescer";
 import {
   sanitizeGoogleDomainSuffix,
   sharedGoogleFreeHealth,
@@ -698,6 +703,10 @@ async function createServer() {
     }
   });
 
+  const serverTranslateCoalescer = new RequestCoalescer<unknown>({ abortGraceMs: 0 });
+  const hashScopeSecret = (raw: string): string =>
+    createHash("sha256").update(raw).digest("hex").slice(0, 16);
+
   app.post("/api/services/translate", async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -709,43 +718,69 @@ async function createServer() {
         res.status(400).json({ error: "Invalid translation parameters." });
         return;
       }
-      if (serviceId === LOCAL_NMT_SERVICE_ID) {
-        const languages = readJsonAsset<{ id: number; code: string }[]>("languages.json", []);
-        const fromCode = resolveHibiLangIdToNmtCode(fromLang, languages);
-        const toCode = resolveHibiLangIdToNmtCode(toLang, languages);
-        const nmt = await translateLocalNmt({ text, fromCode, toCode });
-        res.json({
-          service_id: LOCAL_NMT_SERVICE_ID,
-          service_name: LOCAL_NMT_SERVICE_META.name,
-          translation: nmt.translation,
-          source_language: fromLang,
-          target_language: toLang,
-          data: `${nmt.backendLabel} · ${nmt.latencyMs}ms`,
-          service_link: "",
-          error: null,
-        });
-        return;
-      }
-      const out = await runLegacyService(ASSETS_DIR, {
+
+      const preferredDomain =
+        typeof body.preferredDomain === "string" ? body.preferredDomain : "com";
+      const myMemoryEmail =
+        typeof body.myMemoryEmail === "string"
+          ? body.myMemoryEmail.trim().slice(0, 254)
+          : undefined;
+      const libreTranslateUrl =
+        typeof body.libreTranslateUrl === "string"
+          ? body.libreTranslateUrl.trim().slice(0, 512)
+          : undefined;
+      const libreTranslateApiKey =
+        typeof body.libreTranslateApiKey === "string"
+          ? body.libreTranslateApiKey.trim().slice(0, 512)
+          : undefined;
+
+      const extraScope = [
+        `dom:${preferredDomain}`,
+        myMemoryEmail ? `mm:${hashScopeSecret(myMemoryEmail)}` : "",
+        libreTranslateUrl
+          ? `lt:${hashScopeSecret(`${libreTranslateUrl}|${libreTranslateApiKey ?? ""}`)}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(",");
+
+      const coalesceKey = buildTranslationCoalesceKey({
         serviceId,
-        text,
         fromLang,
         toLang,
-        capability: CAP_TRANSLATE,
-        preferredDomain: typeof body.preferredDomain === "string" ? body.preferredDomain : "com",
-        resilience: parseResilienceFromBody(body),
-        myMemoryEmail:
-          typeof body.myMemoryEmail === "string"
-            ? body.myMemoryEmail.trim().slice(0, 254)
-            : undefined,
-        libreTranslateUrl:
-          typeof body.libreTranslateUrl === "string"
-            ? body.libreTranslateUrl.trim().slice(0, 512)
-            : undefined,
-        libreTranslateApiKey:
-          typeof body.libreTranslateApiKey === "string"
-            ? body.libreTranslateApiKey.trim().slice(0, 512)
-            : undefined,
+        text,
+        extraScope,
+      });
+
+      const out = await serverTranslateCoalescer.run(coalesceKey, async () => {
+        if (serviceId === LOCAL_NMT_SERVICE_ID) {
+          const languages = readJsonAsset<{ id: number; code: string }[]>("languages.json", []);
+          const fromCode = resolveHibiLangIdToNmtCode(fromLang, languages);
+          const toCode = resolveHibiLangIdToNmtCode(toLang, languages);
+          const nmt = await translateLocalNmt({ text, fromCode, toCode });
+          return {
+            service_id: LOCAL_NMT_SERVICE_ID,
+            service_name: LOCAL_NMT_SERVICE_META.name,
+            translation: nmt.translation,
+            source_language: fromLang,
+            target_language: toLang,
+            data: `${nmt.backendLabel} · ${nmt.latencyMs}ms`,
+            service_link: "",
+            error: null,
+          };
+        }
+        return runLegacyService(ASSETS_DIR, {
+          serviceId,
+          text,
+          fromLang,
+          toLang,
+          capability: CAP_TRANSLATE,
+          preferredDomain,
+          resilience: parseResilienceFromBody(body),
+          myMemoryEmail,
+          libreTranslateUrl,
+          libreTranslateApiKey,
+        });
       });
       res.json(out);
     } catch (err) {
@@ -789,12 +824,15 @@ async function createServer() {
       }
       const sourceLang = typeof body.sourceLang === "string" ? body.sourceLang.slice(0, 16) : "auto";
       const targetLang = typeof body.targetLang === "string" ? body.targetLang.slice(0, 16) : "PT-BR";
-      const out = await translateWithDeepLFreeOneshot({
-        text,
-        sourceLang,
-        targetLang,
-        resilience: parseResilienceFromBody(body),
-      });
+      const key = `deepl-free|${sourceLang}|${targetLang}|${text.replace(/\r\n/g, "\n").trim()}`;
+      const out = await serverTranslateCoalescer.run(key, () =>
+        translateWithDeepLFreeOneshot({
+          text,
+          sourceLang,
+          targetLang,
+          resilience: parseResilienceFromBody(body),
+        })
+      );
       res.json(out);
     } catch (err) {
       sendError(res, err, 502);
@@ -812,13 +850,16 @@ async function createServer() {
       const sourceLang = typeof body.sourceLang === "string" ? body.sourceLang.slice(0, 24) : "auto";
       const targetLang = typeof body.targetLang === "string" ? body.targetLang.slice(0, 24) : "pt-BR";
       const email = typeof body.email === "string" ? body.email.trim().slice(0, 254) : undefined;
-      const out = await translateWithMyMemory({
-        text,
-        sourceLang,
-        targetLang,
-        email,
-        resilience: parseResilienceFromBody(body),
-      });
+      const key = `mymemory|${sourceLang}|${targetLang}|${email ? hashScopeSecret(email) : ""}|${text.replace(/\r\n/g, "\n").trim()}`;
+      const out = await serverTranslateCoalescer.run(key, () =>
+        translateWithMyMemory({
+          text,
+          sourceLang,
+          targetLang,
+          email,
+          resilience: parseResilienceFromBody(body),
+        })
+      );
       res.json(out);
     } catch (err) {
       sendError(res, err, 502);
@@ -844,15 +885,18 @@ async function createServer() {
           ? Math.max(0, Math.min(3, Math.floor(body.alternatives)))
           : 2;
 
-      const out = await translateWithLibreTranslate({
-        text,
-        sourceLang,
-        targetLang,
-        baseUrl,
-        apiKey,
-        alternatives,
-        resilience: parseResilienceFromBody(body),
-      });
+      const key = `libretranslate|${sourceLang}|${targetLang}|${alternatives}|${baseUrl ?? ""}|${apiKey ? hashScopeSecret(apiKey) : ""}|${text.replace(/\r\n/g, "\n").trim()}`;
+      const out = await serverTranslateCoalescer.run(key, () =>
+        translateWithLibreTranslate({
+          text,
+          sourceLang,
+          targetLang,
+          baseUrl,
+          apiKey,
+          alternatives,
+          resilience: parseResilienceFromBody(body),
+        })
+      );
       res.json(out);
     } catch (err) {
       sendError(res, err, 502);
@@ -1048,11 +1092,28 @@ async function createServer() {
           source: pair.source.slice(0, 320),
           target: pair.target.slice(0, 320),
         }));
-      const translation = await runAiTranslation(service, text, sourceLangName, targetLangName, {
-        resilience: parseResilienceFromBody(body),
-        circuitKey: `ai:${service.id}`,
-        ...(contextWindow.length > 0 ? { contextWindow } : {}),
-      });
+      const byokFingerprint = hashScopeSecret(
+        [
+          service.provider,
+          service.baseUrl,
+          service.model,
+          service.systemPrompt ?? "",
+          service.apiKey ?? "",
+        ].join("\u001f")
+      );
+      const ctxPart =
+        contextWindow.length > 0
+          ? contextWindow.map((p) => `${p.source}=>${p.target}`).join("\u001f")
+          : "";
+      const byokCoalesceKey = `byok|${byokFingerprint}|${sourceLangName}|${targetLangName}|${ctxPart}|${text.replace(/\r\n/g, "\n").trim()}`;
+
+      const translation = await serverTranslateCoalescer.run(byokCoalesceKey, () =>
+        runAiTranslation(service, text, sourceLangName, targetLangName, {
+          resilience: parseResilienceFromBody(body),
+          circuitKey: `ai:${service.id}`,
+          ...(contextWindow.length > 0 ? { contextWindow } : {}),
+        })
+      );
       res.json({ translation });
     } catch (err) {
       sendError(res, err, 502);

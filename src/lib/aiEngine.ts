@@ -13,6 +13,11 @@ import {
   type TransformRequest,
 } from "@/lib/textTransform";
 import {
+  buildConsensusSynthesisPrompt,
+  sanitizeConsensusOutput,
+  type ConsensusCandidate,
+} from "@/lib/comparisonIntelligence";
+import {
   parseAzureVisionBoxes,
   parseGoogleVisionBoxes,
   parseMultimodalLlmOcrJson,
@@ -1513,6 +1518,79 @@ export async function runAiTextTransform(
         "ui_errors.ai_empty_response",
         undefined,
         "O provedor retornou uma resposta vazia."
+      )
+    );
+  }
+  return cleaned;
+}
+
+export interface ConsensusSynthesisRequest {
+  sourceText: string;
+  sourceLangName: string;
+  targetLangName: string;
+  candidates: ConsensusCandidate[];
+}
+
+/**
+ * Synthesizes a single natural, accurate Best-of-N translation from N provider
+ * candidate translations using a configured LLM (OpenAI, Claude, Gemini, Ollama, LM Studio, etc.).
+ */
+export async function runAiConsensusSynthesis(
+  service: AiServiceConfig,
+  req: ConsensusSynthesisRequest,
+  ctx?: RequestContext
+): Promise<string> {
+  const validCandidates = req.candidates.filter((c) => c.text.trim().length > 0);
+  if (!req.sourceText.trim() || validCandidates.length < 2) return "";
+
+  const { systemPrompt, userPrompt } = buildConsensusSynthesisPrompt({
+    sourceText: req.sourceText,
+    sourceLangName: req.sourceLangName,
+    targetLangName: req.targetLangName,
+    candidates: validCandidates,
+  });
+
+  if (service.apiFormat === "custom-http") {
+    const raw = await runCustomHttpText(
+      service,
+      {
+        text: userPrompt,
+        prompt: systemPrompt,
+        mode: "consensus",
+        source_lang: req.sourceLangName,
+        target_lang: req.targetLangName,
+        model: service.model,
+      },
+      ctx
+    );
+    const cleaned = sanitizeConsensusOutput(raw);
+    if (!cleaned) {
+      throw new Error(
+        translateNow(
+          "ui_errors.ai_empty_response",
+          undefined,
+          "The provider returned an empty response."
+        )
+      );
+    }
+    return cleaned;
+  }
+
+  const res = await callLlmProvider(
+    service,
+    {
+      systemPrompt,
+      userText: userPrompt,
+    },
+    ctx
+  );
+  const cleaned = sanitizeConsensusOutput(res.text);
+  if (!cleaned) {
+    throw new Error(
+      translateNow(
+        "ui_errors.ai_empty_response",
+        undefined,
+        "The provider returned an empty response."
       )
     );
   }

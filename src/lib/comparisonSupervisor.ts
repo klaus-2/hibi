@@ -1,8 +1,82 @@
 import { translateNow } from "@/lib/i18n/i18nEngine";
+import {
+  computeBackTranslationFidelity,
+  type BackTranslationFidelity,
+  type ConsensusCandidate,
+} from "@/lib/comparisonIntelligence";
 
 export type ComparisonCardStatus = "IDLE" | "LOADING" | "SUCCESS" | "FAILURE";
 
 export type ComparisonErrorKind = "timeout" | "network" | "provider" | "aborted";
+
+export type ConsensusSynthesisMethod =
+  | "llm"
+  | "mbr_sentence_fusion"
+  | "mbr_medoid"
+  | "single";
+
+export interface ComparisonConsensusState {
+  generation: number;
+  status: ComparisonCardStatus;
+  streaming: boolean;
+  text: string;
+  engineLabel: string;
+  isAi: boolean;
+  method: ConsensusSynthesisMethod | null;
+  candidateCount: number;
+  contributors: string[];
+  agreementPercent: number | null;
+  latencyMs: number | null;
+  error: string | null;
+}
+
+export interface ComparisonConsensusRequest {
+  sourceText: string;
+  sourceLangName: string;
+  targetLangName: string;
+  candidates: ConsensusCandidate[];
+  generation: number;
+}
+
+export interface ComparisonConsensusResponse {
+  text: string;
+  engineLabel: string;
+  isAi: boolean;
+  method: ConsensusSynthesisMethod;
+  contributors: string[];
+  agreementPercent: number;
+}
+
+export type ComparisonConsensusExecutor = (
+  req: ComparisonConsensusRequest,
+  signal: AbortSignal,
+  onProgress?: (progress: ComparisonStreamProgress) => void
+) => Promise<ComparisonConsensusResponse>;
+
+export interface ComparisonBackTranslationState {
+  targetKey: string;
+  serviceId: number;
+  serviceName: string;
+  generation: number;
+  status: ComparisonCardStatus;
+  streaming: boolean;
+  translatedInput: string;
+  backTranslation: string;
+  backTargetLang: number;
+  latencyMs: number | null;
+  error: string | null;
+  fidelity: BackTranslationFidelity | null;
+}
+
+export interface RunBackTranslationParams {
+  targetKey: string;
+  serviceId: number;
+  serviceName: string;
+  translatedText: string;
+  originalSourceText: string;
+  fromLang: number;
+  toLang: number;
+}
 
 export const DEFAULT_COMPARISON_TIMEOUT_MS = 30_000;
 
@@ -79,6 +153,8 @@ export interface ComparisonSnapshot {
     idle: number;
     fastestServiceId: number | null;
   };
+  consensus: ComparisonConsensusState;
+  backTranslations: Record<string, ComparisonBackTranslationState>;
 }
 
 export interface DispatchComparisonParams {
@@ -155,6 +231,23 @@ function createIdleCard(
   };
 }
 
+function createIdleConsensus(generation: number): ComparisonConsensusState {
+  return {
+    generation,
+    status: "IDLE",
+    streaming: false,
+    text: "",
+    engineLabel: "",
+    isAi: false,
+    method: null,
+    candidateCount: 0,
+    contributors: [],
+    agreementPercent: null,
+    latencyMs: null,
+    error: null,
+  };
+}
+
 /**
  * Structured-concurrency SupervisorScope for parallel multi-provider translation.
  *
@@ -175,8 +268,12 @@ export class ComparisonSupervisor {
   private fromLang = 1;
   private toLang = 44;
   private cards: ComparisonCardState[] = [];
+  private consensus: ComparisonConsensusState = createIdleConsensus(0);
+  private backTranslations = new Map<string, ComparisonBackTranslationState>();
   private scopeController: AbortController | null = null;
   private childControllers = new Map<number, AbortController>();
+  private consensusController: AbortController | null = null;
+  private backTranslationControllers = new Map<string, AbortController>();
   private listeners = new Set<SnapshotListener>();
 
   constructor(options: {
@@ -200,6 +297,18 @@ export class ComparisonSupervisor {
   public getSnapshot(): ComparisonSnapshot {
     const clonedCards = this.cards.map((c) => ({ ...c }));
     const summary = buildSummary(clonedCards);
+    const clonedBackTranslations: Record<string, ComparisonBackTranslationState> = {};
+    for (const [k, v] of this.backTranslations.entries()) {
+      clonedBackTranslations[k] = {
+        ...v,
+        fidelity: v.fidelity
+          ? {
+              ...v.fidelity,
+              spans: v.fidelity.spans.map((s) => ({ ...s })),
+            }
+          : null,
+      };
+    }
     return {
       generation: this.generation,
       sourceText: this.sourceText,
@@ -208,6 +317,11 @@ export class ComparisonSupervisor {
       cards: clonedCards,
       running: summary.loading > 0,
       summary,
+      consensus: {
+        ...this.consensus,
+        contributors: [...this.consensus.contributors],
+      },
+      backTranslations: clonedBackTranslations,
     };
   }
 
@@ -218,11 +332,23 @@ export class ComparisonSupervisor {
     }
   }
 
+  private abortAuxiliaryTasks(): void {
+    if (this.consensusController) {
+      this.consensusController.abort();
+      this.consensusController = null;
+    }
+    for (const ctrl of this.backTranslationControllers.values()) {
+      ctrl.abort();
+    }
+    this.backTranslationControllers.clear();
+  }
+
   private abortCurrentScope(): void {
     for (const ctrl of this.childControllers.values()) {
       ctrl.abort();
     }
     this.childControllers.clear();
+    this.abortAuxiliaryTasks();
     if (this.scopeController) {
       this.scopeController.abort();
       this.scopeController = null;
@@ -267,6 +393,8 @@ export class ComparisonSupervisor {
     this.generation++;
     this.abortCurrentScope();
     this.sourceText = "";
+    this.consensus = createIdleConsensus(this.generation);
+    this.backTranslations.clear();
     if (providers) {
       this.cards = providers.map((p) => createIdleCard(p, this.generation));
     } else {
@@ -322,6 +450,8 @@ export class ComparisonSupervisor {
     this.sourceText = params.text;
     this.fromLang = params.fromLang;
     this.toLang = params.toLang;
+    this.consensus = createIdleConsensus(activeGen);
+    this.backTranslations.clear();
 
     if (!cleanText || params.providers.length === 0) {
       this.cards = params.providers.map((p) => createIdleCard(p, activeGen));
@@ -425,6 +555,371 @@ export class ComparisonSupervisor {
     });
 
     return this.getSnapshot();
+  }
+
+  /**
+   * Runs a Best-of-N consensus synthesis across all available provider translations,
+   * strictly fenced to the current generation so newer translations immediately cancel it.
+   */
+  public async synthesizeConsensus(params: {
+    executor: ComparisonConsensusExecutor;
+    sourceText: string;
+    sourceLangName: string;
+    targetLangName: string;
+    candidates: ConsensusCandidate[];
+  }): Promise<ComparisonConsensusState> {
+    const validCandidates = params.candidates.filter((c) => c.text.trim().length > 0);
+    const activeGen = this.generation;
+
+    if (this.consensusController) {
+      this.consensusController.abort();
+      this.consensusController = null;
+    }
+
+    if (!params.sourceText.trim() || validCandidates.length < 2) {
+      this.consensus = createIdleConsensus(activeGen);
+      this.emit();
+      return this.getSnapshot().consensus;
+    }
+
+    const controller = new AbortController();
+    this.consensusController = controller;
+    const startedAt = this.now();
+    let timedOut = false;
+    let settled = false;
+
+    this.consensus = {
+      generation: activeGen,
+      status: "LOADING",
+      streaming: false,
+      text: "",
+      engineLabel: "",
+      isAi: false,
+      method: null,
+      candidateCount: validCandidates.length,
+      contributors: [],
+      agreementPercent: null,
+      latencyMs: null,
+      error: null,
+    };
+    this.emit();
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        const sec = Math.round(this.timeoutMs / 1000);
+        reject(
+          new Error(
+            translateNow(
+              "ui_translate.comparison_timeout",
+              { seconds: sec },
+              `Request timed out (${sec}s)`
+            )
+          )
+        );
+      }, this.timeoutMs);
+    });
+
+    const handleProgress = (progress: ComparisonStreamProgress) => {
+      if (settled || activeGen !== this.generation || controller.signal.aborted) {
+        return;
+      }
+      this.consensus = {
+        ...this.consensus,
+        generation: activeGen,
+        status: "LOADING",
+        streaming: true,
+        text: progress.text,
+      };
+      this.emit();
+    };
+
+    try {
+      const execPromise = Promise.resolve().then(() =>
+        params.executor(
+          {
+            sourceText: params.sourceText,
+            sourceLangName: params.sourceLangName,
+            targetLangName: params.targetLangName,
+            candidates: validCandidates,
+            generation: activeGen,
+          },
+          controller.signal,
+          handleProgress
+        )
+      );
+      execPromise.catch(() => {});
+
+      const response = await Promise.race([execPromise, timeoutPromise]);
+      if (settled || activeGen !== this.generation || controller.signal.aborted) {
+        return this.getSnapshot().consensus;
+      }
+      settled = true;
+
+      const cleanText = response.text.trim();
+      const latencyMs = Math.max(1, Math.round(this.now() - startedAt));
+      if (!cleanText) {
+        this.consensus = {
+          ...this.consensus,
+          generation: activeGen,
+          status: "FAILURE",
+          streaming: false,
+          text: "",
+          latencyMs,
+          error: translateNow(
+            "ui_translate.comparison_empty_response",
+            undefined,
+            "The provider returned an empty response."
+          ),
+        };
+        this.emit();
+        return this.getSnapshot().consensus;
+      }
+
+      this.consensus = {
+        generation: activeGen,
+        status: "SUCCESS",
+        streaming: false,
+        text: cleanText,
+        engineLabel: response.engineLabel,
+        isAi: response.isAi,
+        method: response.method,
+        candidateCount: validCandidates.length,
+        contributors: [...response.contributors],
+        agreementPercent: response.agreementPercent,
+        latencyMs,
+        error: null,
+      };
+      this.emit();
+    } catch (err) {
+      if (settled || activeGen !== this.generation) {
+        return this.getSnapshot().consensus;
+      }
+      if (!timedOut && controller.signal.aborted) {
+        return this.getSnapshot().consensus;
+      }
+      settled = true;
+      const latencyMs = Math.max(1, Math.round(this.now() - startedAt));
+      const message = err instanceof Error ? err.message : String(err);
+      this.consensus = {
+        ...this.consensus,
+        generation: activeGen,
+        status: "FAILURE",
+        streaming: false,
+        latencyMs,
+        error: message || "Consensus synthesis failed.",
+      };
+      this.emit();
+    } finally {
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      if (this.consensusController === controller) {
+        this.consensusController = null;
+      }
+    }
+
+    return this.getSnapshot().consensus;
+  }
+
+  public clearConsensus(): void {
+    if (this.consensusController) {
+      this.consensusController.abort();
+      this.consensusController = null;
+    }
+    this.consensus = createIdleConsensus(this.generation);
+    this.dismissBackTranslation("consensus");
+    this.emit();
+  }
+
+  /**
+   * Translates a specific card, consensus result, or primary output back to the
+   * original source language in isolation, computing lexical/semantic fidelity drift.
+   */
+  public async runBackTranslation(
+    params: RunBackTranslationParams
+  ): Promise<ComparisonBackTranslationState> {
+    const activeGen = this.generation;
+    const cleanTranslated = params.translatedText.trim();
+    const prevCtrl = this.backTranslationControllers.get(params.targetKey);
+    if (prevCtrl) {
+      prevCtrl.abort();
+      this.backTranslationControllers.delete(params.targetKey);
+    }
+
+    if (!cleanTranslated) {
+      this.backTranslations.delete(params.targetKey);
+      this.emit();
+      return {
+        targetKey: params.targetKey,
+        serviceId: params.serviceId,
+        serviceName: params.serviceName,
+        generation: activeGen,
+        status: "IDLE",
+        streaming: false,
+        translatedInput: "",
+        backTranslation: "",
+        backTargetLang: params.toLang,
+        latencyMs: null,
+        error: null,
+        fidelity: null,
+      };
+    }
+
+    const controller = new AbortController();
+    this.backTranslationControllers.set(params.targetKey, controller);
+    const startedAt = this.now();
+    let timedOut = false;
+    let settled = false;
+
+    const initialState: ComparisonBackTranslationState = {
+      targetKey: params.targetKey,
+      serviceId: params.serviceId,
+      serviceName: params.serviceName,
+      generation: activeGen,
+      status: "LOADING",
+      streaming: false,
+      translatedInput: cleanTranslated,
+      backTranslation: "",
+      backTargetLang: params.toLang,
+      latencyMs: null,
+      error: null,
+      fidelity: null,
+    };
+    this.backTranslations.set(params.targetKey, initialState);
+    this.emit();
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        const sec = Math.round(this.timeoutMs / 1000);
+        reject(
+          new Error(
+            translateNow(
+              "ui_translate.comparison_timeout",
+              { seconds: sec },
+              `Request timed out (${sec}s)`
+            )
+          )
+        );
+      }, this.timeoutMs);
+    });
+
+    const handleProgress = (progress: ComparisonStreamProgress) => {
+      if (settled || activeGen !== this.generation || controller.signal.aborted) {
+        return;
+      }
+      const cur = this.backTranslations.get(params.targetKey);
+      if (!cur) return;
+      this.backTranslations.set(params.targetKey, {
+        ...cur,
+        streaming: true,
+        backTranslation: progress.text,
+      });
+      this.emit();
+    };
+
+    try {
+      const execPromise = Promise.resolve().then(() =>
+        this.executor(
+          {
+            serviceId: params.serviceId,
+            text: cleanTranslated,
+            fromLang: params.fromLang,
+            toLang: params.toLang,
+            generation: activeGen,
+          },
+          controller.signal,
+          handleProgress
+        )
+      );
+      execPromise.catch(() => {});
+
+      const response = await Promise.race([execPromise, timeoutPromise]);
+      if (settled || activeGen !== this.generation || controller.signal.aborted) {
+        return this.backTranslations.get(params.targetKey) ?? initialState;
+      }
+      settled = true;
+
+      const latencyMs = Math.max(1, Math.round(this.now() - startedAt));
+      const cleanBack = (response.translation ?? "").trim();
+
+      if ((response.error && !cleanBack) || !cleanBack) {
+        const errMsg =
+          response.error ||
+          translateNow(
+            "ui_translate.comparison_empty_response",
+            undefined,
+            "The provider returned an empty response."
+          );
+        const failState: ComparisonBackTranslationState = {
+          ...initialState,
+          status: "FAILURE",
+          streaming: false,
+          latencyMs,
+          error: errMsg,
+        };
+        this.backTranslations.set(params.targetKey, failState);
+        this.emit();
+        return failState;
+      }
+
+      const fidelity = computeBackTranslationFidelity(params.originalSourceText, cleanBack);
+      const doneState: ComparisonBackTranslationState = {
+        ...initialState,
+        status: "SUCCESS",
+        streaming: false,
+        backTranslation: cleanBack,
+        latencyMs,
+        error: null,
+        fidelity,
+      };
+      this.backTranslations.set(params.targetKey, doneState);
+      this.emit();
+      return doneState;
+    } catch (err) {
+      if (settled || activeGen !== this.generation) {
+        return this.backTranslations.get(params.targetKey) ?? initialState;
+      }
+      if (!timedOut && controller.signal.aborted) {
+        return this.backTranslations.get(params.targetKey) ?? initialState;
+      }
+      settled = true;
+      const latencyMs = Math.max(1, Math.round(this.now() - startedAt));
+      const message = err instanceof Error ? err.message : String(err);
+      const failState: ComparisonBackTranslationState = {
+        ...initialState,
+        status: "FAILURE",
+        streaming: false,
+        latencyMs,
+        error: message || "Back-translation failed.",
+      };
+      this.backTranslations.set(params.targetKey, failState);
+      this.emit();
+      return failState;
+    } finally {
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      if (this.backTranslationControllers.get(params.targetKey) === controller) {
+        this.backTranslationControllers.delete(params.targetKey);
+      }
+    }
+  }
+
+  public dismissBackTranslation(targetKey: string): void {
+    const ctrl = this.backTranslationControllers.get(targetKey);
+    if (ctrl) {
+      ctrl.abort();
+      this.backTranslationControllers.delete(targetKey);
+    }
+    if (this.backTranslations.delete(targetKey)) {
+      this.emit();
+    }
   }
 
   public dispose(): void {

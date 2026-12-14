@@ -7,6 +7,14 @@ import {
   formatLatencyMs,
   type ComparisonProviderDescriptor,
 } from "@/lib/comparisonSupervisor";
+import {
+  buildConsensusSynthesisPrompt,
+  computeBackTranslationFidelity,
+  computeMultiProviderDiff,
+  sanitizeConsensusOutput,
+  synthesizeLocalMbrConsensus,
+  type ConsensusCandidate,
+} from "@/lib/comparisonIntelligence";
 
 const PROVIDERS: ComparisonProviderDescriptor[] = [
   { id: 5, name: "Microsoft", isAi: false },
@@ -251,3 +259,270 @@ describe("comparisonSupervisor — parallel fan-out & supervisorScope isolation"
     assert.equal(DEFAULT_COMPARISON_TIMEOUT_MS, 30_000);
   });
 });
+
+describe("comparisonIntelligence — multi-provider visual diff, Best-of-N & back-translation", () => {
+  it("highlights ONLY divergent/unique tokens across Google, DeepL and LLM while leaving consensus plain", () => {
+    const candidates: ConsensusCandidate[] = [
+      {
+        id: "primary:1",
+        serviceId: 1,
+        serviceName: "Google",
+        text: "A mudança rápida para tradução local permite fluxos rápidos.",
+        isPrimary: true,
+        isAi: false,
+      },
+      {
+        id: "card:31",
+        serviceId: 31,
+        serviceName: "DeepL",
+        text: "A mudança rápida para tradução local permite fluxos resilientes.",
+        isPrimary: false,
+        isAi: false,
+      },
+      {
+        id: "card:10001",
+        serviceId: 10001,
+        serviceName: "Claude Sonnet",
+        text: "A transição rápida para tradução local permite fluxos resilientes.",
+        isPrimary: false,
+        isAi: true,
+      },
+    ];
+
+    const report = computeMultiProviderDiff(candidates);
+    assert.equal(report.providerCount, 3);
+    assert.ok(report.overallAgreementPercent >= 70 && report.overallAgreementPercent < 100);
+    assert.ok(report.totalDivergentTerms >= 2);
+
+    const googleDiff = report.byCandidateId["primary:1"];
+    const claudeDiff = report.byCandidateId["card:10001"];
+    assert.ok(googleDiff);
+    assert.ok(claudeDiff);
+
+    const googleHighlighted = googleDiff.spans
+      .filter((s) => s.kind !== "consensus")
+      .map((s) => s.text.trim());
+    assert.ok(googleHighlighted.some((t) => t.includes("rápidos")));
+    assert.ok(!googleHighlighted.some((t) => t.includes("tradução")));
+
+    const claudeHighlighted = claudeDiff.spans
+      .filter((s) => s.kind !== "consensus")
+      .map((s) => s.text.trim());
+    assert.ok(claudeHighlighted.some((t) => t.includes("transição")));
+    assert.ok(!claudeHighlighted.some((t) => t.includes("resilientes")));
+  });
+
+  it("keeps consensus highlights clean when one outlier provider returns unrelated boilerplate", () => {
+    const report = computeMultiProviderDiff([
+      {
+        id: "primary:1",
+        serviceId: 1,
+        serviceName: "Google",
+        text: "A rápida mudança em direção à tradução neural local permite fluxos resilientes.",
+        isPrimary: true,
+        isAi: false,
+      },
+      {
+        id: "card:5",
+        serviceId: 5,
+        serviceName: "Microsoft",
+        text: "A rápida mudança para a tradução neural local permite fluxos resilientes.",
+        isPrimary: false,
+        isAi: false,
+      },
+      {
+        id: "card:31",
+        serviceId: 31,
+        serviceName: "DeepL",
+        text: "You are using an older version of this client. Please update immediately.",
+        isPrimary: false,
+        isAi: false,
+      },
+    ]);
+
+    assert.ok(report.overallAgreementPercent >= 80);
+    const msDiff = report.byCandidateId["card:5"];
+    assert.ok(msDiff);
+    const msHighlighted = msDiff.spans
+      .filter((s) => s.kind !== "consensus")
+      .map((s) => s.text.trim());
+    assert.ok(msHighlighted.some((t) => t.includes("para")));
+    assert.ok(!msHighlighted.some((t) => t.includes("rápida")));
+    assert.ok(!msHighlighted.some((t) => t.includes("resilientes")));
+  });
+
+  it("handles CJK (Japanese) multi-provider divergence cleanly without spaces", () => {
+    const report = computeMultiProviderDiff([
+      {
+        id: "primary:1",
+        serviceId: 1,
+        serviceName: "Google",
+        text: "今日はとても良い天気です",
+        isPrimary: true,
+        isAi: false,
+      },
+      {
+        id: "card:31",
+        serviceId: 31,
+        serviceName: "DeepL",
+        text: "今日は素晴らしい天気です",
+        isPrimary: false,
+        isAi: false,
+      },
+    ]);
+
+    assert.equal(report.providerCount, 2);
+    const deeplSpans = report.byCandidateId["card:31"]?.spans ?? [];
+    assert.ok(deeplSpans.some((s) => s.kind === "consensus" && s.text.includes("今日")));
+    assert.ok(deeplSpans.some((s) => s.kind !== "consensus"));
+  });
+
+  it("synthesizes Best-of-N consensus locally via sentence-level MBR fusion and formats clean LLM prompts", () => {
+    const candidates: ConsensusCandidate[] = [
+      {
+        id: "primary:1",
+        serviceId: 1,
+        serviceName: "Google",
+        text: "Local neural translation runs offline. It protects user privacy.",
+        isPrimary: true,
+        isAi: false,
+      },
+      {
+        id: "card:31",
+        serviceId: 31,
+        serviceName: "DeepL",
+        text: "Local neural translation runs offline. It safeguards user privacy reliably.",
+        isPrimary: false,
+        isAi: false,
+      },
+      {
+        id: "card:10001",
+        serviceId: 10001,
+        serviceName: "LLM",
+        text: "Local neural translation works offline. It protects user privacy reliably.",
+        isPrimary: false,
+        isAi: true,
+      },
+    ];
+
+    const mbr = synthesizeLocalMbrConsensus(candidates);
+    assert.equal(mbr.method, "mbr_sentence_fusion");
+    assert.ok(mbr.text.includes("Local neural translation runs offline."));
+    assert.ok(mbr.contributors.length >= 1);
+    assert.equal(mbr.rankedCandidates.length, 3);
+
+    const prompt = buildConsensusSynthesisPrompt({
+      sourceText: "A tradução neural local roda offline. Ela protege a privacidade.",
+      sourceLangName: "Portuguese",
+      targetLangName: "English",
+      candidates,
+    });
+    assert.match(prompt.systemPrompt, /Best-of-N/i);
+    assert.match(prompt.userPrompt, /\[1\. Google \(Primary\)\]/);
+    assert.match(prompt.userPrompt, /\[2\. DeepL\]/);
+
+    assert.equal(
+      sanitizeConsensusOutput('```text\nFinal translation: "Hello world"\n```'),
+      "Hello world"
+    );
+  });
+
+  it("scores back-translation fidelity and highlights only drifted terms", () => {
+    const high = computeBackTranslationFidelity(
+      "The system processes audio locally with low latency.",
+      "The system processes audio locally with low latency."
+    );
+    assert.equal(high.scorePercent, 100);
+    assert.equal(high.verdict, "high");
+    assert.equal(high.changedTokenCount, 0);
+
+    const drift = computeBackTranslationFidelity(
+      "The system processes audio locally with low latency.",
+      "The platform streams video remotely with heavy delay."
+    );
+    assert.ok(drift.scorePercent < 65);
+    assert.ok(drift.changedTokenCount >= 4);
+    assert.ok(drift.spans.some((s) => s.kind === "divergent"));
+  });
+
+  it("fences supervisor consensus synthesis and per-card back-translation to the active generation", async () => {
+    const supervisor = new ComparisonSupervisor({
+      timeoutMs: 2000,
+      executor: async (req) => {
+        await delay(10);
+        if (req.toLang === 17) {
+          return { translation: "The fast translator runs locally." };
+        }
+        return { translation: `PT-${req.serviceId}: O tradutor rápido roda localmente.` };
+      },
+    });
+
+    await supervisor.dispatch({
+      text: "The fast translator runs locally.",
+      fromLang: 17,
+      toLang: 44,
+      providers: PROVIDERS.slice(0, 2),
+    });
+
+    const bt = await supervisor.runBackTranslation({
+      targetKey: "card:5",
+      serviceId: 5,
+      serviceName: "Microsoft",
+      translatedText: "O tradutor rápido roda localmente.",
+      originalSourceText: "The fast translator runs locally.",
+      fromLang: 44,
+      toLang: 17,
+    });
+    assert.equal(bt.status, "SUCCESS");
+    assert.equal(bt.fidelity?.scorePercent, 100);
+    assert.equal(bt.fidelity?.verdict, "high");
+
+    const consensus = await supervisor.synthesizeConsensus({
+      sourceText: "The fast translator runs locally.",
+      sourceLangName: "English",
+      targetLangName: "Portuguese",
+      candidates: [
+        {
+          id: "primary:1",
+          serviceId: 1,
+          serviceName: "Google",
+          text: "O tradutor rápido roda localmente.",
+          isPrimary: true,
+          isAi: false,
+        },
+        {
+          id: "card:5",
+          serviceId: 5,
+          serviceName: "Microsoft",
+          text: "O tradutor ágil executa localmente.",
+          isPrimary: false,
+          isAi: false,
+        },
+      ],
+      executor: async () => ({
+        text: "O tradutor rápido executa localmente.",
+        engineLabel: "Claude Sonnet",
+        isAi: true,
+        method: "llm",
+        contributors: ["Google", "Microsoft"],
+        agreementPercent: 84,
+      }),
+    });
+    assert.equal(consensus.status, "SUCCESS");
+    assert.equal(consensus.text, "O tradutor rápido executa localmente.");
+    assert.equal(supervisor.getSnapshot().consensus.status, "SUCCESS");
+
+    // Dispatching a brand-new generation MUST reset consensus and back-translations cleanly
+    await supervisor.dispatch({
+      text: "New unrelated sentence.",
+      fromLang: 17,
+      toLang: 44,
+      providers: PROVIDERS.slice(0, 2),
+    });
+    const afterNext = supervisor.getSnapshot();
+    assert.equal(afterNext.generation, 2);
+    assert.equal(afterNext.consensus.status, "IDLE");
+    assert.deepEqual(afterNext.backTranslations, {});
+  });
+});
+

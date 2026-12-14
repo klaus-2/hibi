@@ -31,6 +31,7 @@ import {
   base64ToBytes,
   fetchAiModels,
   probeAiServiceHealth,
+  runAiConsensusSynthesis,
   runAiOcr,
   runAiOcrStructured,
   runAiStt,
@@ -41,6 +42,10 @@ import {
   runAiWebSearch,
   testAiService,
 } from "@/lib/aiEngine";
+import {
+  synthesizeLocalMbrConsensus,
+  type ConsensusCandidate,
+} from "@/lib/comparisonIntelligence";
 import { SseEventParser } from "@/lib/streaming/sseParser";
 import { executeWithClipboardPreservation } from "@/lib/writing/writingAssistantEngine";
 import {
@@ -1391,6 +1396,79 @@ export async function invokeWebRuntime<T>(
           "Motor Local (Offline)"
         ),
         isAi: false,
+      } as T;
+    }
+
+    case "consensus_synthesize": {
+      const sourceText = String(a.sourceText ?? "");
+      const sourceLangName = typeof a.sourceLangName === "string" ? a.sourceLangName : "Auto";
+      const targetLangName = typeof a.targetLangName === "string" ? a.targetLangName : "English";
+      const aiServiceId = typeof a.aiServiceId === "string" ? a.aiServiceId : "";
+      const signal = a.signal instanceof AbortSignal ? a.signal : undefined;
+      const rawCandidates = Array.isArray(a.candidates) ? a.candidates : [];
+      const candidates: ConsensusCandidate[] = [];
+      for (const item of rawCandidates) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const text = typeof rec.text === "string" ? rec.text : "";
+        if (!text.trim()) continue;
+        candidates.push({
+          id: typeof rec.id === "string" ? rec.id : `cand-${candidates.length}`,
+          serviceId: typeof rec.serviceId === "number" ? rec.serviceId : candidates.length,
+          serviceName: typeof rec.serviceName === "string" ? rec.serviceName : "Provider",
+          text,
+          isPrimary: Boolean(rec.isPrimary),
+          isAi: Boolean(rec.isAi),
+        });
+      }
+
+      const mbr = synthesizeLocalMbrConsensus(candidates);
+      if (aiServiceId && aiServiceId !== "local" && candidates.length >= 2) {
+        const opts = loadStoredOptions();
+        const svc = (opts.AiServices?.services ?? []).find(
+          (s) => s.id === aiServiceId && s.enabled
+        );
+        if (svc) {
+          const res = await postByokJson<{ output: string }>(
+            "/api/byok/consensus",
+            {
+              service: svc,
+              sourceText,
+              sourceLangName,
+              targetLangName,
+              candidates,
+            },
+            async () => ({
+              output: await runAiConsensusSynthesis(
+                svc,
+                { sourceText, sourceLangName, targetLangName, candidates },
+                { resilience: internetOptionsToResiliencePolicy(opts.Internet), signal }
+              ),
+            }),
+            signal
+          );
+          return {
+            text: res.output,
+            engineLabel: svc.model ? `${svc.name} · ${svc.model}` : svc.name,
+            isAi: true,
+            method: "llm",
+            contributors: candidates.map((c) => c.serviceName),
+            agreementPercent: mbr.agreementPercent,
+          } as T;
+        }
+      }
+
+      return {
+        text: mbr.text,
+        engineLabel: translateNow(
+          "ui_translate.consensus_local_mbr_label",
+          undefined,
+          "Local MBR Consensus"
+        ),
+        isAi: false,
+        method: mbr.method,
+        contributors: mbr.contributors,
+        agreementPercent: mbr.agreementPercent,
       } as T;
     }
 

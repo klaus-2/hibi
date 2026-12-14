@@ -51,10 +51,16 @@ import { resolveInitialOcrProviderId } from "@/lib/ocrWorkspace";
 import { getLocalizedPluginMeta } from "@/lib/plugins/pluginTypes";
 import { fileToOcrSession } from "@/components/ocr/ocrMediaInput";
 import {
+  computeBackTranslationFidelity,
+  synthesizeLocalMbrConsensus,
+  type ConsensusCandidate,
+} from "@/lib/comparisonIntelligence";
+import {
   ComparisonSupervisor,
   DEFAULT_COMPARISON_TIMEOUT_MS,
   formatLatencyMs,
   type ComparisonCardState,
+  type ComparisonConsensusResponse,
   type ComparisonProviderDescriptor,
   type ComparisonSnapshot,
 } from "@/lib/comparisonSupervisor";
@@ -293,7 +299,16 @@ export function TranslateView({
   const [transcribing, setTranscribing] = useState(false);
   const [speakingSlot, setSpeakingSlot] = useState<"source" | "translation" | null>(null);
   const [speakingComparisonId, setSpeakingComparisonId] = useState<number | null>(null);
+  const [speakingConsensus, setSpeakingConsensus] = useState(false);
   const [copiedComparisonId, setCopiedComparisonId] = useState<number | null>(null);
+  const [primaryBackLoading, setPrimaryBackLoading] = useState(false);
+  const [consensusEnginePref, setConsensusEnginePref] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem("hibi:comparison:consensus-engine:v1");
+    } catch {
+      return null;
+    }
+  });
   const [customSecondaryIds, setCustomSecondaryIds] = useState<number[] | null>(() =>
     loadStoredSecondaryIds()
   );
@@ -1849,6 +1864,263 @@ export function TranslateView({
     return match ? match.id : null;
   }, [llmTransformServices, serviceId]);
 
+  const effectiveConsensusEngineId = useMemo(() => {
+    if (consensusEnginePref === "local") return "local";
+    if (consensusEnginePref && llmTransformServices.some((s) => s.id === consensusEnginePref)) {
+      return consensusEnginePref;
+    }
+    if (activePrimaryAiId && llmTransformServices.some((s) => s.id === activePrimaryAiId)) {
+      return activePrimaryAiId;
+    }
+    if (llmTransformServices.length > 0) {
+      return llmTransformServices[0].id;
+    }
+    return "local";
+  }, [activePrimaryAiId, consensusEnginePref, llmTransformServices]);
+
+  const primaryServiceMeta = useMemo(
+    () => translators.find((s) => s.id === serviceId) ?? null,
+    [serviceId, translators]
+  );
+
+  const resolvedBackTargetLangId = useMemo(() => {
+    if (lastResult?.source_language && lastResult.source_language > 1) {
+      return lastResult.source_language;
+    }
+    if (fromLang > 1) return fromLang;
+    for (const card of comparisonSnapshot.cards) {
+      if (card.status === "SUCCESS" && card.detectedSourceLang > 1) {
+        return card.detectedSourceLang;
+      }
+    }
+    return toLang === 17 ? 44 : 17;
+  }, [comparisonSnapshot.cards, fromLang, lastResult?.source_language, toLang]);
+
+  const resolvedBackTargetLangName = useMemo(() => {
+    return (
+      boot?.languages.find((l) => l.id === resolvedBackTargetLangId)?.name ?? activeSourceLangName
+    );
+  }, [activeSourceLangName, boot?.languages, resolvedBackTargetLangId]);
+
+  const primaryBackFidelity = useMemo(() => {
+    if (!backText.trim() || !sourceText.trim()) return null;
+    return computeBackTranslationFidelity(sourceText, backText);
+  }, [backText, sourceText]);
+
+  const handleSelectConsensusEngineId = useCallback((nextId: string) => {
+    setConsensusEnginePref(nextId);
+    try {
+      window.localStorage.setItem("hibi:comparison:consensus-engine:v1", nextId);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const handleSynthesizeConsensus = useCallback(
+    (candidates: ConsensusCandidate[], engineIdOverride?: string) => {
+      if (!sourceText.trim() || candidates.length < 2) return;
+      const chosenEngineId = engineIdOverride ?? effectiveConsensusEngineId;
+      void comparisonSupervisor.synthesizeConsensus({
+        sourceText,
+        sourceLangName: activeSourceLangName,
+        targetLangName: activeTargetLangName,
+        candidates,
+        executor: async (req, signal) => {
+          try {
+            return await invoke<ComparisonConsensusResponse>("consensus_synthesize", {
+              sourceText: req.sourceText,
+              sourceLangName: req.sourceLangName,
+              targetLangName: req.targetLangName,
+              candidates: req.candidates,
+              aiServiceId: chosenEngineId,
+              signal,
+            });
+          } catch (err) {
+            if (signal.aborted) throw err;
+            if (chosenEngineId === "local") {
+              const mbr = synthesizeLocalMbrConsensus(req.candidates);
+              return {
+                text: mbr.text,
+                engineLabel: t("ui_translate.consensus_local_mbr_label"),
+                isAi: false,
+                method: mbr.method,
+                contributors: mbr.contributors,
+                agreementPercent: mbr.agreementPercent,
+              };
+            }
+            throw err;
+          }
+        },
+      });
+    },
+    [
+      activeSourceLangName,
+      activeTargetLangName,
+      comparisonSupervisor,
+      effectiveConsensusEngineId,
+      sourceText,
+      t,
+    ]
+  );
+
+  const handleDismissConsensus = useCallback(() => {
+    comparisonSupervisor.clearConsensus();
+  }, [comparisonSupervisor]);
+
+  const handlePromoteConsensus = useCallback(
+    (text: string, label: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      setErrorMsg(null);
+      setTranslatedText(clean);
+      setLastResult({
+        service_id: serviceId,
+        service_name: label,
+        translation: clean,
+        source_language: resolvedBackTargetLangId,
+        target_language: toLang,
+        data: label,
+        service_link: "",
+        error: null,
+      });
+      showToast(t("ui_translate.traducao_aplicada", { serviceName: label }), clean, "success");
+    },
+    [resolvedBackTargetLangId, serviceId, showToast, t, toLang]
+  );
+
+  const handleCopyComparisonText = useCallback(
+    async (text: string, label: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      await invoke("set_clipboard", { text: clean }).catch(() => {});
+      showToast(t("ui_translate.copiado_de", { serviceName: label }), clean, "success");
+    },
+    [showToast, t]
+  );
+
+  const handleSpeakConsensus = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (speakingConsensus) {
+        await invoke("stop_tts").catch(() => {});
+        setSpeakingConsensus(false);
+        return;
+      }
+      setSpeakingSlot(null);
+      setSpeakingComparisonId(null);
+      setSpeakingConsensus(true);
+      try {
+        const store = useHibiStore.getState();
+        const langMeta = store.boot?.languages.find((l) => l.id === toLang);
+        const resolvedVoice = resolveBestVoiceForLanguage(
+          store.nativeVoices,
+          langMeta?.code,
+          store.voicePrefs
+        );
+        const played = await invoke<boolean>("listen_tts", {
+          serviceId,
+          text: clean,
+          langId: toLang,
+          slower: false,
+          voiceId: resolvedVoice?.id ?? null,
+          rate: store.voicePrefs.rate,
+          pitch: store.voicePrefs.pitch,
+          volume: store.voicePrefs.volume,
+          __ttsSlot: "translation",
+        });
+        if (!played) setSpeakingConsensus(false);
+      } catch (err) {
+        setSpeakingConsensus(false);
+        showToast(
+          t("ui_extra_output.falha_no_audio_tts"),
+          err instanceof Error ? err.message : String(err),
+          "error"
+        );
+      }
+    },
+    [serviceId, showToast, speakingConsensus, t, toLang]
+  );
+
+  const handleBackTranslateCard = useCallback(
+    (card: ComparisonCardState) => {
+      const targetKey = `card:${card.serviceId}`;
+      const existing = comparisonSupervisor.getSnapshot().backTranslations[targetKey];
+      if (existing && existing.status === "SUCCESS") {
+        comparisonSupervisor.dismissBackTranslation(targetKey);
+        return;
+      }
+      const reverseTargetLang =
+        card.detectedSourceLang > 1 ? card.detectedSourceLang : resolvedBackTargetLangId;
+      void comparisonSupervisor.runBackTranslation({
+        targetKey,
+        serviceId: card.serviceId,
+        serviceName: card.serviceName,
+        translatedText: card.translation,
+        originalSourceText: sourceText,
+        fromLang: toLang,
+        toLang: reverseTargetLang,
+      });
+    },
+    [comparisonSupervisor, resolvedBackTargetLangId, sourceText, toLang]
+  );
+
+  const handleBackTranslateConsensus = useCallback(() => {
+    const snap = comparisonSupervisor.getSnapshot();
+    const consensusText = snap.consensus.text.trim();
+    if (!consensusText) return;
+    const existing = snap.backTranslations["consensus"];
+    if (existing && existing.status === "SUCCESS") {
+      comparisonSupervisor.dismissBackTranslation("consensus");
+      return;
+    }
+    void comparisonSupervisor.runBackTranslation({
+      targetKey: "consensus",
+      serviceId,
+      serviceName: primaryServiceMeta?.name ?? "Translator",
+      translatedText: consensusText,
+      originalSourceText: sourceText,
+      fromLang: toLang,
+      toLang: resolvedBackTargetLangId,
+    });
+  }, [
+    comparisonSupervisor,
+    primaryServiceMeta?.name,
+    resolvedBackTargetLangId,
+    serviceId,
+    sourceText,
+    toLang,
+  ]);
+
+  const handleDismissBackTranslation = useCallback(
+    (targetKey: string) => {
+      comparisonSupervisor.dismissBackTranslation(targetKey);
+    },
+    [comparisonSupervisor]
+  );
+
+  const runPrimaryBackTranslationNow = useCallback(
+    async (textToReverse?: string) => {
+      const candidate = (textToReverse ?? translatedText).trim();
+      if (!candidate) return;
+      setPrimaryBackLoading(true);
+      try {
+        const backRes = await invoke<TranslationOutput>("translate_text", {
+          serviceId,
+          text: candidate,
+          fromLang: toLang,
+          toLang: resolvedBackTargetLangId,
+        }).catch(() => null);
+        if (backRes?.translation) {
+          setBackText(backRes.translation);
+        }
+      } finally {
+        setPrimaryBackLoading(false);
+      }
+    },
+    [resolvedBackTargetLangId, serviceId, toLang, translatedText]
+  );
+
   const toggleFavorite = async () => {
     const clean = sourceText.trim();
     if (!clean) return;
@@ -1860,10 +2132,14 @@ export function TranslateView({
 
   const saveBackTranslationToggle = async () => {
     if (!options) return;
+    const nextEnabled = !options.General.BackTranslation;
     await saveOptions({
       ...options,
-      General: { ...options.General, BackTranslation: !options.General.BackTranslation },
+      General: { ...options.General, BackTranslation: nextEnabled },
     });
+    if (nextEnabled && translatedText.trim()) {
+      void runPrimaryBackTranslationNow(translatedText);
+    }
   };
 
   const addPair = async () => {
@@ -2860,15 +3136,16 @@ export function TranslateView({
                   variant={options?.General?.BackTranslation ? "accentSoft" : "ghost"}
                   onClick={() => void saveBackTranslationToggle()}
                   title={t("translate.back_translate")}
-                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  data-testid="primary-back-translate-btn"
+                  className="h-7 whitespace-nowrap rounded-full px-2.5 text-[11px]"
                 >
-                  <Sparkles className="h-3 w-3" />
+                  <ArrowLeftRight className="h-3 w-3" />
                   <span className="hidden @sm:inline">{t("translate.retro")}</span>
                 </Button>
               </div>
             </div>
 
-            <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+            <div className="relative z-10 flex min-h-[52px] flex-1 flex-col overflow-hidden">
               {errorMsg ? (
                 <div className="m-4 flex items-center gap-3 rounded-xl border border-rose-400/35 bg-rose-500/10 p-3.5 text-xs text-[var(--hibi-text)]">
                   <HibiTranslateMotion
@@ -3001,15 +3278,82 @@ export function TranslateView({
             </div>
 
             {options?.General?.BackTranslation ? (
-              <div className="relative z-10 border-t border-[var(--hibi-border)] bg-[var(--hibi-input-bg)]/50 px-4 py-2 @[520px]:px-5">
-                <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--hibi-text-muted)]">
-                  {t("translate.back_translate")}
+              <div
+                data-testid="primary-back-translation-strip"
+                className="relative z-20 shrink-0 border-t border-[var(--hibi-border)] bg-[var(--hibi-elevated)] px-4 py-2 @[520px]:px-5"
+              >
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10.5px] tabular-nums">
+                    <span className="font-semibold text-[var(--hibi-text)]">
+                      {t("translate.back_translate")}
+                    </span>
+                    <span className="text-[var(--hibi-text-muted)]">
+                      · {resolvedBackTargetLangName}
+                    </span>
+                    {primaryBackFidelity ? (
+                      <>
+                        <span aria-hidden="true" className="text-[var(--hibi-text-muted)]">
+                          ·
+                        </span>
+                        <span
+                          className={`font-medium ${
+                            primaryBackFidelity.verdict === "high"
+                              ? "text-emerald-400"
+                              : primaryBackFidelity.verdict === "moderate"
+                                ? "text-amber-400"
+                                : "text-rose-400"
+                          }`}
+                        >
+                          {t("ui_translate.bt_fidelity_score", {
+                            percent: primaryBackFidelity.scorePercent,
+                            verdict:
+                              primaryBackFidelity.verdict === "high"
+                                ? t("ui_translate.bt_fidelity_high")
+                                : primaryBackFidelity.verdict === "moderate"
+                                  ? t("ui_translate.bt_fidelity_moderate")
+                                  : t("ui_translate.bt_fidelity_drift"),
+                          })}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                  {translatedText.trim() ? (
+                    <button
+                      type="button"
+                      disabled={primaryBackLoading}
+                      onClick={() => void runPrimaryBackTranslationNow()}
+                      title={t("ui_translate.bt_rerun")}
+                      aria-label={t("ui_translate.bt_rerun")}
+                      className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[var(--hibi-text-muted)] hover:text-[var(--hibi-text)] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${primaryBackLoading ? "animate-spin" : ""}`} />
+                    </button>
+                  ) : null}
                 </div>
                 <div
                   dir={backPaneDir}
-                  className="hibi-scroll max-h-20 whitespace-pre-wrap text-xs leading-relaxed text-[var(--hibi-text-muted)]"
+                  className="hibi-scroll max-h-24 whitespace-pre-wrap text-xs leading-relaxed text-[var(--hibi-text)]/85 select-text"
                 >
-                  {backText || "—"}
+                  {primaryBackLoading ? (
+                    <span className="text-[var(--hibi-text-muted)]">{t("ui_translate.bt_loading")}</span>
+                  ) : primaryBackFidelity && primaryBackFidelity.spans.length > 0 ? (
+                    primaryBackFidelity.spans.map((span, idx) =>
+                      span.kind !== "consensus" ? (
+                        <mark
+                          key={idx}
+                          data-diff-kind={span.kind}
+                          title={t("ui_translate.bt_drift_tooltip")}
+                          className="rounded-[3px] border-b border-amber-400/50 bg-amber-400/14 px-0.5 text-[var(--hibi-text)]"
+                        >
+                          {span.text}
+                        </mark>
+                      ) : (
+                        <span key={idx}>{span.text}</span>
+                      )
+                    )
+                  ) : (
+                    backText || "—"
+                  )}
                 </div>
               </div>
             ) : null}
@@ -3133,13 +3477,29 @@ export function TranslateView({
             snapshot={comparisonSnapshot}
             availableSecondaries={availableSecondaries}
             selectedIds={activeSecondaryIds}
+            primaryServiceId={serviceId}
+            primaryServiceName={primaryServiceMeta?.name ?? "Translator"}
+            primaryServiceIsAi={Boolean(primaryServiceMeta?.is_ai)}
             primaryTranslation={translatedText}
+            backTargetLangName={resolvedBackTargetLangName}
+            llmServices={llmTransformServices}
+            selectedConsensusEngineId={effectiveConsensusEngineId}
             hasSourceText={Boolean(sourceText.trim())}
             highlightDiff={highlightDiff}
             speakingServiceId={speakingComparisonId}
+            isSpeakingConsensus={speakingConsensus}
             copiedServiceId={copiedComparisonId}
             onHighlightDiffChange={handleHighlightDiffChange}
             onSelectedIdsChange={handleSelectedSecondariesChange}
+            onSelectConsensusEngineId={handleSelectConsensusEngineId}
+            onSynthesizeConsensus={handleSynthesizeConsensus}
+            onDismissConsensus={handleDismissConsensus}
+            onPromoteConsensus={handlePromoteConsensus}
+            onSpeakConsensus={(txt) => void handleSpeakConsensus(txt)}
+            onBackTranslateConsensus={handleBackTranslateConsensus}
+            onBackTranslateCard={handleBackTranslateCard}
+            onDismissBackTranslation={handleDismissBackTranslation}
+            onCopyText={(txt, lbl) => void handleCopyComparisonText(txt, lbl)}
             onRerunAll={handleRerunComparison}
             onCancelAll={handleCancelComparison}
             onRetryCard={handleRetryComparisonCard}

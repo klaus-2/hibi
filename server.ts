@@ -29,6 +29,7 @@ import {
   bytesToBase64,
   fetchAiModels,
   probeAiServiceHealth,
+  runAiConsensusSynthesis,
   runAiOcr,
   runAiOcrStructured,
   runAiStt,
@@ -39,6 +40,7 @@ import {
   runAiWebSearch,
   testAiService,
 } from "./src/lib/aiEngine";
+import type { ConsensusCandidate } from "./src/lib/comparisonIntelligence";
 import {
   ResilientHttpError,
   extractRetryAfterMs,
@@ -1173,6 +1175,58 @@ async function createServer() {
           summaryLength,
           rewriteStyle,
           languageName,
+        },
+        {
+          resilience: parseResilienceFromBody(body),
+          circuitKey: `ai:${service.id}`,
+        }
+      );
+      res.json({ output });
+    } catch (err) {
+      sendError(res, err, 502);
+    }
+  });
+
+  app.post("/api/byok/consensus", async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const service = parseByokService(body.service);
+      const sourceText = String(body.sourceText ?? "");
+      if (!sourceText.trim() || sourceText.length > 32_000) {
+        res.status(400).json({ error: "Source text is invalid or exceeds the allowed limit." });
+        return;
+      }
+      const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
+      const candidates: ConsensusCandidate[] = [];
+      for (let i = 0; i < Math.min(rawCandidates.length, 8); i++) {
+        const entry = rawCandidates[i];
+        if (!entry || typeof entry !== "object") continue;
+        const rec = entry as Record<string, unknown>;
+        const text = typeof rec.text === "string" ? rec.text.slice(0, 16_000) : "";
+        if (!text.trim()) continue;
+        candidates.push({
+          id: typeof rec.id === "string" ? rec.id.slice(0, 64) : `cand-${i}`,
+          serviceId: typeof rec.serviceId === "number" ? rec.serviceId : i,
+          serviceName: typeof rec.serviceName === "string" ? rec.serviceName.slice(0, 80) : `Provider ${i + 1}`,
+          text,
+          isPrimary: Boolean(rec.isPrimary),
+          isAi: Boolean(rec.isAi),
+        });
+      }
+      if (candidates.length < 2) {
+        res.status(400).json({ error: "At least 2 candidate translations are required for consensus synthesis." });
+        return;
+      }
+      const sourceLangName = typeof body.sourceLangName === "string" ? body.sourceLangName.slice(0, 64) : "Auto";
+      const targetLangName = typeof body.targetLangName === "string" ? body.targetLangName.slice(0, 64) : "English";
+
+      const output = await runAiConsensusSynthesis(
+        service,
+        {
+          sourceText,
+          sourceLangName,
+          targetLangName,
+          candidates,
         },
         {
           resilience: parseResilienceFromBody(body),

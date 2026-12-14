@@ -52,6 +52,7 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   pendingDroppedDictionaryCsv: null,
   pendingDroppedPluginFile: null,
   pendingDroppedAudioFile: null,
+  pendingDroppedBackupFile: null,
   activeTranslatorContext: EMPTY_ACTIVE_TRANSLATOR_CONTEXT,
   pendingPluginOutput: null,
 
@@ -249,6 +250,19 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
     }),
 
   clearPendingDroppedAudioFile: () => set({ pendingDroppedAudioFile: null }),
+
+  queueDroppedBackupFile: (file: File) =>
+    set({
+      activeTab: "settings",
+      settingsPage: 7,
+      ocrWorkspaceOpen: false,
+      pendingDroppedBackupFile: {
+        file,
+        nonce: Date.now() + Math.floor(Math.random() * 1000),
+      },
+    }),
+
+  clearPendingDroppedBackupFile: () => set({ pendingDroppedBackupFile: null }),
 
   setActiveTranslatorContext: (ctx: Omit<ActiveTranslatorContext, "hasSnapshot">) =>
     set((state) => {

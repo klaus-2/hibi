@@ -488,6 +488,146 @@ export class LocalTranslationCache {
       lastHitAt: this.lastHitAt,
     };
   }
+
+  exportSnapshot(): {
+    config: TranslationCacheConfig;
+    state: TranslationCacheStoreState;
+  } {
+    this.ensureHydrated();
+    this.pruneExpired();
+    return {
+      config: { ...this.config },
+      state: {
+        version: 1,
+        entries: Array.from(this.entries.values()).map((entry) => ({ ...entry })),
+        totalHits: this.totalHits,
+        savedChars: this.savedChars,
+        lastHitAt: this.lastHitAt,
+      },
+    };
+  }
+
+  restoreSnapshot(
+    snapshot: {
+      config?: Partial<TranslationCacheConfig>;
+      state?: Partial<TranslationCacheStoreState>;
+    },
+    strategy: "merge" | "replace"
+  ): { importedCount: number } {
+    this.ensureHydrated();
+
+    if (snapshot.config && typeof snapshot.config === "object") {
+      this.config = sanitizeTranslationCacheConfig(
+        strategy === "replace" ? snapshot.config : { ...this.config, ...snapshot.config }
+      );
+    }
+
+    if (strategy === "replace") {
+      this.entries.clear();
+      this.totalHits = 0;
+      this.sessionHits = 0;
+      this.savedChars = 0;
+      this.lastHitAt = null;
+    }
+
+    let importedCount = 0;
+    const rawEntries = Array.isArray(snapshot.state?.entries) ? snapshot.state.entries : [];
+    const now = Date.now();
+
+    for (const candidate of rawEntries) {
+      if (!candidate || typeof candidate !== "object") continue;
+      if (
+        typeof candidate.key !== "string" ||
+        !candidate.key.trim() ||
+        typeof candidate.sourceText !== "string" ||
+        typeof candidate.translation !== "string" ||
+        !candidate.translation.trim()
+      ) {
+        continue;
+      }
+      const entry: CachedTranslationEntry = {
+        key: candidate.key,
+        serviceId: typeof candidate.serviceId === "number" ? candidate.serviceId : 0,
+        serviceName: typeof candidate.serviceName === "string" ? candidate.serviceName : "",
+        fromLang: typeof candidate.fromLang === "number" ? candidate.fromLang : 0,
+        toLang: typeof candidate.toLang === "number" ? candidate.toLang : 0,
+        sourceText: candidate.sourceText,
+        translation: candidate.translation,
+        detectedSourceLang:
+          typeof candidate.detectedSourceLang === "number" ? candidate.detectedSourceLang : 0,
+        targetLanguage: typeof candidate.targetLanguage === "number" ? candidate.targetLanguage : 0,
+        data: typeof candidate.data === "string" ? candidate.data : "",
+        serviceLink: typeof candidate.serviceLink === "string" ? candidate.serviceLink : "",
+        createdAt:
+          typeof candidate.createdAt === "number" && Number.isFinite(candidate.createdAt)
+            ? candidate.createdAt
+            : now,
+        lastHitAt:
+          typeof candidate.lastHitAt === "number" && Number.isFinite(candidate.lastHitAt)
+            ? candidate.lastHitAt
+            : now,
+        hitCount:
+          typeof candidate.hitCount === "number" && Number.isFinite(candidate.hitCount)
+            ? Math.max(0, Math.floor(candidate.hitCount))
+            : 0,
+        ...(typeof candidate.glossaryAppliedCount === "number" &&
+        candidate.glossaryAppliedCount > 0
+          ? { glossaryAppliedCount: candidate.glossaryAppliedCount }
+          : {}),
+      };
+
+      if (isEntryExpired(entry, this.config.ttlDays, now)) continue;
+
+      const existing = this.entries.get(entry.key);
+      if (existing && strategy === "merge") {
+        // Keep whichever entry is fresher while accumulating hit count
+        const preferred = entry.lastHitAt >= existing.lastHitAt ? entry : existing;
+        this.entries.delete(entry.key);
+        this.entries.set(entry.key, {
+          ...preferred,
+          hitCount: Math.max(existing.hitCount, entry.hitCount),
+        });
+      } else {
+        this.entries.set(entry.key, entry);
+      }
+      importedCount += 1;
+    }
+
+    if (snapshot.state) {
+      const incomingHits =
+        typeof snapshot.state.totalHits === "number" && Number.isFinite(snapshot.state.totalHits)
+          ? Math.max(0, Math.floor(snapshot.state.totalHits))
+          : 0;
+      const incomingSaved =
+        typeof snapshot.state.savedChars === "number" && Number.isFinite(snapshot.state.savedChars)
+          ? Math.max(0, Math.floor(snapshot.state.savedChars))
+          : 0;
+      const incomingLastHit =
+        typeof snapshot.state.lastHitAt === "number" && Number.isFinite(snapshot.state.lastHitAt)
+          ? snapshot.state.lastHitAt
+          : null;
+
+      if (strategy === "replace") {
+        this.totalHits = incomingHits;
+        this.savedChars = incomingSaved;
+        this.lastHitAt = incomingLastHit;
+      } else {
+        this.totalHits = Math.max(this.totalHits, incomingHits);
+        this.savedChars = Math.max(this.savedChars, incomingSaved);
+        if (incomingLastHit !== null) {
+          this.lastHitAt =
+            this.lastHitAt !== null ? Math.max(this.lastHitAt, incomingLastHit) : incomingLastHit;
+        }
+      }
+    }
+
+    this.pruneExpired(now);
+    this.evictOverflow();
+    this.persistConfig();
+    this.persist();
+    this.emitChange();
+    return { importedCount };
+  }
 }
 
 export const translationCache = new LocalTranslationCache({ persist: true });

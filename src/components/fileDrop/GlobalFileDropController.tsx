@@ -295,6 +295,16 @@ export function GlobalFileDropController() {
             );
             return;
           }
+
+          case "encrypted_backup": {
+            store.queueDroppedBackupFile(firstFile);
+            store.showToast(
+              t("ui_file_drop.backup_opened_in_settings"),
+              `${firstFile.name}${rejectedSuffix}`,
+              "info"
+            );
+            return;
+          }
         }
       } catch (err: unknown) {
         store.showToast(

@@ -154,6 +154,20 @@ export function getTargetMeta(
           "Carregar pacote de tradução da interface no Editor de Idiomas."
         ),
       };
+    case "encrypted_backup":
+      return {
+        id,
+        label: t(
+          "ui_file_drop.target_encrypted_backup_label",
+          undefined,
+          "Restore Encrypted Backup (.hibi-backup)"
+        ),
+        description: t(
+          "ui_file_drop.target_encrypted_backup_desc",
+          undefined,
+          "Open the encrypted backup archive in Settings to decrypt and restore."
+        ),
+      };
   }
 }
 
@@ -186,6 +200,8 @@ export function getCategoryLabel(
       return t("ui_file_drop.cat_audio", undefined, "Áudio");
     case "locale_toml":
       return t("ui_file_drop.cat_locale_toml", undefined, "Idioma TOML");
+    case "encrypted_backup":
+      return t("ui_file_drop.cat_encrypted_backup", undefined, "Encrypted Backup");
     default:
       return t("ui_file_drop.cat_unsupported", undefined, "Não suportado");
   }
@@ -217,6 +233,9 @@ export function classifyFileDescriptor(input: {
   const ext = normalizeFileExtension(lowerName);
   const mime = (input.type || "").trim().toLowerCase();
 
+  if (lowerName.endsWith(".hibi-backup")) {
+    return "encrypted_backup";
+  }
   if (lowerName.endsWith(".hibi-plugin.json")) {
     return "plugin_bundle";
   }
@@ -396,6 +415,8 @@ export function resolveFilesForExplicitTarget(
         return file.category === "layout_profiles";
       case "locale_toml":
         return file.category === "locale_toml";
+      case "encrypted_backup":
+        return file.category === "encrypted_backup";
       default:
         return false;
     }
@@ -549,6 +570,21 @@ export function resolveDropPlan(
           "ui_file_drop.summary_locale_toml_detected",
           undefined,
           "Arquivo de idioma TOML detectado."
+        ),
+      };
+    }
+    if (only === "encrypted_backup") {
+      const opt = makeTargetOption("encrypted_backup", allIds, true, t);
+      return {
+        accepted,
+        rejected,
+        targets: [opt],
+        primaryTarget: opt,
+        needsChooser: false,
+        summaryLine: t(
+          "ui_file_drop.summary_encrypted_backup_detected",
+          undefined,
+          "Encrypted .hibi-backup archive detected."
         ),
       };
     }
@@ -707,6 +743,7 @@ export function resolveDropPlan(
     "plugin_sideload",
     "layout_profiles",
     "locale_toml",
+    "encrypted_backup",
   ];
   const targets: DropTargetOption[] = [];
   for (const targetId of candidateOrder) {

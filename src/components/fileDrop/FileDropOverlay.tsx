@@ -9,6 +9,7 @@ import {
   Palette,
   Puzzle,
   ScanText,
+  ShieldCheck,
   Upload,
 } from "lucide-react";
 import { getTargetMeta } from "@/lib/fileDrop/fileDropClassifier";
@@ -33,6 +34,7 @@ const TARGET_ICONS: Record<DropTargetActionId, typeof Upload> = {
   plugin_sideload: Puzzle,
   layout_profiles: Palette,
   locale_toml: Languages,
+  encrypted_backup: ShieldCheck,
 };
 
 const DOCK_SHORT_LABEL_KEYS: Record<DropTargetActionId, string> = {
@@ -45,6 +47,7 @@ const DOCK_SHORT_LABEL_KEYS: Record<DropTargetActionId, string> = {
   translate_audio: "ui_file_drop.dock_audio_stt",
   layout_profiles: "ui_file_drop.dock_layout",
   locale_toml: "ui_file_drop.dock_idioma_toml",
+  encrypted_backup: "ui_file_drop.dock_encrypted_backup",
 };
 
 export function FileDropOverlay({

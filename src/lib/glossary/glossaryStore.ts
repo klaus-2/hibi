@@ -162,6 +162,35 @@ class LocalGlossaryStore {
     return this.config;
   }
 
+  restoreConfig(
+    incoming: unknown,
+    strategy: "merge" | "replace"
+  ): { importedCount: number; config: GlossaryConfig } {
+    this.ensureHydrated();
+    const sanitized = sanitizeGlossaryConfig(incoming);
+    if (strategy === "replace") {
+      this.config = {
+        version: 1,
+        enabled: sanitized.enabled,
+        entries: sanitized.entries.map((entry) => ({ ...entry })),
+      };
+      this.persist();
+      return { importedCount: this.config.entries.length, config: this.config };
+    }
+
+    let next = [...this.config.entries];
+    for (const entry of sanitized.entries) {
+      next = upsertGlossaryEntry(next, entry);
+    }
+    this.config = {
+      version: 1,
+      enabled: sanitized.enabled || this.config.enabled,
+      entries: next,
+    };
+    this.persist();
+    return { importedCount: sanitized.entries.length, config: this.config };
+  }
+
   prepareForTranslation(params: {
     text: string;
     fromLang: number;
@@ -175,4 +204,5 @@ class LocalGlossaryStore {
   }
 }
 
+export type { GlossaryConfig, GlossaryEntry };
 export const glossaryStore = new LocalGlossaryStore();

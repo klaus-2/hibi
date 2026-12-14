@@ -170,6 +170,13 @@ const OfflineOcrModelsCard = withSettingsSuspense(
     }))
   )
 );
+const EncryptedBackupCard = withSettingsSuspense(
+  lazy(() =>
+    import("@/components/settings/EncryptedBackupCard").then((m) => ({
+      default: m.EncryptedBackupCard,
+    }))
+  )
+);
 const SettingsSearchResults = withSettingsSuspense(
   lazy(() =>
     import("@/components/settings/SettingsSearchResults").then((m) => ({
@@ -2384,6 +2391,23 @@ export function SettingsView({
                   onChange={(v) => mutate((d) => { d.Advanced.SwitchMouseModeOnTrayClick = v; })}
                 />
               </GroupedSection>
+              <div
+                data-setting-id="advanced-encrypted-backup"
+                data-setting-highlight={
+                  highlightedSettingId === "advanced-encrypted-backup" ? "true" : undefined
+                }
+              >
+                <EncryptedBackupCard
+                  onToast={showToast}
+                  onOptionsRestored={() => {
+                    const fresh = useHibiStore.getState().options;
+                    if (fresh) {
+                      setDraft(JSON.parse(JSON.stringify(fresh)));
+                      setDirty(false);
+                    }
+                  }}
+                />
+              </div>
               <div
                 data-setting-id="advanced-translation-cache"
                 data-setting-highlight={

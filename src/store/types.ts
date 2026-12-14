@@ -112,6 +112,11 @@ export interface PendingDroppedAudioFile {
   nonce: number;
 }
 
+export interface PendingDroppedBackupFile {
+  file: File;
+  nonce: number;
+}
+
 export interface CoreSlice {
   boot: BootstrapPayload | null;
   options: Options | null;
@@ -162,6 +167,7 @@ export interface UiSlice {
   pendingDroppedDictionaryCsv: PendingDroppedDictionaryCsv | null;
   pendingDroppedPluginFile: PendingDroppedPluginFile | null;
   pendingDroppedAudioFile: PendingDroppedAudioFile | null;
+  pendingDroppedBackupFile: PendingDroppedBackupFile | null;
   activeTranslatorContext: ActiveTranslatorContext;
   pendingPluginOutput: PendingPluginOutput | null;
   setActiveTab: (tab: HibiNavTab) => void;
@@ -198,6 +204,8 @@ export interface UiSlice {
   clearPendingDroppedPluginFile: () => void;
   queueDroppedAudioFile: (file: File) => void;
   clearPendingDroppedAudioFile: () => void;
+  queueDroppedBackupFile: (file: File) => void;
+  clearPendingDroppedBackupFile: () => void;
   setActiveTranslatorContext: (ctx: Omit<ActiveTranslatorContext, "hasSnapshot">) => void;
   queuePluginOutput: (
     payload: Omit<PendingPluginOutput, "nonce">,
@@ -423,6 +431,10 @@ export interface LayoutSlice {
   saveCustomLayoutProfile: (name: string, description?: string) => LayoutProfile;
   deleteCustomLayoutProfile: (profileId: string) => void;
   importLayoutProfilesJson: (rawJson: string) => number;
+  restoreLayoutState: (
+    input: { activeConfig?: WorkspaceLayoutConfig; customProfiles?: LayoutProfile[] },
+    strategy: "merge" | "replace"
+  ) => { importedProfiles: number };
   resetLayoutToDefault: () => void;
 }
 

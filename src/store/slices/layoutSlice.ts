@@ -229,6 +229,64 @@ export const createLayoutSlice: StateCreator<HibiStoreState, [], [], LayoutSlice
     return added;
   },
 
+  restoreLayoutState: (input, strategy) => {
+    const incomingProfiles = Array.isArray(input.customProfiles)
+      ? input.customProfiles.filter(
+          (p): p is LayoutProfile =>
+            Boolean(p) &&
+            typeof p === "object" &&
+            typeof p.id === "string" &&
+            typeof p.name === "string" &&
+            Boolean(p.config)
+        )
+      : [];
+
+    const normalizedIncoming: LayoutProfile[] = incomingProfiles.map((p) => ({
+      id: p.id,
+      name: p.name.trim().slice(0, 60) || "Layout",
+      description: typeof p.description === "string" ? p.description.trim().slice(0, 180) : "",
+      isBuiltIn: false,
+      config: sanitizeLayoutConfig(p.config),
+      updatedAt:
+        typeof p.updatedAt === "number" && Number.isFinite(p.updatedAt) ? p.updatedAt : Date.now(),
+    }));
+
+    let nextCustoms: LayoutProfile[];
+    let importedProfiles = 0;
+
+    if (strategy === "replace") {
+      nextCustoms = normalizedIncoming;
+      importedProfiles = normalizedIncoming.length;
+    } else {
+      const byId = new Map<string, LayoutProfile>();
+      for (const existing of get().customLayoutProfiles) {
+        byId.set(existing.id, existing);
+      }
+      for (const incoming of normalizedIncoming) {
+        byId.set(incoming.id, incoming);
+        importedProfiles += 1;
+      }
+      nextCustoms = Array.from(byId.values());
+    }
+
+    const nextConfig = input.activeConfig
+      ? sanitizeLayoutConfig(input.activeConfig)
+      : get().layoutConfig;
+    const allProfiles = [...BUILT_IN_LAYOUT_PROFILES, ...nextCustoms];
+    const matched = findMatchingProfileId(nextConfig, allProfiles);
+
+    writePersistedLayout({
+      activeConfig: nextConfig,
+      customProfiles: nextCustoms,
+    });
+    set({
+      customLayoutProfiles: nextCustoms,
+      layoutConfig: nextConfig,
+      activeLayoutProfileId: matched,
+    });
+    return { importedProfiles };
+  },
+
   resetLayoutToDefault: () => {
     const nextConfig = { ...DEFAULT_LAYOUT_CONFIG };
     writePersistedLayout({

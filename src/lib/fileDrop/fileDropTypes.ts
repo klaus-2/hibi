@@ -13,6 +13,7 @@ export type FileDropCategory =
   | "json_generic"
   | "audio"
   | "locale_toml"
+  | "encrypted_backup"
   | "unsupported";
 
 export type DropTargetActionId =
@@ -24,7 +25,8 @@ export type DropTargetActionId =
   | "dictionary_csv"
   | "plugin_sideload"
   | "layout_profiles"
-  | "locale_toml";
+  | "locale_toml"
+  | "encrypted_backup";
 
 export type JsonContentKind = "plugin_bundle" | "layout_profiles" | "batch_json";
 

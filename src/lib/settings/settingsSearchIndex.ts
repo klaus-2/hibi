@@ -726,6 +726,43 @@ function buildStaticSettingsItems(t: ActiveTranslatorFn): SettingsSearchItem[] {
         "integrity",
       ],
     },
+    {
+      id: "advanced-encrypted-backup",
+      page: 7,
+      pageTitle: pageAdvanced,
+      section: t("encrypted_backup.title", undefined, "Encrypted Backup & Sync (.hibi-backup)"),
+      label: t("encrypted_backup.search_label", undefined, "Encrypted Backup & Sync (.hibi-backup)"),
+      description: t(
+        "encrypted_backup.subtitle",
+        undefined,
+        "Export and restore settings, glossaries, translation memory, themes, AI profiles (without leaking plaintext keys), and layouts in a single password-protected file."
+      ),
+      keywords: [
+        "backup",
+        "sync",
+        "sincronizacao",
+        "hibi-backup",
+        "criptografado",
+        "encrypted",
+        "vault",
+        "cofre",
+        "aes",
+        "pbkdf2",
+        "exportar",
+        "export",
+        "importar",
+        "import",
+        "restaurar",
+        "restore",
+        "senha",
+        "password",
+        "glossario",
+        "memoria de traducao",
+        "temas",
+        "perfis ia",
+        "layouts",
+      ],
+    },
 
     // Page 8: Updates
     {

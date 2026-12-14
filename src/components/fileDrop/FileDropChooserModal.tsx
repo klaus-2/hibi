@@ -9,6 +9,7 @@ import {
   Palette,
   Puzzle,
   ScanText,
+  ShieldCheck,
 } from "lucide-react";
 import { ModalDialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
@@ -32,6 +33,7 @@ const OPTION_ICONS: Record<DropTargetActionId, typeof FileText> = {
   plugin_sideload: Puzzle,
   layout_profiles: Palette,
   locale_toml: Languages,
+  encrypted_backup: ShieldCheck,
 };
 
 export function FileDropChooserModal({

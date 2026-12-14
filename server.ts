@@ -125,6 +125,16 @@ import {
   isValidXdxfCatalogId,
   listXdxfCatalogSpecs,
 } from "./src/lib/offlineDict/xdxfCatalog";
+import {
+  LOCAL_NMT_SERVICE_ID,
+  LOCAL_NMT_SERVICE_META,
+  translateLocalNmt,
+} from "./src/lib/nmt/localNmtEngine";
+import { resolveHibiLangIdToNmtCode } from "./src/lib/nmt/nmtModelStore";
+import {
+  discoverLocalAiRuntimes,
+  isLoopbackLocalUrl,
+} from "./src/lib/nmt/localRuntimeDiscovery";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -606,12 +616,16 @@ async function createServer() {
     });
     const keyboardLayouts = readJsonAsset("keyboard_layouts.json", {});
     const legacyServices = getAllLegacyServiceMetas(ASSETS_DIR);
+    const hasLocalNmt = legacyServices.some((s) => s.id === LOCAL_NMT_SERVICE_ID);
+    const services = hasLocalNmt
+      ? legacyServices
+      : [...legacyServices, LOCAL_NMT_SERVICE_META];
 
     res.json({
       languages,
       ocr_languages: ocrLanguages,
       keyboard_layouts: keyboardLayouts,
-      services: legacyServices,
+      services,
     });
   });
 
@@ -691,6 +705,23 @@ async function createServer() {
       const toLang = Number(body.toLang ?? 17);
       if (!Number.isFinite(serviceId) || !text.trim() || text.length > 12000) {
         res.status(400).json({ error: "Invalid translation parameters." });
+        return;
+      }
+      if (serviceId === LOCAL_NMT_SERVICE_ID) {
+        const languages = readJsonAsset<{ id: number; code: string }[]>("languages.json", []);
+        const fromCode = resolveHibiLangIdToNmtCode(fromLang, languages);
+        const toCode = resolveHibiLangIdToNmtCode(toLang, languages);
+        const nmt = await translateLocalNmt({ text, fromCode, toCode });
+        res.json({
+          service_id: LOCAL_NMT_SERVICE_ID,
+          service_name: LOCAL_NMT_SERVICE_META.name,
+          translation: nmt.translation,
+          source_language: fromLang,
+          target_language: toLang,
+          data: `${nmt.backendLabel} · ${nmt.latencyMs}ms`,
+          service_link: "",
+          error: null,
+        });
         return;
       }
       const out = await runLegacyService(ASSETS_DIR, {
@@ -1756,6 +1787,43 @@ async function createServer() {
       res.setHeader("X-Content-SHA256", payload.spec.sha256);
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.send(Buffer.from(payload.bytes));
+    } catch (err) {
+      sendError(res, err, 500);
+    }
+  });
+
+  app.post("/api/local-ai/discover", async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawOllama = typeof body.ollamaUrl === "string" ? body.ollamaUrl.trim() : "";
+      const rawLmStudio = typeof body.lmStudioUrl === "string" ? body.lmStudioUrl.trim() : "";
+      const rawCustom = typeof body.customUrl === "string" ? body.customUrl.trim() : "";
+      const timeoutMs =
+        typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs)
+          ? Math.max(400, Math.min(3500, Math.round(body.timeoutMs)))
+          : 1200;
+
+      if (rawOllama && !isLoopbackLocalUrl(rawOllama)) {
+        res.status(400).json({ error: "Ollama auto-discovery only probes local loopback URLs." });
+        return;
+      }
+      if (rawLmStudio && !isLoopbackLocalUrl(rawLmStudio)) {
+        res.status(400).json({ error: "LM Studio auto-discovery only probes local loopback URLs." });
+        return;
+      }
+      if (rawCustom && !isLoopbackLocalUrl(rawCustom)) {
+        res.status(400).json({ error: "Custom local discovery only probes local loopback URLs." });
+        return;
+      }
+
+      const report = await discoverLocalAiRuntimes({
+        ollamaUrl: rawOllama || undefined,
+        lmStudioUrl: rawLmStudio || undefined,
+        customUrl: rawCustom || undefined,
+        timeoutMs,
+      });
+      res.json(report);
     } catch (err) {
       sendError(res, err, 500);
     }

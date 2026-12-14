@@ -758,6 +758,32 @@ export const AI_PRESETS: AiPresetDefinition[] = [
     placeholderKey: "gsk_...",
   },
   {
+    id: "preset-ollama-translategemma-tr",
+    label: "TranslateGemma 4B (Ollama)",
+    provider: "Ollama",
+    description: "Dedicated open-weights offline translation model via local Ollama.",
+    capability: "translation",
+    apiFormat: "ollama",
+    baseUrl: "http://localhost:11434",
+    authMode: "none",
+    defaultModel: "translategemma:4b",
+    requiresKey: false,
+    supportsModelFetch: true,
+  },
+  {
+    id: "preset-lmstudio-translategemma-tr",
+    label: "TranslateGemma 4B (LM Studio)",
+    provider: "LM Studio",
+    description: "Local TranslateGemma GGUF/MLX running on LM Studio OpenAI server.",
+    capability: "translation",
+    apiFormat: "openai-chat",
+    baseUrl: "http://localhost:1234/v1",
+    authMode: "none",
+    defaultModel: "translategemma-4b-it",
+    requiresKey: false,
+    supportsModelFetch: true,
+  },
+  {
     id: "preset-ollama-tr",
     label: "Ollama (Local / Privado)",
     provider: "Ollama",
@@ -983,6 +1009,19 @@ export const AI_PRESETS: AiPresetDefinition[] = [
     supportsModelFetch: true,
   },
   {
+    id: "preset-lmstudio-qwenvl-ocr",
+    label: "Qwen2.5-VL 7B OCR (LM Studio)",
+    provider: "LM Studio",
+    description: "Local Vision OCR with Qwen2.5-VL on LM Studio without cloud uploads.",
+    capability: "ocr",
+    apiFormat: "openai-chat",
+    baseUrl: "http://localhost:1234/v1",
+    authMode: "none",
+    defaultModel: "qwen2.5-vl-7b-instruct",
+    requiresKey: false,
+    supportsModelFetch: true,
+  },
+  {
     id: "preset-google-vision-ocr",
     label: "Google Cloud Vision",
     provider: "Google Cloud",
@@ -1203,6 +1242,10 @@ function localizePresetDescription(
       return t("ui_ai_catalog.preset_deepseek_tr_desc", undefined, fallback);
     case "preset-groq-tr":
       return t("ui_ai_catalog.preset_groq_tr_desc", undefined, fallback);
+    case "preset-ollama-translategemma-tr":
+      return t("ui_ai_catalog.preset_ollama_translategemma_tr_desc", undefined, fallback);
+    case "preset-lmstudio-translategemma-tr":
+      return t("ui_ai_catalog.preset_lmstudio_translategemma_tr_desc", undefined, fallback);
     case "preset-ollama-tr":
       return t("ui_ai_catalog.preset_ollama_tr_desc", undefined, fallback);
     case "preset-lmstudio-tr":
@@ -1237,6 +1280,8 @@ function localizePresetDescription(
       return t("ui_ai_catalog.preset_mistral_ocr_desc", undefined, fallback);
     case "preset-ollama-ocr":
       return t("ui_ai_catalog.preset_ollama_ocr_desc", undefined, fallback);
+    case "preset-lmstudio-qwenvl-ocr":
+      return t("ui_ai_catalog.preset_lmstudio_qwenvl_ocr_desc", undefined, fallback);
     case "preset-google-vision-ocr":
       return t("ui_ai_catalog.preset_google_vision_ocr_desc", undefined, fallback);
     case "preset-openai-whisper":

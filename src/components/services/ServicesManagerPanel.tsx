@@ -34,6 +34,7 @@ import { Switch } from "@/components/ui/Switch";
 import { ModalDialog } from "@/components/ui/Dialog";
 import { AiServiceEditorModal } from "@/components/services/AiServiceEditorModal";
 import { ServiceBadgeIcon } from "@/components/services/ServiceDockBar";
+import { OfflineTranslationHub, LOCAL_NMT_SERVICE_ID } from "@/components/services/OfflineTranslationHub";
 import { VoiceSupportPanel } from "@/components/voices/VoiceSupportPanel";
 import { invoke, pickDirectoryDialog } from "@/lib/tauri";
 import { describeSecretStorageBackend } from "@/lib/secretStorage";
@@ -492,6 +493,57 @@ export function ServicesManagerPanel({
     };
     const nextOptions = upsertAiServiceInOptions(seedFullOrders(draft), copy);
     await onPersistAiOptions(nextOptions, t("services_mgr.toast_duplicated"), copy.name);
+  };
+
+  const handleActivateLocalAiService = async (service: AiServiceConfig) => {
+    let nextOptions = upsertAiServiceInOptions(seedFullOrders(draft), {
+      ...service,
+      enabled: true,
+    });
+    if (isExclusiveCapability(service.capability)) {
+      const nextAi = setActiveExclusiveService(
+        normalizeAiServicesConfig(nextOptions.AiServices),
+        service.capability as "ocr" | "stt" | "tts",
+        service.id
+      );
+      nextOptions = { ...nextOptions, AiServices: nextAi };
+    } else if (service.capability === "translation") {
+      nextOptions = {
+        ...nextOptions,
+        General: {
+          ...nextOptions.General,
+          ActiveServices: [service.numericId],
+        },
+      };
+    }
+    await onPersistAiOptions(
+      nextOptions,
+      t("offline_hub.toast_local_activated_title"),
+      service.name
+    );
+  };
+
+  const handleSelectLocalNmtTranslator = async () => {
+    const base = seedFullOrders(draft);
+    const nextDisabled = base.DisabledServices.filter((id) => id !== LOCAL_NMT_SERVICE_ID);
+    const nextOrder = base.ServicesOrder.includes(LOCAL_NMT_SERVICE_ID)
+      ? base.ServicesOrder
+      : [LOCAL_NMT_SERVICE_ID, ...base.ServicesOrder];
+    const nextOptions: Options = {
+      ...base,
+      DisabledServices: nextDisabled,
+      ServicesOrder: nextOrder,
+      General: {
+        ...base.General,
+        ActiveServices: [LOCAL_NMT_SERVICE_ID],
+      },
+    };
+    await onPersistAiOptions(
+      nextOptions,
+      t("offline_hub.toast_nmt_selected_title"),
+      t("offline_hub.toast_nmt_selected_detail")
+    );
+    setActiveAppTab("translate");
   };
 
   const handleConfirmDelete = async () => {
@@ -1055,6 +1107,19 @@ export function ServicesManagerPanel({
 
             return (
               <div className="space-y-4">
+                {isTranslation ? (
+                  <OfflineTranslationHub
+                    existingAiServices={aiConfig.services}
+                    allocateNewServiceIds={() => ({
+                      id: generateAiServiceId(),
+                      numericId: allocateAiNumericId(aiConfig.services),
+                    })}
+                    onActivateAiService={handleActivateLocalAiService}
+                    onSelectLocalNmtTranslator={handleSelectLocalNmtTranslator}
+                    onToast={onToast}
+                  />
+                ) : null}
+
                 <section className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>

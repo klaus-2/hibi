@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Plus, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Cpu, Plus, Sparkles } from "lucide-react";
 import { Popover } from "@/components/ui/Popover";
 import { partitionDockServices } from "@/lib/aiRouting";
 import { useI18n } from "@/lib/i18n/useI18n";
 import type { ServiceSelectorPosition, ServiceSelectorStyle } from "@/lib/layout/layoutTypes";
+import { LOCAL_NMT_SERVICE_ID } from "@/lib/nmt/localNmtEngine";
 import type { ServiceMeta } from "@/types/hibi";
 
 export function ServiceBadgeIcon({
@@ -16,6 +17,15 @@ export function ServiceBadgeIcon({
   const dim = size === "md" ? "h-5 w-5 rounded-[6px]" : "h-4 w-4 rounded-[5px]";
   const imgDim = size === "md" ? "h-3.5 w-3.5" : "h-3 w-3";
   if (!svc) return null;
+  if (svc.id === LOCAL_NMT_SERVICE_ID) {
+    return (
+      <span
+        className={`inline-flex ${dim} shrink-0 items-center justify-center bg-emerald-500/15 text-emerald-500 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.3)]`}
+      >
+        <Cpu className="h-3 w-3" />
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex ${dim} shrink-0 items-center justify-center bg-white/95 shadow-[inset_0_0_0_1px_rgba(15,15,24,0.08)]`}

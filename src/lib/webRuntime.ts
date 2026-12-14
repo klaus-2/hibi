@@ -120,6 +120,16 @@ import type {
   InstallErrorRecord,
   UpdateCheckResult,
 } from "@/types/hibi";
+import {
+  LOCAL_NMT_SERVICE_ID,
+  LOCAL_NMT_SERVICE_META,
+  translateLocalNmt,
+} from "@/lib/nmt/localNmtEngine";
+import { resolveHibiLangIdToNmtCode } from "@/lib/nmt/nmtModelStore";
+import {
+  discoverLocalAiRuntimes,
+  type LocalDiscoveryReport,
+} from "@/lib/nmt/localRuntimeDiscovery";
 
 export { WEB_HISTORY_STORAGE_KEY, invalidateWebHistoryCache, registerWebRuntimeUiHandlers };
 export type { WebRuntimeUiHandlers };
@@ -242,6 +252,7 @@ const FALLBACK_NATIVE_SERVICES: ServiceMeta[] = [
     icon_data_url: null,
     supported_languages: ALL_LANGS_SUPPORTED,
   },
+  LOCAL_NMT_SERVICE_META,
   {
     id: 14,
     folder_name: "Wikipedia",
@@ -429,7 +440,7 @@ function createDefaultOptions(): Options {
       SingleInstanceForwardArgs: true,
       SingleInstanceNotifyOnFocus: true,
     },
-    ServicesOrder: [1, 5, 31, 32, 33, 30, 28, 11, 12, 13, 26],
+    ServicesOrder: [1, 5, 31, 34, 32, 33, 30, 28, 11, 12, 13, 26],
     AutoDetection: {
       LanguageFirst: 44,
       LanguageSecond: 17,
@@ -547,11 +558,18 @@ async function ensureBootstrapAssets(): Promise<RemoteBootstrapAssets> {
     const resp = await fetch("/api/bootstrap/assets");
     if (resp.ok) {
       const data = (await resp.json()) as Partial<RemoteBootstrapAssets>;
+      const remoteServices =
+        Array.isArray(data.services) && data.services.length > 0
+          ? data.services
+          : FALLBACK_NATIVE_SERVICES;
+      const services = remoteServices.some((s) => s.id === LOCAL_NMT_SERVICE_ID)
+        ? remoteServices
+        : [...remoteServices, LOCAL_NMT_SERVICE_META];
       cachedAssets = {
         languages: Array.isArray(data.languages) && data.languages.length > 0 ? data.languages : FALLBACK_LANGUAGES,
         ocr_languages: data.ocr_languages ?? FALLBACK_OCR_LANGUAGES,
         keyboard_layouts: data.keyboard_layouts ?? {},
-        services: Array.isArray(data.services) && data.services.length > 0 ? data.services : FALLBACK_NATIVE_SERVICES,
+        services,
       };
       return cachedAssets;
     }
@@ -844,6 +862,34 @@ export async function streamTranslateWebRuntime(
   onDelta?: (info: WebStreamDeltaInfo) => void
 ): Promise<TranslationOutput> {
   const { serviceId, text, fromLang, toLang, signal } = args;
+  if (serviceId === LOCAL_NMT_SERVICE_ID) {
+    const opts = loadStoredOptions();
+    const assets = await ensureBootstrapAssets();
+    const processed = opts.Advanced.RemoveLineBreaks
+      ? text.replace(/\r?\n/g, " ")
+      : text;
+    const fromCode = resolveHibiLangIdToNmtCode(fromLang, assets.languages);
+    const toCode = resolveHibiLangIdToNmtCode(toLang, assets.languages);
+    const res = await translateLocalNmt({
+      text: processed,
+      fromCode,
+      toCode,
+      signal,
+      onDelta: (delta, ttftMs, chunkCount) => {
+        onDelta?.({ delta, ttftMs, chunkCount });
+      },
+    });
+    return {
+      service_id: LOCAL_NMT_SERVICE_ID,
+      service_name: LOCAL_NMT_SERVICE_META.name,
+      translation: res.translation,
+      source_language: fromLang,
+      target_language: toLang,
+      data: `${res.backendLabel} · ${res.latencyMs}ms`,
+      service_link: "",
+      error: null,
+    };
+  }
   if (serviceId <= AI_SERVICE_ID_BASE) {
     return invokeWebRuntime<TranslationOutput>("translate_text", {
       serviceId,
@@ -1151,6 +1197,28 @@ export async function invokeWebRuntime<T>(
       const processed = opts.Advanced.RemoveLineBreaks
         ? text.replace(/\r?\n/g, " ")
         : text;
+
+      if (serviceId === LOCAL_NMT_SERVICE_ID) {
+        const fromCode = resolveHibiLangIdToNmtCode(fromLang, assets.languages);
+        const toCode = resolveHibiLangIdToNmtCode(toLang, assets.languages);
+        const nmt = await translateLocalNmt({
+          text: processed,
+          fromCode,
+          toCode,
+          signal,
+        });
+        const output: TranslationOutput = {
+          service_id: LOCAL_NMT_SERVICE_ID,
+          service_name: LOCAL_NMT_SERVICE_META.name,
+          translation: nmt.translation,
+          source_language: fromLang,
+          target_language: toLang,
+          data: `${nmt.backendLabel} · ${nmt.latencyMs}ms`,
+          service_link: "",
+          error: null,
+        };
+        return output as T;
+      }
 
       if (serviceId > AI_SERVICE_ID_BASE) {
         const svc = findAiServiceByNumericId(opts, serviceId);
@@ -2772,6 +2840,35 @@ export async function invokeWebRuntime<T>(
     case "clear_single_instance_history": {
       browserSingleInstanceCoordinator.clearHistory();
       return undefined as T;
+    }
+
+    case "discover_local_ai_runtimes": {
+      const ollamaUrl = typeof a.ollamaUrl === "string" ? a.ollamaUrl.trim() : undefined;
+      const lmStudioUrl = typeof a.lmStudioUrl === "string" ? a.lmStudioUrl.trim() : undefined;
+      const customUrl = typeof a.customUrl === "string" ? a.customUrl.trim() : undefined;
+      const timeoutMs =
+        typeof a.timeoutMs === "number" && Number.isFinite(a.timeoutMs)
+          ? a.timeoutMs
+          : 1200;
+      try {
+        const resp = await fetch("/api/local-ai/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ollamaUrl, lmStudioUrl, customUrl, timeoutMs }),
+        });
+        if (resp.ok) {
+          return (await resp.json()) as T;
+        }
+      } catch {
+        // Fallback to direct browser probe if running without Express backend
+      }
+      const report: LocalDiscoveryReport = await discoverLocalAiRuntimes({
+        ollamaUrl,
+        lmStudioUrl,
+        customUrl,
+        timeoutMs,
+      });
+      return report as T;
     }
 
     default:

@@ -24,7 +24,66 @@ import {
   emitWebBusEvent,
   listenWebBusEvent,
 } from "@/lib/runtime/webEventBus";
+import {
+  LOCAL_NMT_SERVICE_ID,
+  LOCAL_NMT_SERVICE_META,
+  translateLocalNmt,
+} from "@/lib/nmt/localNmtEngine";
+import {
+  loadOfflineTranslationSettings,
+  resolveHibiLangIdToNmtCode,
+} from "@/lib/nmt/nmtModelStore";
+import { AI_SERVICE_ID_BASE } from "@/types/ai";
 import type { TranslationOutput } from "@/types/hibi";
+
+function shouldRouteToLocalNmt(serviceId: number): { useLocal: boolean; failover: boolean } {
+  if (serviceId === LOCAL_NMT_SERVICE_ID) {
+    return { useLocal: true, failover: false };
+  }
+  if (serviceId > AI_SERVICE_ID_BASE) {
+    return { useLocal: false, failover: false };
+  }
+  const settings = loadOfflineTranslationSettings();
+  if (settings.offlineOnlyMode) {
+    return { useLocal: true, failover: true };
+  }
+  const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (settings.autoOfflineFallback && isOffline) {
+    return { useLocal: true, failover: true };
+  }
+  return { useLocal: false, failover: false };
+}
+
+async function runDirectLocalNmt(params: {
+  serviceId: number;
+  text: string;
+  fromLang: number;
+  toLang: number;
+  failover: boolean;
+  signal?: AbortSignal;
+  onDelta?: (delta: string, ttftMs: number, chunkCount: number) => void;
+}): Promise<TranslationOutput> {
+  const fromCode = resolveHibiLangIdToNmtCode(params.fromLang);
+  const toCode = resolveHibiLangIdToNmtCode(params.toLang);
+  const res = await translateLocalNmt({
+    text: params.text,
+    fromCode,
+    toCode,
+    signal: params.signal,
+    onDelta: params.onDelta,
+  });
+  const suffix = params.failover ? " · Offline Failover" : "";
+  return {
+    service_id: LOCAL_NMT_SERVICE_ID,
+    service_name: LOCAL_NMT_SERVICE_META.name,
+    translation: res.translation,
+    source_language: params.fromLang,
+    target_language: params.toLang,
+    data: `${res.backendLabel} · ${res.latencyMs}ms${suffix}`,
+    service_link: "",
+    error: null,
+  };
+}
 
 interface MockInternals {
   mock?: boolean;
@@ -136,7 +195,22 @@ export async function invoke<T = unknown>(
   }
 
   let rawResult: T;
-  if (!isRealTauriRuntime()) {
+  const localRoute =
+    cmd === "translate_text" && dispatchArgs
+      ? shouldRouteToLocalNmt(Number(dispatchArgs.serviceId ?? 1))
+      : { useLocal: false, failover: false };
+
+  if (localRoute.useLocal && dispatchArgs) {
+    const out = await runDirectLocalNmt({
+      serviceId: Number(dispatchArgs.serviceId ?? LOCAL_NMT_SERVICE_ID),
+      text: String(dispatchArgs.text ?? ""),
+      fromLang: Number(dispatchArgs.fromLang ?? 1),
+      toLang: Number(dispatchArgs.toLang ?? 44),
+      failover: localRoute.failover,
+      signal: dispatchArgs.signal instanceof AbortSignal ? dispatchArgs.signal : undefined,
+    });
+    rawResult = out as unknown as T;
+  } else if (!isRealTauriRuntime()) {
     const mockInvoke = (window as unknown as MockWindowApi).__TAURI__?.core?.invoke;
     if (mockInvoke) {
       rawResult = await mockInvoke<T>(cmd, dispatchArgs);
@@ -293,7 +367,18 @@ export async function invokeTranslateStream(
   };
 
   let rawResult: TranslationOutput;
-  if (isRealTauriRuntime()) {
+  const localStreamRoute = shouldRouteToLocalNmt(params.serviceId);
+  if (localStreamRoute.useLocal) {
+    rawResult = await runDirectLocalNmt({
+      serviceId: params.serviceId,
+      text: dispatchedText,
+      fromLang: params.fromLang,
+      toLang: params.toLang,
+      failover: localStreamRoute.failover,
+      signal: params.signal,
+      onDelta: emitDelta,
+    });
+  } else if (isRealTauriRuntime()) {
     const streamId = generateStreamId();
     const channel = new Channel<TauriTranslationStreamEvent>();
     channel.onmessage = (msg) => {

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Clock,
   Columns3,
+  Cpu,
   Database,
   FileText,
   Image as ImageIcon,
@@ -172,6 +173,17 @@ export function CommandPalette({
             target: null,
             fromSystemHotkey: false,
           });
+        },
+      },
+      {
+        id: "act-offline-nmt-hub",
+        label: t("offline_hub.title"),
+        subtitle: t("offline_hub.subtitle"),
+        group: t("palette.group_translator"),
+        keywords: "offline nmt bergamot marianmt onnx wasm ollama lm studio translategemma qwen vl local",
+        icon: <Cpu className="h-4 w-4 text-emerald-500" />,
+        run: () => {
+          openSettingsAt(2);
         },
       },
       {

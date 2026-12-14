@@ -11,7 +11,15 @@ import { invoke } from "@/lib/tauri";
 import { normalizeUpdateOptions } from "@/lib/githubUpdater";
 import { applyHibiThemeToDocument, computeHibiPalette, normalizeHibiTheme } from "@/theme/hibiTheme";
 import { writeCachedBootstrapPayload } from "@/lib/runtime/windowPerformance";
+import { LOCAL_NMT_SERVICE_ID, LOCAL_NMT_SERVICE_META } from "@/lib/nmt/localNmtEngine";
 import type { CoreSlice, HibiStoreState } from "@/store/types";
+
+function ensureLocalNmtService(services: ServiceMeta[]): ServiceMeta[] {
+  if (services.some((s) => s.id === LOCAL_NMT_SERVICE_ID)) {
+    return services;
+  }
+  return [...services, LOCAL_NMT_SERVICE_META];
+}
 
 export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = (set, get) => ({
   boot: null,
@@ -26,8 +34,12 @@ export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = 
     const options = payload.options
       ? { ...payload.options, Update: normalizeUpdateOptions(payload.options.Update) }
       : payload.options;
+    const normalizedBoot: BootstrapPayload = {
+      ...payload,
+      services: ensureLocalNmtService(payload.services ?? []),
+    };
     set({
-      boot: payload,
+      boot: normalizedBoot,
       options,
       locale: payload.locale,
       mouseModeOn: Boolean(payload.options?.General?.MouseModeOn),
@@ -51,9 +63,12 @@ export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = 
             ...prevBoot,
             options: payload.options,
             locale: payload.locale,
-            services: payload.services ?? prevBoot.services,
+            services: ensureLocalNmtService(payload.services ?? prevBoot.services),
           }
-        : payload,
+        : {
+            ...payload,
+            services: ensureLocalNmtService(payload.services ?? []),
+          },
       options: payload.options,
       locale: payload.locale,
       mouseModeOn: Boolean(payload.options?.General?.MouseModeOn),
@@ -70,9 +85,12 @@ export const createCoreSlice: StateCreator<HibiStoreState, [], [], CoreSlice> = 
           ...prevBoot,
           options: updated.options,
           locale: updated.locale,
-          services: updated.services ?? prevBoot.services,
+          services: ensureLocalNmtService(updated.services ?? prevBoot.services),
         }
-      : updated;
+      : {
+          ...updated,
+          services: ensureLocalNmtService(updated.services ?? []),
+        };
     writeCachedBootstrapPayload(nextBoot);
     set({
       boot: nextBoot,

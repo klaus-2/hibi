@@ -5656,6 +5656,257 @@ async fn handle_hook_event(app: AppHandle, event: HookEvent) {
     }
 }
 
+fn is_loopback_local_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let parsed = match reqwest::Url::parse(trimmed) {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return false;
+    }
+    match parsed.host_str() {
+        Some(h) => {
+            let host = h.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+            host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0"
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+async fn discover_local_ai_runtimes(
+    ollama_url: Option<String>,
+    lm_studio_url: Option<String>,
+    custom_url: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<serde_json::Value, String> {
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(1200).clamp(400, 3500));
+    let client = reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let ollama_base = ollama_url
+        .filter(|s| is_loopback_local_url(s))
+        .unwrap_or_else(|| "http://127.0.0.1:11434".to_string())
+        .trim_end_matches('/')
+        .to_string();
+    let lms_base = lm_studio_url
+        .filter(|s| is_loopback_local_url(s))
+        .unwrap_or_else(|| "http://127.0.0.1:1234/v1".to_string())
+        .trim_end_matches('/')
+        .to_string();
+    let custom_opt = custom_url
+        .filter(|s| is_loopback_local_url(s))
+        .map(|s| s.trim_end_matches('/').to_string());
+
+    let classify = |id: &str, runtime: &str, base_url: &str, api_format: &str, size_bytes: Option<u64>, quant: Option<String>, family: Option<String>, loaded: bool| -> serde_json::Value {
+        let lower = id.to_ascii_lowercase();
+        let supports_vision = lower.contains("vl")
+            || lower.contains("vision")
+            || lower.contains("llava")
+            || lower.contains("minicpm-v")
+            || lower.contains("internvl")
+            || lower.contains("pixtral")
+            || lower.contains("moondream")
+            || lower.contains("gemma3");
+        let is_translation = lower.contains("translategemma")
+            || lower.contains("tower")
+            || lower.contains("nllb")
+            || lower.contains("marian")
+            || lower.contains("alma");
+        let recommended = if supports_vision && !is_translation { "ocr" } else { "translation" };
+        let estimated_vram = size_bytes.map(|b| ((b as f64 / (1024.0 * 1024.0 * 1024.0)) * 1.15 * 10.0).round() / 10.0);
+        serde_json::json!({
+            "id": id,
+            "runtime": runtime,
+            "baseUrl": base_url,
+            "apiFormat": api_format,
+            "sizeBytes": size_bytes,
+            "paramBadge": serde_json::Value::Null,
+            "quantization": quant,
+            "family": family,
+            "loadedInVram": loaded,
+            "supportsVision": supports_vision,
+            "isTranslationSpecialist": is_translation,
+            "recommendedCapability": recommended,
+            "estimatedVramGb": estimated_vram,
+        })
+    };
+
+    let mut runtimes: Vec<serde_json::Value> = Vec::new();
+
+    // 1. Probe Ollama
+    let t0 = std::time::Instant::now();
+    let ollama_entry = match client.get(format!("{}/api/tags", ollama_base)).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let latency = t0.elapsed().as_millis() as u64;
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            let ps_names: std::collections::HashSet<String> = match client.get(format!("{}/api/ps", ollama_base)).send().await {
+                Ok(r) if r.status().is_success() => r
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.get("models").and_then(|m| m.as_array()).cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(|s| s.to_ascii_lowercase()))
+                    .collect(),
+                _ => std::collections::HashSet::new(),
+            };
+            let version = match client.get(format!("{}/api/version", ollama_base)).send().await {
+                Ok(r) if r.status().is_success() => r
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.get("version").and_then(|s| s.as_str()).map(ToString::to_string)),
+                _ => None,
+            };
+            let mut models = Vec::new();
+            if let Some(arr) = body.get("models").and_then(|m| m.as_array()) {
+                for item in arr {
+                    let name = item
+                        .get("name")
+                        .or_else(|| item.get("model"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let size = item.get("size").and_then(|v| v.as_u64());
+                    let details = item.get("details");
+                    let quant = details.and_then(|d| d.get("quantization_level")).and_then(|v| v.as_str()).map(ToString::to_string);
+                    let family = details.and_then(|d| d.get("family")).and_then(|v| v.as_str()).map(ToString::to_string);
+                    let loaded = ps_names.contains(&name.to_ascii_lowercase());
+                    models.push(classify(name, "ollama", &ollama_base, "ollama", size, quant, family, loaded));
+                }
+            }
+            serde_json::json!({
+                "runtime": "ollama",
+                "label": "Ollama",
+                "baseUrl": ollama_base,
+                "apiFormat": "ollama",
+                "reachable": true,
+                "latencyMs": latency,
+                "version": version,
+                "models": models,
+                "error": serde_json::Value::Null,
+            })
+        }
+        Ok(resp) => serde_json::json!({
+            "runtime": "ollama",
+            "label": "Ollama",
+            "baseUrl": ollama_base,
+            "apiFormat": "ollama",
+            "reachable": false,
+            "latencyMs": t0.elapsed().as_millis() as u64,
+            "version": serde_json::Value::Null,
+            "models": [],
+            "error": format!("HTTP {}", resp.status().as_u16()),
+        }),
+        Err(e) => serde_json::json!({
+            "runtime": "ollama",
+            "label": "Ollama",
+            "baseUrl": ollama_base,
+            "apiFormat": "ollama",
+            "reachable": false,
+            "latencyMs": serde_json::Value::Null,
+            "version": serde_json::Value::Null,
+            "models": [],
+            "error": e.to_string(),
+        }),
+    };
+    runtimes.push(ollama_entry);
+
+    // 2. Probe OpenAI-compatible local servers (LM Studio + optional custom)
+    let mut oai_targets = vec![("lmstudio", "LM Studio", lms_base)];
+    if let Some(c) = custom_opt {
+        oai_targets.push(("custom", "Local OpenAI Server", c));
+    }
+    for (rt, label, base) in oai_targets {
+        let models_url = if base.ends_with("/v1") {
+            format!("{}/models", base)
+        } else {
+            format!("{}/v1/models", base)
+        };
+        let t1 = std::time::Instant::now();
+        let entry = match client.get(&models_url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let latency = t1.elapsed().as_millis() as u64;
+                let body: serde_json::Value = resp.json().await.unwrap_or_default();
+                let mut models = Vec::new();
+                if let Some(arr) = body.get("data").and_then(|d| d.as_array()) {
+                    for item in arr {
+                        let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if id.is_empty() {
+                            continue;
+                        }
+                        let quant = item.get("quantization").and_then(|v| v.as_str()).map(ToString::to_string);
+                        let arch = item.get("arch").and_then(|v| v.as_str()).map(ToString::to_string);
+                        let loaded = item.get("state").and_then(|v| v.as_str()).map(|s| s.eq_ignore_ascii_case("loaded")).unwrap_or(false);
+                        models.push(classify(id, rt, &base, "openai-chat", None, quant, arch, loaded));
+                    }
+                }
+                serde_json::json!({
+                    "runtime": rt,
+                    "label": label,
+                    "baseUrl": base,
+                    "apiFormat": "openai-chat",
+                    "reachable": true,
+                    "latencyMs": latency,
+                    "version": serde_json::Value::Null,
+                    "models": models,
+                    "error": serde_json::Value::Null,
+                })
+            }
+            Ok(resp) => serde_json::json!({
+                "runtime": rt,
+                "label": label,
+                "baseUrl": base,
+                "apiFormat": "openai-chat",
+                "reachable": false,
+                "latencyMs": t1.elapsed().as_millis() as u64,
+                "version": serde_json::Value::Null,
+                "models": [],
+                "error": format!("HTTP {}", resp.status().as_u16()),
+            }),
+            Err(e) => serde_json::json!({
+                "runtime": rt,
+                "label": label,
+                "baseUrl": base,
+                "apiFormat": "openai-chat",
+                "reachable": false,
+                "latencyMs": serde_json::Value::Null,
+                "version": serde_json::Value::Null,
+                "models": [],
+                "error": e.to_string(),
+            }),
+        };
+        runtimes.push(entry);
+    }
+
+    let total_models: usize = runtimes
+        .iter()
+        .filter_map(|r| r.get("models").and_then(|m| m.as_array()).map(|a| a.len()))
+        .sum();
+    let reachable_count: usize = runtimes
+        .iter()
+        .filter(|r| r.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false))
+        .count();
+
+    Ok(serde_json::json!({
+        "checkedAt": chrono::Utc::now().to_rfc3339(),
+        "runtimes": runtimes,
+        "totalModels": total_models,
+        "reachableCount": reachable_count,
+    }))
+}
+
 pub fn run() {
     let raw_launch_args: Vec<String> = std::env::args().collect();
     let launch_cwd = std::env::current_dir()
@@ -5946,6 +6197,7 @@ pub fn run() {
             list_i18n_locales,
             save_i18n_locale_override,
             delete_i18n_locale_override,
+            discover_local_ai_runtimes,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Hibi")

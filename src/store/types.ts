@@ -25,6 +25,7 @@ import type {
   PendingPluginOutput,
   PluginCommandOutcome,
 } from "@/lib/plugins/pluginCommandExecutor";
+import type { WritingAssistantSeed } from "@/components/writing/WritingAssistantOverlay";
 import type {
   CsvFormatConfig,
   OfflineCsvDictionaryRecord,
@@ -151,6 +152,8 @@ export interface UiSlice {
   continuousOcrInitialRegion: ContinuousOcrInitialRegion | null;
   floatingPopupText: string | null;
   floatingPopupReverse: boolean;
+  writingAssistantOpen: boolean;
+  writingAssistantSeed: WritingAssistantSeed | null;
   pendingMainTranslate: PendingMainTranslate | null;
   pendingDictionaryLookup: PendingDictionaryLookup | null;
   pendingImageSearchQuery: string | null;
@@ -177,6 +180,8 @@ export interface UiSlice {
   closeContinuousOcr: () => void;
   openFloatingPopup: (text: string, opts?: { reverse?: boolean }) => void;
   closeFloatingPopup: () => void;
+  openWritingAssistant: (seed?: Omit<WritingAssistantSeed, "nonce">) => void;
+  closeWritingAssistant: () => void;
   sendTextToMainTranslator: (payload: Omit<PendingMainTranslate, "nonce">) => void;
   clearPendingMainTranslate: () => void;
   openDictionaryWithWord: (word: string, mode?: "offline" | "online") => void;

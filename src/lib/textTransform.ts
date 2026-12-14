@@ -9,7 +9,9 @@ export type RewriteStyle =
   | "casual"
   | "concise"
   | "detailed"
-  | "simplified";
+  | "simplified"
+  | "grammar"
+  | "technical";
 
 export type TransformTarget = "translation" | "source";
 
@@ -172,6 +174,10 @@ export function buildTransformPrompts(req: TransformRequest): {
       "Rewrite the text in a DETAILED, thorough, well-structured manner with smoother transitions and explicit clarity, without fabricating facts not present in the source.",
     simplified:
       "Rewrite the text in a SIMPLIFIED, plain-language style using short sentences and everyday vocabulary so anyone can understand it effortlessly.",
+    grammar:
+      "Fix all grammar, spelling, punctuation, accentuation, and agreement mistakes while keeping the original wording, meaning, and natural voice intact.",
+    technical:
+      "Rewrite the text in a crisp TECHNICAL / ENGINEERING register using precise terminology, unambiguous phrasing, and objective structure without losing factual details.",
   };
 
   return {
@@ -692,6 +698,121 @@ const DETAILED_RULES: ReadonlyArray<readonly [string, string]> = [
   ["simples", "claro e direto"],
 ];
 
+function decodeAccentTokens(raw: string): string {
+  return raw
+    .replace(/~a/g, String.fromCharCode(0x00e3))
+    .replace(/~o/g, String.fromCharCode(0x00f5))
+    .replace(/,c/g, String.fromCharCode(0x00e7))
+    .replace(/'a/g, String.fromCharCode(0x00e1))
+    .replace(/'e/g, String.fromCharCode(0x00e9))
+    .replace(/'i/g, String.fromCharCode(0x00ed))
+    .replace(/'o/g, String.fromCharCode(0x00f3))
+    .replace(/'u/g, String.fromCharCode(0x00fa))
+    .replace(/\^a/g, String.fromCharCode(0x00e2))
+    .replace(/\^e/g, String.fromCharCode(0x00ea))
+    .replace(/\^o/g, String.fromCharCode(0x00f4));
+}
+
+const GRAMMAR_RULES: ReadonlyArray<readonly [string, string]> = [
+  // Common English typos & grammar
+  ["teh", "the"],
+  ["recieve", "receive"],
+  ["definately", "definitely"],
+  ["seperate", "separate"],
+  ["occured", "occurred"],
+  ["untill", "until"],
+  ["becuase", "because"],
+  ["thier", "their"],
+  ["wich", "which"],
+  ["dont", "don't"],
+  ["cant", "can't"],
+  ["wont", "won't"],
+  ["doesnt", "doesn't"],
+  ["didnt", "didn't"],
+  ["isnt", "isn't"],
+  ["arent", "aren't"],
+  ["im", "I'm"],
+  ["ive", "I've"],
+  ["alot", "a lot"],
+  ["should of", "should have"],
+  ["could of", "could have"],
+  ["would of", "would have"],
+  // Common Portuguese typos & missing accents
+  ["vc", decodeAccentTokens("voc^e")],
+  ["vcs", decodeAccentTokens("voc^es")],
+  ["nao", decodeAccentTokens("n~ao")],
+  ["entao", decodeAccentTokens("ent~ao")],
+  ["tambem", decodeAccentTokens("tamb'em")],
+  ["tbm", decodeAccentTokens("tamb'em")],
+  ["tb", decodeAccentTokens("tamb'em")],
+  ["pq", "porque"],
+  ["qdo", "quando"],
+  ["hj", "hoje"],
+  ["mto", "muito"],
+  ["td", "tudo"],
+  ["ta", decodeAccentTokens("est'a")],
+  ["to", "estou"],
+  ["eh", decodeAccentTokens("'e")],
+  ["ja", decodeAccentTokens("j'a")],
+  ["so", decodeAccentTokens("s'o")],
+  ["voce", decodeAccentTokens("voc^e")],
+  ["ate", decodeAccentTokens("at'e")],
+  ["solucao", decodeAccentTokens("solu,c~ao")],
+  ["aplicacao", decodeAccentTokens("aplica,c~ao")],
+  ["configuracao", decodeAccentTokens("configura,c~ao")],
+  ["implementacao", decodeAccentTokens("implementa,c~ao")],
+  ["otimizacao", decodeAccentTokens("otimiza,c~ao")],
+  ["validacao", decodeAccentTokens("valida,c~ao")],
+  ["latencia", decodeAccentTokens("lat^encia")],
+  ["versao", decodeAccentTokens("vers~ao")],
+  ["relatorio", decodeAccentTokens("relat'orio")],
+  ["reuniao", decodeAccentTokens("reuni~ao")],
+  ["amanha", decodeAccentTokens("amanh~a")],
+  ["fazer sentido", "fazer sentido"],
+];
+
+const TECHNICAL_RULES: ReadonlyArray<readonly [string, string]> = [
+  // English casual -> precise engineering terminology
+  ["breaks", "fails"],
+  ["broken", "non-functional"],
+  ["crashes", "terminates unexpectedly"],
+  ["slow", "high-latency"],
+  ["super fast", "low-latency"],
+  ["really fast", "low-latency"],
+  ["fix", "resolve"],
+  ["bug", "defect"],
+  ["stuff", "artifacts"],
+  ["things", "components"],
+  ["check", "validate"],
+  ["make sure", "ensure"],
+  ["right now", "currently"],
+  ["a bunch of", "multiple"],
+  ["turns off", "disables"],
+  ["turns on", "enables"],
+  ["saves", "persists"],
+  ["sends back", "returns"],
+  ["hooks up", "integrates"],
+  // Portuguese casual -> precise engineering terminology
+  ["quebrou", "apresentou falha"],
+  ["quebra", "falha"],
+  ["travou", "bloqueou a execu" + decodeAccentTokens(",c~ao")],
+  ["trava", "bloqueia o processamento"],
+  ["lento", "com alta " + decodeAccentTokens("lat^encia")],
+  ["muito lento", "com " + decodeAccentTokens("lat^encia") + " elevada"],
+  ["arrumar", "corrigir"],
+  ["consertar", "corrigir"],
+  ["checar", "validar"],
+  ["dar uma olhada", "inspecionar"],
+  ["coisas", "componentes"],
+  ["jeito", "abordagem"],
+  ["salva", "persiste"],
+  ["manda", "envia"],
+  ["volta", "retorna"],
+  ["liga", "ativa"],
+  ["desliga", "desativa"],
+  ["agora", "atualmente"],
+];
+
 function polishPunctuation(text: string): string {
   return text
     .replace(/[ \t]{2,}/g, " ")
@@ -785,6 +906,30 @@ export function runLocalRewrite(text: string, style: RewriteStyle): string {
       const simplified = applyRuleSet(clean, SIMPLIFIED_RULES);
       const shorter = splitLongSentencesForSimplified(simplified);
       return polishPunctuation(shorter);
+    }
+
+    case "grammar": {
+      let fixed = applyRuleSet(clean, GRAMMAR_RULES);
+      // Remove duplicated consecutive words ("the the", "de de")
+      fixed = fixed.replace(/\b([a-zA-Z\u00c0-\u00ff]{2,})\s+\1\b/gi, "$1");
+      // Fix standalone lowercase English pronoun "i"
+      fixed = fixed.replace(/(^|\s)i(?=\s|[.,!?;:'"])/g, "$1I");
+      fixed = polishPunctuation(fixed);
+      if (fixed.length > 0 && !/[.!?…:]$/.test(fixed)) {
+        fixed = `${fixed}.`;
+      }
+      return fixed;
+    }
+
+    case "technical": {
+      let out = applyRuleSet(clean, GRAMMAR_RULES);
+      out = applyRuleSet(out, TECHNICAL_RULES);
+      out = out.replace(/!+/g, ".");
+      out = polishPunctuation(out);
+      if (out.length > 0 && !/[.!?…:]$/.test(out)) {
+        out = `${out}.`;
+      }
+      return out;
     }
   }
 }

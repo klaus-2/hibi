@@ -42,6 +42,7 @@ import {
   testAiService,
 } from "@/lib/aiEngine";
 import { SseEventParser } from "@/lib/streaming/sseParser";
+import { executeWithClipboardPreservation } from "@/lib/writing/writingAssistantEngine";
 import {
   DEFAULT_INTERNET_OPTIONS,
   internetOptionsToResiliencePolicy,
@@ -1945,10 +1946,31 @@ export async function invokeWebRuntime<T>(
 
     case "replace_selection": {
       const text = String(a.text ?? "");
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text).catch(() => {});
-      }
-      return true as T;
+      const preserveClipboard = a.preserveClipboard !== false;
+      const restoreDelayMs =
+        typeof a.restoreDelayMs === "number" ? a.restoreDelayMs : 150;
+      const res = await executeWithClipboardPreservation(
+        text,
+        { preserveClipboard, restoreDelayMs },
+        {
+          readClipboard: async () => {
+            if (!navigator.clipboard?.readText) return null;
+            return navigator.clipboard.readText().catch(() => null);
+          },
+          writeClipboard: async (value: string) => {
+            if (!navigator.clipboard?.writeText) return false;
+            return navigator.clipboard
+              .writeText(value)
+              .then(() => true)
+              .catch(() => false);
+          },
+          paste: async () => {
+            // Browser security prevents OS-level Ctrl+V; caller uses DOM in-place replace when available
+          },
+          sleep: (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+        }
+      );
+      return res.clipboardRestored as T;
     }
 
     case "get_clipboard": {

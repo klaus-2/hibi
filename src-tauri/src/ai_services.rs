@@ -1809,6 +1809,8 @@ pub fn build_transform_prompts(
         "concise" => "Rewrite the text to be maximally CONCISE and punchy. Eliminate filler words, redundancies, and hedging while keeping every essential fact.",
         "detailed" => "Rewrite the text in a DETAILED, thorough, well-structured manner with smoother transitions and explicit clarity, without fabricating facts not present in the source.",
         "simplified" => "Rewrite the text in a SIMPLIFIED, plain-language style using short sentences and everyday vocabulary so anyone can understand it effortlessly.",
+        "grammar" => "Fix all grammar, spelling, punctuation, accentuation, and agreement mistakes while keeping the original wording, meaning, and natural voice intact.",
+        "technical" => "Rewrite the text in a crisp TECHNICAL / ENGINEERING register using precise terminology, unambiguous phrasing, and objective structure without losing factual details.",
         _ => "Rewrite the text in a FORMAL, polished, executive/professional register. Avoid slang, contractions, and colloquialisms while keeping the exact meaning.",
     };
     (

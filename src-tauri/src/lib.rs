@@ -86,7 +86,8 @@ use crate::win32_hooks::{
     capture_virtual_screen_fast, crop_rgba_to_png, encode_rgba_for_extension,
     encode_rgba_to_fast_png, get_clipboard_text, get_cursor_position, get_monitor_work_area_at,
     get_virtual_screen_rect, get_window_at_cursor_info, get_work_area_rect,
-    is_foreground_desktop_or_own, open_url_with_browser, replace_selected_text, send_unicode_text,
+    is_foreground_desktop_or_own, open_url_with_browser, replace_selected_text,
+    replace_selected_text_with_options, send_unicode_text,
     set_clipboard_image_rgba, set_clipboard_text,
     set_hotkey_recording as set_hook_hotkey_recording, set_window_exclude_from_capture,
     start_global_hooks, update_hook_config,
@@ -3590,15 +3591,24 @@ fn capture_selection(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn replace_selection(app: AppHandle, text: String, hide_label: Option<String>) {
+async fn replace_selection(
+    app: AppHandle,
+    text: String,
+    hide_label: Option<String>,
+    preserve_clipboard: Option<bool>,
+    restore_delay_ms: Option<u64>,
+) -> bool {
     if let Some(label) = hide_label {
         hide_pooled_window(&app, &label);
         tokio::time::sleep(std::time::Duration::from_millis(65)).await;
     }
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        replace_selected_text(&text);
+    let preserve = preserve_clipboard.unwrap_or(true);
+    let delay = restore_delay_ms.unwrap_or(150);
+    tauri::async_runtime::spawn_blocking(move || {
+        replace_selected_text_with_options(&text, preserve, delay)
     })
-    .await;
+    .await
+    .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -5524,17 +5534,14 @@ async fn handle_hotkey_action(app: &AppHandle, action: &str) {
             if text.trim().is_empty() {
                 return;
             }
-            let state = app.state::<AppState>();
-            let (svc, from, to) = active_translation_params(&state);
-            if let Ok(res) = smart_translate(&state, svc, text, from, to).await {
-                if !res.translation.is_empty() {
-                    let translated = res.translation.clone();
-                    let _ = tauri::async_runtime::spawn_blocking(move || {
-                        replace_selected_text(&translated)
-                    })
-                    .await;
-                }
-            }
+            show_main_window(app);
+            let _ = app.emit(
+                "hibi://open-writing-assistant",
+                serde_json::json!({
+                    "text": text,
+                    "fromSystemHotkey": true
+                }),
+            );
         }
         "convert_text_layout" => {
             let text = capture_selection_async(app).await;

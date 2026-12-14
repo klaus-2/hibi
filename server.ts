@@ -1127,7 +1127,9 @@ async function createServer() {
         rawStyle === "casual" ||
         rawStyle === "concise" ||
         rawStyle === "detailed" ||
-        rawStyle === "simplified"
+        rawStyle === "simplified" ||
+        rawStyle === "grammar" ||
+        rawStyle === "technical"
           ? rawStyle
           : "formal";
       const languageName = typeof body.languageName === "string" ? body.languageName : "";

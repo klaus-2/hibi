@@ -42,6 +42,8 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
   continuousOcrInitialRegion: null,
   floatingPopupText: null,
   floatingPopupReverse: false,
+  writingAssistantOpen: false,
+  writingAssistantSeed: null,
   pendingMainTranslate: null,
   pendingDictionaryLookup: null,
   pendingImageSearchQuery: null,
@@ -130,6 +132,23 @@ export const createUiSlice: StateCreator<HibiStoreState, [], [], UiSlice> = (set
     }),
 
   closeFloatingPopup: () => set({ floatingPopupText: null, floatingPopupReverse: false }),
+
+  openWritingAssistant: (seed) =>
+    set({
+      writingAssistantOpen: true,
+      writingAssistantSeed: {
+        text: seed?.text ?? "",
+        target: seed?.target ?? null,
+        fromSystemHotkey: Boolean(seed?.fromSystemHotkey),
+        nonce: Date.now() + Math.floor(Math.random() * 1000),
+      },
+    }),
+
+  closeWritingAssistant: () =>
+    set({
+      writingAssistantOpen: false,
+      writingAssistantSeed: null,
+    }),
 
   sendTextToMainTranslator: (payload: Omit<PendingMainTranslate, "nonce">) =>
     set({

@@ -16,9 +16,10 @@ import {
   ScanText,
   Settings,
   Subtitles,
+  Wand2,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
-import { invoke, isTauriRuntime, windowControls } from "@/lib/tauri";
+import { invoke, isTauriRuntime, listen, windowControls } from "@/lib/tauri";
 import { domEventToWinVk } from "@/lib/utils";
 import { encodeHotkeyCode } from "@/lib/settings/hotkeyConflicts";
 import { GlobalFileDropController } from "@/components/fileDrop/GlobalFileDropController";
@@ -28,7 +29,19 @@ import { Titlebar } from "@/components/ui/Titlebar";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { TranslateView } from "@/views/TranslateView";
 import { useI18n } from "@/lib/i18n/useI18n";
-import type { HibiNavTab } from "@/types/hibi";
+import { CAP_TRANSLATE, type HibiNavTab } from "@/types/hibi";
+import {
+  DEFAULT_WRITING_HOTKEY_CODE,
+  loadWritingAssistantSettings,
+  loadWritingHistory,
+  pushWritingHistory,
+  saveWritingHistory,
+} from "@/lib/writing/writingAssistantEngine";
+import {
+  applyInPlaceDomReplacement,
+  captureActiveSelectionTarget,
+} from "@/lib/writing/writingAssistantDom";
+import { runWritingAction } from "@/lib/writing/writingAssistantRunner";
 
 const loadDocumentsView = () => import("@/views/DocumentsView");
 const loadBatchTranslateView = () => import("@/views/BatchTranslateView");
@@ -48,6 +61,8 @@ const loadWhatsNewModal = () => import("@/components/updates/WhatsNewModal");
 const loadOcrWorkspaceOverlay = () => import("@/components/ocr/OcrWorkspaceOverlay");
 const loadContinuousOcrOverlay = () => import("@/components/ocr/ContinuousOcrOverlay");
 const loadFloatingPopupPreview = () => import("@/components/ocr/FloatingPopupPreview");
+const loadWritingAssistantOverlay = () =>
+  import("@/components/writing/WritingAssistantOverlay");
 
 const DocumentsView = lazy(() =>
   loadDocumentsView().then((m) => ({ default: m.DocumentsView }))
@@ -102,6 +117,9 @@ const ContinuousOcrOverlay = lazy(() =>
 );
 const FloatingPopupPreview = lazy(() =>
   loadFloatingPopupPreview().then((m) => ({ default: m.FloatingPopupPreview }))
+);
+const WritingAssistantOverlay = lazy(() =>
+  loadWritingAssistantOverlay().then((m) => ({ default: m.WritingAssistantOverlay }))
 );
 
 const TAB_PRELOADERS: Partial<Record<HibiNavTab, () => Promise<unknown>>> = {
@@ -162,6 +180,8 @@ export function MainWindow() {
   const ocrWorkspaceOpen = useHibiStore((s) => s.ocrWorkspaceOpen);
   const continuousOcrOpen = useHibiStore((s) => s.continuousOcrOpen);
   const floatingPopupText = useHibiStore((s) => s.floatingPopupText);
+  const writingAssistantOpen = useHibiStore((s) => s.writingAssistantOpen);
+  const openWritingAssistant = useHibiStore((s) => s.openWritingAssistant);
   const layoutConfig = useHibiStore((s) => s.layoutConfig);
   const updateLayoutConfig = useHibiStore((s) => s.updateLayoutConfig);
   const toggleToolbarVisible = useHibiStore((s) => s.toggleToolbarVisible);
@@ -219,6 +239,68 @@ export function MainWindow() {
             });
             const popupCode = hk?.HotKeyPopupWindow ?? 593;
             const reversePopupCode = hk?.HotKeyPopupWindowReverse ?? 849;
+            const replaceCode =
+              hk?.HotKeyReplaceSelection && hk.HotKeyReplaceSelection > 0
+                ? hk.HotKeyReplaceSelection
+                : DEFAULT_WRITING_HOTKEY_CODE;
+
+            if (pressedCode > 0 && pressedCode === replaceCode) {
+              e.preventDefault();
+              const captured = captureActiveSelectionTarget();
+              const waSettings = loadWritingAssistantSettings();
+              if (waSettings.executionMode === "instant" && captured?.text.trim()) {
+                const st = useHibiStore.getState();
+                const activeSvcs = st.options?.General?.ActiveServices ?? [];
+                const fallbackSvc =
+                  activeSvcs[0] ??
+                  (st.boot?.services ?? []).find((s) => (s.capabilities & CAP_TRANSLATE) !== 0)?.id ??
+                  1;
+                void runWritingAction({
+                  action: waSettings.defaultAction,
+                  text: captured.text,
+                  fromLangId: 1,
+                  toLangId: waSettings.translateTargetLangId,
+                  translationServiceId: fallbackSvc,
+                  aiServices: st.options?.AiServices?.services ?? [],
+                }).then((res) => {
+                  if (!res.output.trim()) return;
+                  const domRes = applyInPlaceDomReplacement(captured, res.output);
+                  if (domRes.replaced) {
+                    const updated = pushWritingHistory(loadWritingHistory(), {
+                      id: `wa-${Date.now()}`,
+                      timestamp: Date.now(),
+                      action: waSettings.defaultAction,
+                      original: captured.text.trim(),
+                      result: res.output,
+                      engineLabel: res.engineLabel,
+                      latencyMs: res.latencyMs,
+                      clipboardRestored: true,
+                      targetKind: "dom",
+                    });
+                    saveWritingHistory(updated);
+                    st.showToast(
+                      t("writing_assistant.toast_replaced_dom"),
+                      t("writing_assistant.toast_clipboard_preserved"),
+                      "success"
+                    );
+                  } else {
+                    st.openWritingAssistant({
+                      text: captured.text,
+                      target: captured,
+                      fromSystemHotkey: false,
+                    });
+                  }
+                });
+              } else {
+                useHibiStore.getState().openWritingAssistant({
+                  text: captured?.text ?? "",
+                  target: captured,
+                  fromSystemHotkey: false,
+                });
+              }
+              return;
+            }
+
             if (pressedCode > 0 && (pressedCode === popupCode || pressedCode === reversePopupCode)) {
               const selected = readSelectedTextForPopup();
               if (selected) {
@@ -263,7 +345,81 @@ export function MainWindow() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [minimizeToTrayOnClose, setActiveTab, toggleStatusBarVisible, toggleToolbarVisible]);
+  }, [minimizeToTrayOnClose, setActiveTab, t, toggleStatusBarVisible, toggleToolbarVisible]);
+
+  // Listen to global system hotkey hibi://open-writing-assistant from Rust desktop runtime
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void listen<{ text?: string; fromSystemHotkey?: boolean }>(
+      "hibi://open-writing-assistant",
+      (payload) => {
+        if (disposed) return;
+        const incomingText = typeof payload?.text === "string" ? payload.text : "";
+        const fromSystemHotkey = Boolean(payload?.fromSystemHotkey);
+        const waSettings = loadWritingAssistantSettings();
+        const st = useHibiStore.getState();
+
+        if (waSettings.executionMode === "instant" && incomingText.trim()) {
+          const activeSvcs = st.options?.General?.ActiveServices ?? [];
+          const fallbackSvc =
+            activeSvcs[0] ??
+            (st.boot?.services ?? []).find((s) => (s.capabilities & CAP_TRANSLATE) !== 0)?.id ??
+            1;
+          void runWritingAction({
+            action: waSettings.defaultAction,
+            text: incomingText,
+            fromLangId: 1,
+            toLangId: waSettings.translateTargetLangId,
+            translationServiceId: fallbackSvc,
+            aiServices: st.options?.AiServices?.services ?? [],
+          }).then(async (res) => {
+            if (!res.output.trim()) return;
+            const restored = await invoke<boolean>("replace_selection", {
+              text: res.output,
+              hideLabel: "main",
+              preserveClipboard: waSettings.preserveClipboard,
+              restoreDelayMs: waSettings.restoreDelayMs,
+            }).catch(() => false);
+            const updated = pushWritingHistory(loadWritingHistory(), {
+              id: `wa-${Date.now()}`,
+              timestamp: Date.now(),
+              action: waSettings.defaultAction,
+              original: incomingText.trim(),
+              result: res.output,
+              engineLabel: res.engineLabel,
+              latencyMs: res.latencyMs,
+              clipboardRestored: Boolean(restored),
+              targetKind: "system",
+            });
+            saveWritingHistory(updated);
+            st.showToast(
+              t("writing_assistant.toast_replaced_system"),
+              waSettings.preserveClipboard
+                ? t("writing_assistant.toast_clipboard_preserved")
+                : "",
+              "success"
+            );
+          });
+          return;
+        }
+
+        st.openWritingAssistant({
+          text: incomingText,
+          target: null,
+          fromSystemHotkey,
+        });
+      }
+    ).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [t]);
 
   // Warm the highest-frequency chunks (Settings + OCR overlay) lazily once the main window is idle
   useEffect(() => {
@@ -380,6 +536,25 @@ export function MainWindow() {
                     className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-10 sm:w-full"
                   >
                     <ScanEye className="h-[18px] w-[18px] shrink-0" />
+                  </button>
+                </Tooltip>
+
+                <Tooltip content={t("writing_assistant.nav_tooltip")} side="inline-end">
+                  <button
+                    type="button"
+                    data-testid="open-writing-assistant-btn"
+                    aria-label={t("writing_assistant.nav_tooltip")}
+                    onClick={() => {
+                      const captured = captureActiveSelectionTarget();
+                      openWritingAssistant({
+                        text: captured?.text ?? "",
+                        target: captured,
+                        fromSystemHotkey: false,
+                      });
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-[var(--hibi-radius-ctrl)] text-[var(--hibi-text-muted)] transition-colors hover:bg-[var(--hibi-accent-pill-bg)] hover:text-[var(--hibi-accent-text)] sm:h-10 sm:w-full"
+                  >
+                    <Wand2 className="h-[18px] w-[18px] shrink-0" />
                   </button>
                 </Tooltip>
               </nav>
@@ -593,6 +768,11 @@ export function MainWindow() {
       {floatingPopupText ? (
         <Suspense fallback={null}>
           <FloatingPopupPreview />
+        </Suspense>
+      ) : null}
+      {writingAssistantOpen ? (
+        <Suspense fallback={null}>
+          <WritingAssistantOverlay />
         </Suspense>
       ) : null}
       {!showOnboarding ? <GlobalFileDropController /> : null}

@@ -675,12 +675,45 @@ pub fn capture_selected_text(copy_action: i32) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn replace_selected_text(new_text: &str) {
+pub fn replace_selected_text_with_options(
+    new_text: &str,
+    preserve_clipboard: bool,
+    restore_delay_ms: u64,
+) -> bool {
     release_stuck_modifiers();
-    if set_clipboard_text(new_text) {
-        thread::sleep(Duration::from_millis(30));
-        send_ctrl_combo(b'V' as u16);
+    let prev = if preserve_clipboard {
+        get_clipboard_text()
+    } else {
+        None
+    };
+
+    if !set_clipboard_text(new_text) {
+        return false;
     }
+
+    let seq_after_write = unsafe { GetClipboardSequenceNumber() };
+    thread::sleep(Duration::from_millis(30));
+    send_ctrl_combo(b'V' as u16);
+
+    let mut restored = false;
+    if preserve_clipboard {
+        if let Some(old) = prev {
+            if old != new_text {
+                let wait_ms = restore_delay_ms.clamp(50, 800);
+                thread::sleep(Duration::from_millis(wait_ms));
+                let seq_now = unsafe { GetClipboardSequenceNumber() };
+                if seq_now == seq_after_write {
+                    restored = set_clipboard_text(&old);
+                }
+            }
+        }
+    }
+    restored
+}
+
+#[cfg(target_os = "windows")]
+pub fn replace_selected_text(new_text: &str) {
+    let _ = replace_selected_text_with_options(new_text, true, 150);
 }
 
 #[cfg(target_os = "windows")]
@@ -959,8 +992,33 @@ pub fn capture_selected_text(_copy_action: i32) -> Option<String> {
 }
 
 #[cfg(not(target_os = "windows"))]
+pub fn replace_selected_text_with_options(
+    new_text: &str,
+    preserve_clipboard: bool,
+    _restore_delay_ms: u64,
+) -> bool {
+    let prev = if preserve_clipboard {
+        get_clipboard_text()
+    } else {
+        None
+    };
+    let wrote = set_clipboard_text(new_text);
+    if !wrote {
+        return false;
+    }
+    if preserve_clipboard {
+        if let Some(old) = prev {
+            if old != new_text {
+                return set_clipboard_text(&old);
+            }
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn replace_selected_text(new_text: &str) {
-    let _ = set_clipboard_text(new_text);
+    let _ = replace_selected_text_with_options(new_text, true, 150);
 }
 
 #[cfg(not(target_os = "windows"))]

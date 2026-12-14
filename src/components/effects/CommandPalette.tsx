@@ -28,6 +28,7 @@ import {
   Sparkles,
   Subtitles,
   Volume2,
+  Wand2,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { getLocalizedSurfacePresets } from "@/theme/hibiTheme";
@@ -83,6 +84,7 @@ export function CommandPalette({
   const toggleToolbarVisible = useHibiStore((s) => s.toggleToolbarVisible);
   const toggleStatusBarVisible = useHibiStore((s) => s.toggleStatusBarVisible);
   const openVoiceSettings = useHibiStore((s) => s.openVoiceSettings);
+  const openWritingAssistant = useHibiStore((s) => s.openWritingAssistant);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const capturedSelectionRef = useRef<string>("");
@@ -155,6 +157,21 @@ export function CommandPalette({
         run: () => {
           setActiveTab("translate");
           setExtraOutputMode("rewrite");
+        },
+      },
+      {
+        id: "act-writing-assistant",
+        label: t("writing_assistant.title"),
+        group: t("palette.group_translator"),
+        shortcut: "Ctrl + Alt + R",
+        keywords: "writing assistant replace in-place grammar formal casual technical concise clipboard",
+        icon: <Wand2 className="h-4 w-4" />,
+        run: () => {
+          openWritingAssistant({
+            text: capturedSelectionRef.current,
+            target: null,
+            fromSystemHotkey: false,
+          });
         },
       },
       {

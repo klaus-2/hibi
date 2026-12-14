@@ -140,7 +140,8 @@ export const HIBI_MODULES: HibiModuleItem[] = [
     id: "lives",
     title: "modules.mod_lives_title",
     description: "modules.mod_lives_desc",
-    status: "soon",
+    status: "active",
+    tab: "live-captions",
   },
   {
     id: "manga-live",

@@ -15,6 +15,7 @@ import {
   ScanEye,
   ScanText,
   Settings,
+  Subtitles,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
 import { invoke, isTauriRuntime, windowControls } from "@/lib/tauri";
@@ -32,6 +33,7 @@ import type { HibiNavTab } from "@/types/hibi";
 const loadDocumentsView = () => import("@/views/DocumentsView");
 const loadBatchTranslateView = () => import("@/views/BatchTranslateView");
 const loadMangaLiveView = () => import("@/views/MangaLiveView");
+const loadLiveCaptionsView = () => import("@/views/LiveCaptionsView");
 const loadDictionaryView = () => import("@/views/DictionaryView");
 const loadImageSearchView = () => import("@/views/ImageSearchView");
 const loadHistoryView = () => import("@/views/HistoryView");
@@ -55,6 +57,9 @@ const BatchTranslateView = lazy(() =>
 );
 const MangaLiveView = lazy(() =>
   loadMangaLiveView().then((m) => ({ default: m.MangaLiveView }))
+);
+const LiveCaptionsView = lazy(() =>
+  loadLiveCaptionsView().then((m) => ({ default: m.LiveCaptionsView }))
 );
 const DictionaryView = lazy(() =>
   loadDictionaryView().then((m) => ({ default: m.DictionaryView }))
@@ -103,6 +108,7 @@ const TAB_PRELOADERS: Partial<Record<HibiNavTab, () => Promise<unknown>>> = {
   documents: loadDocumentsView,
   batch: loadBatchTranslateView,
   "manga-live": loadMangaLiveView,
+  "live-captions": loadLiveCaptionsView,
   dictionary: loadDictionaryView,
   images: loadImageSearchView,
   history: loadHistoryView,
@@ -131,6 +137,7 @@ const PRIMARY_TABS: { id: HibiNavTab; key: string; icon: typeof Languages }[] = 
   { id: "documents", key: "nav.documents", icon: FileText },
   { id: "batch", key: "nav.batch", icon: Layers },
   { id: "manga-live", key: "nav.manga_live", icon: MessageSquareText },
+  { id: "live-captions", key: "nav.live_captions", icon: Subtitles },
   { id: "dictionary", key: "nav.dictionary", icon: BookOpen },
   { id: "images", key: "nav.images", icon: ImageIcon },
   { id: "history", key: "nav.history", icon: Clock },
@@ -527,6 +534,7 @@ export function MainWindow() {
                 {activeTab === "documents" && <DocumentsView />}
                 {activeTab === "batch" && <BatchTranslateView />}
                 {activeTab === "manga-live" && <MangaLiveView />}
+                {activeTab === "live-captions" && <LiveCaptionsView />}
                 {activeTab === "dictionary" && <DictionaryView />}
                 {activeTab === "images" && <ImageSearchView />}
                 {activeTab === "history" && <HistoryView />}

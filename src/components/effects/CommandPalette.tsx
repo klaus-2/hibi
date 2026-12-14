@@ -26,6 +26,7 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Subtitles,
   Volume2,
 } from "lucide-react";
 import { useHibiStore } from "@/store/useHibiStore";
@@ -179,6 +180,14 @@ export function CommandPalette({
         keywords: "manga comic game overlay bubble cjk rtl",
         icon: <MessageSquareText className="h-4 w-4" />,
         run: () => setActiveTab("manga-live"),
+      },
+      {
+        id: "nav-live-captions",
+        label: t("nav.live_captions"),
+        group: t("palette.group_nav"),
+        keywords: "live captions subtitles audio loopback stt whisper deepgram gemini vad",
+        icon: <Subtitles className="h-4 w-4" />,
+        run: () => setActiveTab("live-captions"),
       },
       {
         id: "nav-dict",

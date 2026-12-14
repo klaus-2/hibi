@@ -464,6 +464,7 @@ export type HibiNavTab =
   | "documents"
   | "batch"
   | "manga-live"
+  | "live-captions"
   | "dictionary"
   | "images"
   | "history"

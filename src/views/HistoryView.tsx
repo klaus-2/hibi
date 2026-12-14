@@ -31,6 +31,7 @@ import { HibiIllustrationAsset } from "@/components/mascot/HibiAssets";
 import { Button } from "@/components/ui/Button";
 import { Popover } from "@/components/ui/Popover";
 import { Select, type SelectOption } from "@/components/ui/Select";
+import { AddToStudyButton } from "@/components/study/AddToStudyButton";
 import { useI18n } from "@/lib/i18n/useI18n";
 import type {
   ExportedHistoryPayload,
@@ -486,6 +487,25 @@ export function HistoryView() {
                   </button>
 
                   <div className="flex shrink-0 items-center gap-1">
+                    {firstTr ? (
+                      <AddToStudyButton
+                        variant="icon"
+                        testId={`history-add-study-${idx}`}
+                        payload={{
+                          word: src.trim().split(/\s+/).length <= 5 ? src.trim() : src.trim().slice(0, 64),
+                          contextSentence: src.trim(),
+                          translation: firstTr[3],
+                          sourceLangId: firstTr[1],
+                          sourceLangCode: langById.get(firstTr[1])?.code ?? "",
+                          sourceLangName: fromLangName ?? "",
+                          targetLangId: firstTr[2],
+                          targetLangCode: langById.get(firstTr[2])?.code ?? "",
+                          targetLangName: toLangName ?? "",
+                          serviceId: firstTr[0],
+                          origin: "history",
+                        }}
+                      />
+                    ) : null}
                     <Button
                       size="icon"
                       variant="ghost"
@@ -604,6 +624,23 @@ export function HistoryView() {
                           </div>
 
                           <div className="flex shrink-0 items-center gap-0.5">
+                            <AddToStudyButton
+                              variant="icon"
+                              testId={`history-row-add-study-${rowKey}`}
+                              payload={{
+                                word: src.trim().split(/\s+/).length <= 5 ? src.trim() : src.trim().slice(0, 64),
+                                contextSentence: src.trim(),
+                                translation: tr,
+                                sourceLangId: fromId,
+                                sourceLangCode: langById.get(fromId)?.code ?? "",
+                                sourceLangName: fromLang ?? "",
+                                targetLangId: toId,
+                                targetLangCode: langById.get(toId)?.code ?? "",
+                                targetLangName: toLang ?? "",
+                                serviceId: svcId,
+                                origin: "history",
+                              }}
+                            />
                             {canPromoteToGlossary ? (
                               <button
                                 type="button"

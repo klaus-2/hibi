@@ -1829,6 +1829,133 @@ async function createServer() {
     }
   });
 
+  app.post("/api/anki/connect", async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawUrl =
+        typeof body.url === "string" && body.url.trim()
+          ? body.url.trim()
+          : "http://127.0.0.1:8765";
+      if (!isLoopbackLocalUrl(rawUrl)) {
+        res.status(400).json({
+          result: null,
+          error: "AnkiConnect proxy only permits local loopback URLs (127.0.0.1 or localhost).",
+        });
+        return;
+      }
+      const payload =
+        body.payload && typeof body.payload === "object"
+          ? (body.payload as Record<string, unknown>)
+          : null;
+      if (!payload || typeof payload.action !== "string") {
+        res.status(400).json({
+          result: null,
+          error: "Invalid AnkiConnect payload (missing action).",
+        });
+        return;
+      }
+      const timeoutMs =
+        typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs)
+          ? Math.max(400, Math.min(8000, Math.round(body.timeoutMs)))
+          : 2500;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const upstream = await fetch(rawUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        const data = (await upstream.json().catch(() => null)) as {
+          result?: unknown;
+          error?: string | null;
+        } | null;
+        if (!upstream.ok || !data) {
+          res.status(200).json({
+            result: null,
+            error: `AnkiConnect returned HTTP ${upstream.status}.`,
+          });
+          return;
+        }
+        res.json({
+          result: data.result ?? null,
+          error: typeof data.error === "string" ? data.error : null,
+        });
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error && err.name === "AbortError"
+            ? "AnkiConnect connection timed out (is Anki open with add-on 2055492159?)."
+            : err instanceof Error
+              ? err.message
+              : "Unable to reach AnkiConnect.";
+        res.status(200).json({ result: null, error: msg });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      sendError(res, err, 500);
+    }
+  });
+
+  app.post("/api/anki/fetch-media", async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+      if (!rawUrl) {
+        res.status(400).json({ error: "Media URL is required." });
+        return;
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        res.status(400).json({ error: "Invalid media URL." });
+        return;
+      }
+      const host = parsed.hostname.toLowerCase();
+      if (
+        parsed.protocol !== "https:" ||
+        (host !== "upload.wikimedia.org" && host !== "commons.wikimedia.org")
+      ) {
+        res.status(400).json({ error: "Only Wikimedia Commons HTTPS media URLs are permitted." });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const upstream = await fetch(parsed.toString(), {
+          method: "GET",
+          headers: {
+            "User-Agent": "HibiTranslator/1.2 (Study Mode; https://github.com/hibi)",
+            Accept: "image/*,*/*;q=0.8",
+          },
+          signal: controller.signal,
+        });
+        if (!upstream.ok) {
+          res.status(502).json({ error: `Wikimedia media fetch failed (HTTP ${upstream.status}).` });
+          return;
+        }
+        const arr = new Uint8Array(await upstream.arrayBuffer());
+        if (arr.byteLength > 4 * 1024 * 1024) {
+          res.status(413).json({ error: "Media file exceeds 4 MB limit." });
+          return;
+        }
+        const mimeType = upstream.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+        res.json({
+          dataBase64: Buffer.from(arr).toString("base64"),
+          mimeType,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      sendError(res, err, 502);
+    }
+  });
+
   app.use(
     (
       err: unknown,

@@ -3017,6 +3017,13 @@ export function TranslateView({
             {!compact ? (
               <SingleWordLookupCard
                 lookup={singleWordLookup}
+                contextSentence={sourceText}
+                translationText={translatedText}
+                sourceLangId={fromLang}
+                sourceLangCode={sourceLangCode}
+                targetLangId={toLang}
+                targetLangCode={targetLangCode}
+                serviceId={serviceId}
                 onSpeakWord={(w) => void speakPane("source", w, fromLang)}
                 onCopyDefinition={(txt) => {
                   void invoke("set_clipboard", { text: txt }).catch(() => {});

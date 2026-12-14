@@ -16,11 +16,19 @@ import {
 import { useI18n } from "@/lib/i18n/useI18n";
 import type { SingleWordAutoLookupState } from "@/lib/useSingleWordAutoLookup";
 import { openExternalUrl } from "@/lib/tauri";
+import { AddToStudyButton } from "@/components/study/AddToStudyButton";
 
 interface SingleWordLookupCardProps {
   lookup: SingleWordAutoLookupState;
   compact?: boolean;
   variant?: "default" | "popup" | "popup-icons";
+  contextSentence?: string;
+  translationText?: string;
+  sourceLangId?: number;
+  sourceLangCode?: string;
+  targetLangId?: number;
+  targetLangCode?: string;
+  serviceId?: number;
   onSpeakWord?: (word: string) => void;
   onCopyDefinition?: (text: string) => void;
   onOpenInDictionary?: (word: string, mode: "offline" | "online") => void;
@@ -31,6 +39,13 @@ export function SingleWordLookupCard({
   lookup,
   compact = false,
   variant,
+  contextSentence,
+  translationText,
+  sourceLangId,
+  sourceLangCode,
+  targetLangId,
+  targetLangCode,
+  serviceId,
   onSpeakWord,
   onCopyDefinition,
   onOpenInDictionary,
@@ -156,6 +171,29 @@ export function SingleWordLookupCard({
               )}
             </button>
           ) : null}
+
+          <AddToStudyButton
+            variant="icon"
+            testId={isCompact ? "popup-word-add-study-btn" : "single-word-add-study-btn"}
+            payload={{
+              word: primaryOffline?.entry.term ?? lookup.word,
+              translation:
+                translationText?.trim() ||
+                primaryOffline?.entry.definition ||
+                lookup.onlineResult?.snippet.summary ||
+                lookup.word,
+              contextSentence:
+                contextSentence?.trim() || primaryOffline?.entry.example || "",
+              reading: primaryOffline?.entry.reading || undefined,
+              partOfSpeech: primaryOffline?.entry.partOfSpeech || "",
+              sourceLangId,
+              sourceLangCode,
+              targetLangId,
+              targetLangCode,
+              serviceId,
+              origin: "word-lookup",
+            }}
+          />
 
           {onOpenInDictionary ? (
             <button

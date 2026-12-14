@@ -3,6 +3,7 @@ import {
   BookOpen,
   Clock,
   FileText,
+  GraduationCap,
   Image as ImageIcon,
   Keyboard,
   Languages,
@@ -47,6 +48,7 @@ const loadDocumentsView = () => import("@/views/DocumentsView");
 const loadBatchTranslateView = () => import("@/views/BatchTranslateView");
 const loadMangaLiveView = () => import("@/views/MangaLiveView");
 const loadLiveCaptionsView = () => import("@/views/LiveCaptionsView");
+const loadStudyView = () => import("@/views/StudyView");
 const loadDictionaryView = () => import("@/views/DictionaryView");
 const loadImageSearchView = () => import("@/views/ImageSearchView");
 const loadHistoryView = () => import("@/views/HistoryView");
@@ -75,6 +77,9 @@ const MangaLiveView = lazy(() =>
 );
 const LiveCaptionsView = lazy(() =>
   loadLiveCaptionsView().then((m) => ({ default: m.LiveCaptionsView }))
+);
+const StudyView = lazy(() =>
+  loadStudyView().then((m) => ({ default: m.StudyView }))
 );
 const DictionaryView = lazy(() =>
   loadDictionaryView().then((m) => ({ default: m.DictionaryView }))
@@ -127,6 +132,7 @@ const TAB_PRELOADERS: Partial<Record<HibiNavTab, () => Promise<unknown>>> = {
   batch: loadBatchTranslateView,
   "manga-live": loadMangaLiveView,
   "live-captions": loadLiveCaptionsView,
+  study: loadStudyView,
   dictionary: loadDictionaryView,
   images: loadImageSearchView,
   history: loadHistoryView,
@@ -156,6 +162,7 @@ const PRIMARY_TABS: { id: HibiNavTab; key: string; icon: typeof Languages }[] = 
   { id: "batch", key: "nav.batch", icon: Layers },
   { id: "manga-live", key: "nav.manga_live", icon: MessageSquareText },
   { id: "live-captions", key: "nav.live_captions", icon: Subtitles },
+  { id: "study", key: "nav.study", icon: GraduationCap },
   { id: "dictionary", key: "nav.dictionary", icon: BookOpen },
   { id: "images", key: "nav.images", icon: ImageIcon },
   { id: "history", key: "nav.history", icon: Clock },
@@ -710,6 +717,7 @@ export function MainWindow() {
                 {activeTab === "batch" && <BatchTranslateView />}
                 {activeTab === "manga-live" && <MangaLiveView />}
                 {activeTab === "live-captions" && <LiveCaptionsView />}
+                {activeTab === "study" && <StudyView />}
                 {activeTab === "dictionary" && <DictionaryView />}
                 {activeTab === "images" && <ImageSearchView />}
                 {activeTab === "history" && <HistoryView />}

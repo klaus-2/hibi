@@ -23,6 +23,7 @@ import { StreamTokenCoalescer } from "@/lib/streaming/sseParser";
 import { partitionDockServices } from "@/lib/aiRouting";
 import { ServiceBadgeIcon } from "@/components/services/ServiceDockBar";
 import { SingleWordLookupCard } from "@/components/translate/SingleWordLookupCard";
+import { AddToStudyButton } from "@/components/study/AddToStudyButton";
 import { useSingleWordAutoLookup } from "@/lib/useSingleWordAutoLookup";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
@@ -955,6 +956,13 @@ export function PopupWindow({
             <SingleWordLookupCard
               lookup={singleWordLookup}
               compact
+              contextSentence={srcText}
+              translationText={!hasTranslationError ? resultText : ""}
+              sourceLangId={fromLang}
+              sourceLangCode={(boot?.languages ?? []).find((l) => l.id === fromLang)?.code ?? ""}
+              targetLangId={toLang}
+              targetLangCode={(boot?.languages ?? []).find((l) => l.id === toLang)?.code ?? ""}
+              serviceId={serviceId}
               onSpeakWord={(w) =>
                 void invoke("listen_tts", {
                   serviceId,
@@ -1041,6 +1049,23 @@ export function PopupWindow({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <AddToStudyButton
+            variant="compact"
+            testId="popup-add-study-btn"
+            payload={{
+              word: srcText.trim().split(/\s+/).length <= 4 ? srcText.trim() : srcText.trim().slice(0, 64),
+              contextSentence: srcText.trim(),
+              translation: !hasTranslationError ? resultText.trim() : "",
+              sourceLangId: fromLang,
+              sourceLangCode: (boot?.languages ?? []).find((l) => l.id === fromLang)?.code ?? "",
+              sourceLangName: (boot?.languages ?? []).find((l) => l.id === fromLang)?.name ?? "",
+              targetLangId: toLang,
+              targetLangCode: (boot?.languages ?? []).find((l) => l.id === toLang)?.code ?? "",
+              targetLangName: (boot?.languages ?? []).find((l) => l.id === toLang)?.name ?? "",
+              serviceId,
+              origin: "popup",
+            }}
+          />
           <Button
             size="sm"
             variant="secondary"

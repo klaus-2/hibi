@@ -5678,6 +5678,81 @@ fn is_loopback_local_url(raw: &str) -> bool {
 }
 
 #[tauri::command]
+async fn anki_connect_request(
+    url: Option<String>,
+    payload: serde_json::Value,
+    timeout_ms: Option<u64>,
+) -> Result<serde_json::Value, String> {
+    let target_url = url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8765".to_string());
+    if !is_loopback_local_url(&target_url) {
+        return Err("AnkiConnect only allows local loopback URLs (127.0.0.1 or localhost).".to_string());
+    }
+    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(2500).clamp(400, 8000));
+    let client = reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .post(&target_url)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Unable to reach AnkiConnect: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("AnkiConnect HTTP {}", resp.status()));
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Invalid AnkiConnect JSON response: {}", e))
+}
+
+#[tauri::command]
+async fn fetch_study_media_base64(url: String) -> Result<serde_json::Value, String> {
+    let trimmed = url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Invalid media URL.".to_string())?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if parsed.scheme() != "https"
+        || (host != "upload.wikimedia.org" && host != "commons.wikimedia.org")
+    {
+        return Err("Only Wikimedia Commons HTTPS media URLs are permitted.".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(5000))
+        .user_agent("HibiTranslator/1.2 (Study Mode)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Wikimedia media fetch failed (HTTP {})", resp.status()));
+    }
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .unwrap_or("image/jpeg")
+        .trim()
+        .to_string();
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err("Media file exceeds 4 MB limit.".to_string());
+    }
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(serde_json::json!({
+        "dataBase64": encoded,
+        "mimeType": mime,
+    }))
+}
+
+#[tauri::command]
 async fn discover_local_ai_runtimes(
     ollama_url: Option<String>,
     lm_studio_url: Option<String>,
@@ -6198,6 +6273,8 @@ pub fn run() {
             save_i18n_locale_override,
             delete_i18n_locale_override,
             discover_local_ai_runtimes,
+            anki_connect_request,
+            fetch_study_media_base64,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Hibi")

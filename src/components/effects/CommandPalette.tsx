@@ -8,6 +8,7 @@ import {
   Cpu,
   Database,
   FileText,
+  GraduationCap,
   Image as ImageIcon,
   Keyboard,
   Languages,
@@ -217,6 +218,14 @@ export function CommandPalette({
         keywords: "live captions subtitles audio loopback stt whisper deepgram gemini vad",
         icon: <Subtitles className="h-4 w-4" />,
         run: () => setActiveTab("live-captions"),
+      },
+      {
+        id: "nav-study",
+        label: t("nav.study"),
+        group: t("palette.group_nav"),
+        keywords: "study anki flashcards srs fsrs apkg ankiconnect furigana pinyin ipa",
+        icon: <GraduationCap className="h-4 w-4" />,
+        run: () => setActiveTab("study"),
       },
       {
         id: "nav-dict",

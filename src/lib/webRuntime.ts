@@ -2871,6 +2871,46 @@ export async function invokeWebRuntime<T>(
       return report as T;
     }
 
+    case "anki_connect_request": {
+      const url = typeof a.url === "string" && a.url.trim() ? a.url.trim() : "http://127.0.0.1:8765";
+      const payload =
+        a.payload && typeof a.payload === "object"
+          ? (a.payload as Record<string, unknown>)
+          : { action: "version", version: 6 };
+      const timeoutMs =
+        typeof a.timeoutMs === "number" && Number.isFinite(a.timeoutMs)
+          ? a.timeoutMs
+          : 2500;
+      const resp = await fetch("/api/anki/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, payload, timeoutMs }),
+      });
+      const data = (await resp.json().catch(() => null)) as {
+        result?: unknown;
+        error?: string | null;
+      } | null;
+      if (!data) {
+        throw new Error("AnkiConnect request failed.");
+      }
+      return {
+        result: data.result ?? null,
+        error: typeof data.error === "string" ? data.error : null,
+      } as T;
+    }
+
+    case "fetch_study_media_base64": {
+      const url = typeof a.url === "string" ? a.url.trim() : "";
+      if (!url) return null as T;
+      const resp = await fetch("/api/anki/fetch-media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (!resp.ok) return null as T;
+      return (await resp.json()) as T;
+    }
+
     default:
       return undefined as T;
   }

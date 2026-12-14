@@ -28,6 +28,20 @@ interface IndexedEntrySlot {
   entry: OfflineDictEntry;
 }
 
+// Reusable rolling-row buffers for zero-allocation Damerau-Levenshtein (OSA)
+let dlPrev2 = new Int32Array(128);
+let dlPrev1 = new Int32Array(128);
+let dlCurr = new Int32Array(128);
+
+function ensureDlCapacity(size: number): void {
+  if (dlCurr.length >= size) return;
+  let nextCap = dlCurr.length;
+  while (nextCap < size) nextCap *= 2;
+  dlPrev2 = new Int32Array(nextCap);
+  dlPrev1 = new Int32Array(nextCap);
+  dlCurr = new Int32Array(nextCap);
+}
+
 /**
  * High-speed Unicode-aware normalizer:
  * - Zero-regex ASCII fast path for printable ASCII single-word queries (sub-microsecond).
@@ -122,7 +136,8 @@ function extractTrigrams(normText: string): string[] {
 }
 
 /**
- * Optimal String Alignment (restricted Damerau-Levenshtein) distance with early-exit max threshold.
+ * Zero-allocation Optimal String Alignment (restricted Damerau-Levenshtein) distance
+ * with rolling Int32Array rows and early-exit max threshold.
  * Handles adjacent transpositions (e.g. "komoerbi" -> "komorebi") in 1 edit.
  */
 export function damerauLevenshteinBounded(a: string, b: string, maxDist: number): number {
@@ -133,36 +148,47 @@ export function damerauLevenshteinBounded(a: string, b: string, maxDist: number)
   if (m === 0) return n;
   if (n === 0) return m;
 
-  const dp: number[][] = Array.from({ length: m + 1 }, () => Array<number>(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  ensureDlCapacity(n + 1);
+  let prev2 = dlPrev2;
+  let prev1 = dlPrev1;
+  let curr = dlCurr;
+
+  for (let j = 0; j <= n; j++) {
+    prev1[j] = j;
+  }
 
   for (let i = 1; i <= m; i++) {
-    let rowMin = maxDist + 1;
+    curr[0] = i;
+    let rowMin = i;
     const ai = a.charCodeAt(i - 1);
+    const aiPrev = i > 1 ? a.charCodeAt(i - 2) : -1;
+
     for (let j = 1; j <= n; j++) {
       const bj = b.charCodeAt(j - 1);
       const cost = ai === bj ? 0 : 1;
-      let val = Math.min(
-        dp[i - 1][j] + 1,
-        dp[i][j - 1] + 1,
-        dp[i - 1][j - 1] + cost
-      );
-      if (
-        i > 1 &&
-        j > 1 &&
-        ai === b.charCodeAt(j - 2) &&
-        a.charCodeAt(i - 2) === bj
-      ) {
-        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      const del = prev1[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev1[j - 1] + cost;
+      let val = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+
+      if (i > 1 && j > 1 && ai === b.charCodeAt(j - 2) && aiPrev === bj) {
+        const trans = prev2[j - 2] + 1;
+        if (trans < val) val = trans;
       }
-      dp[i][j] = val;
+
+      curr[j] = val;
       if (val < rowMin) rowMin = val;
     }
+
     if (rowMin > maxDist) return maxDist + 1;
+
+    const tmp = prev2;
+    prev2 = prev1;
+    prev1 = curr;
+    curr = tmp;
   }
 
-  return dp[m][n];
+  return prev1[n];
 }
 
 function lowerBound(sorted: string[], target: string): number {
@@ -186,7 +212,30 @@ export interface OfflineIndexStats {
   uniqueTerms: number;
   trigramKeys: number;
   buildMs: number;
+  workerBacked?: boolean;
 }
+
+export interface OfflineIndexSyncPatch {
+  /** Full replacement or newly added/updated dictionaries */
+  upserts: OfflineCsvDictionaryRecord[];
+  /** Lightweight toggle-only updates (zero entry serialization across Worker IPC) */
+  enabledPatches: Array<{ id: string; enabled: boolean; updatedAt: string }>;
+  /** Deleted dictionary IDs */
+  removeIds: string[];
+  /** Canonical display/search order of live dictionary IDs */
+  orderedIds: string[];
+}
+
+interface ScoredHit {
+  matchType: OfflineMatchType;
+  score: number;
+  matchedLemma?: string;
+  deinflectionChain?: string[];
+  deinflectionLang?: DeinflectionLanguage;
+}
+
+const MAX_FUZZY_CANDIDATE_EVALS = 1_500;
+const MAX_TRIGRAM_POSTINGS_COMMON = 6_000;
 
 /**
  * Multi-tier, 100% offline in-memory index supporting XDXF, Yomitan/JMdict, StarDict, DSL & CSV:
@@ -194,8 +243,9 @@ export interface OfflineIndexStats {
  *   `synonymMap` (secondary <k>, <opt> variants, <tr> readings, <sr> synonyms), `foldedKeyMap`,
  *   and morphological deinflection / lemmatization (Japanese, Korean, Latin/Romance & English)
  * - O(log N) binary-search prefix matching & instant autocomplete (`sortedKeys`)
- * - Trigram-accelerated Damerau-Levenshtein typo tolerance & full-text definition search
- * - Incremental per-dictionary parse cache so untouched dictionaries never re-parse on updates
+ * - Zero-allocation trigram-accelerated Damerau-Levenshtein typo tolerance & bounded top-N ranking
+ * - Designed to run inside `offlineDictSearch.worker.ts` (100k+ entries with 0 main-thread FPS drops)
+ *   while maintaining full in-thread compatibility for tests and Worker-restricted environments.
  */
 export class OfflineDictionaryIndex {
   private slots: IndexedEntrySlot[] = [];
@@ -206,6 +256,8 @@ export class OfflineDictionaryIndex {
   private trigramMap = new Map<string, number[]>();
   private entriesByDict = new Map<string, OfflineDictEntry[]>();
   private parseCache = new Map<string, { sig: string; entries: OfflineDictEntry[] }>();
+  private dictRecords = new Map<string, OfflineCsvDictionaryRecord>();
+  private orderedDictIds: string[] = [];
   private stats: OfflineIndexStats = {
     dictionaryCount: 0,
     enabledDictionaryCount: 0,
@@ -256,7 +308,53 @@ export class OfflineDictionaryIndex {
     return parsedEntries;
   }
 
+  /**
+   * Incremental sync entry point used by the Web Worker client so toggling or editing
+   * a single dictionary never re-transfers untouched 100k-entry dictionaries over IPC.
+   */
+  syncDictionaries(patch: OfflineIndexSyncPatch): OfflineIndexStats {
+    for (const id of patch.removeIds) {
+      this.dictRecords.delete(id);
+      this.parseCache.delete(id);
+      this.entriesByDict.delete(id);
+    }
+
+    for (const record of patch.upserts) {
+      this.dictRecords.set(record.id, record);
+    }
+
+    for (const toggle of patch.enabledPatches) {
+      const existing = this.dictRecords.get(toggle.id);
+      if (existing) {
+        this.dictRecords.set(toggle.id, {
+          ...existing,
+          enabled: toggle.enabled,
+          updatedAt: toggle.updatedAt,
+        });
+      }
+    }
+
+    this.orderedDictIds = patch.orderedIds.filter((id) => this.dictRecords.has(id));
+    const orderedRecords: OfflineCsvDictionaryRecord[] = [];
+    for (const id of this.orderedDictIds) {
+      const rec = this.dictRecords.get(id);
+      if (rec) orderedRecords.push(rec);
+    }
+
+    return this.rebuildFromOrdered(orderedRecords);
+  }
+
   rebuild(dictionaries: OfflineCsvDictionaryRecord[]): OfflineIndexStats {
+    this.dictRecords.clear();
+    this.orderedDictIds = [];
+    for (const dict of dictionaries) {
+      this.dictRecords.set(dict.id, dict);
+      this.orderedDictIds.push(dict.id);
+    }
+    return this.rebuildFromOrdered(dictionaries);
+  }
+
+  private rebuildFromOrdered(dictionaries: OfflineCsvDictionaryRecord[]): OfflineIndexStats {
     const t0 = performance.now();
     this.slots = [];
     this.exactMap = new Map();
@@ -290,15 +388,18 @@ export class OfflineDictionaryIndex {
       if (!dict.enabled) continue;
       enabledCount += 1;
 
-      for (const entry of parsedEntries) {
+      for (let eIdx = 0; eIdx < parsedEntries.length; eIdx++) {
+        const entry = parsedEntries[eIdx];
         const slotIdx = this.slots.length;
         const normTerm = normalizeLookupKey(entry.term);
         if (!normTerm) continue;
 
         const normReading = entry.reading ? normalizeLookupKey(entry.reading) : "";
-        const normSynonyms = entry.synonyms
-          .map((s) => normalizeLookupKey(s))
-          .filter(Boolean);
+        const normSynonyms: string[] = [];
+        for (let sIdx = 0; sIdx < entry.synonyms.length; sIdx++) {
+          const ns = normalizeLookupKey(entry.synonyms[sIdx]);
+          if (ns) normSynonyms.push(ns);
+        }
 
         const metaParts = [
           entry.definition,
@@ -332,7 +433,8 @@ export class OfflineDictionaryIndex {
         if (normReading && normReading !== normTerm) {
           this.pushToMap(this.synonymMap, normReading, slotIdx);
         }
-        for (const syn of normSynonyms) {
+        for (let sIdx = 0; sIdx < normSynonyms.length; sIdx++) {
+          const syn = normSynonyms[sIdx];
           this.pushToMap(this.synonymMap, syn, slotIdx);
           const foldedSyn = foldJoiners(syn);
           if (foldedSyn && foldedSyn !== syn) {
@@ -341,8 +443,9 @@ export class OfflineDictionaryIndex {
         }
 
         // Index term trigrams for fast fuzzy candidate narrowing
-        for (const gram of extractTrigrams(normTerm)) {
-          this.pushToMap(this.trigramMap, gram, slotIdx);
+        const grams = extractTrigrams(normTerm);
+        for (let gIdx = 0; gIdx < grams.length; gIdx++) {
+          this.pushToMap(this.trigramMap, grams[gIdx], slotIdx);
         }
       }
     }
@@ -370,6 +473,48 @@ export class OfflineDictionaryIndex {
 
   getDictionaryEntries(dictionaryId: string): OfflineDictEntry[] {
     return this.entriesByDict.get(dictionaryId) ?? [];
+  }
+
+  /**
+   * Returns only a bounded slice of entries across one dictionary or all enabled dictionaries
+   * so browse views never transfer 100k+ entries across the Worker boundary.
+   */
+  getBrowseEntries(options?: {
+    dictionaryId?: string;
+    offset?: number;
+    limit?: number;
+  }): Array<{ dictionaryId: string; entry: OfflineDictEntry }> {
+    const offset = Math.max(0, options?.offset ?? 0);
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 24));
+    const dictFilter =
+      options?.dictionaryId && options.dictionaryId !== "all"
+        ? options.dictionaryId
+        : undefined;
+
+    const items: Array<{ dictionaryId: string; entry: OfflineDictEntry }> = [];
+    let skipped = 0;
+
+    for (const id of this.orderedDictIds) {
+      const rec = this.dictRecords.get(id);
+      if (!rec) continue;
+      if (dictFilter ? rec.id !== dictFilter : !rec.enabled) continue;
+
+      const entries = this.entriesByDict.get(id) ?? [];
+      if (skipped + entries.length <= offset) {
+        skipped += entries.length;
+        continue;
+      }
+
+      const startIdx = Math.max(0, offset - skipped);
+      skipped += startIdx;
+
+      for (let i = startIdx; i < entries.length; i++) {
+        items.push({ dictionaryId: id, entry: entries[i] });
+        if (items.length >= limit) return items;
+      }
+    }
+
+    return items;
   }
 
   /**
@@ -496,6 +641,7 @@ export class OfflineDictionaryIndex {
     const norm = normalizeLookupKey(prefix);
     if (!norm) return [];
 
+    const dictFilter = dictionaryId && dictionaryId !== "all" ? dictionaryId : undefined;
     const start = lowerBound(this.sortedKeys, norm);
     const results: string[] = [];
     const seen = new Set<string>();
@@ -504,10 +650,10 @@ export class OfflineDictionaryIndex {
       const key = this.sortedKeys[i];
       if (!key.startsWith(norm)) break;
       const indices = this.exactMap.get(key) ?? [];
-      for (const idx of indices) {
-        const slot = this.slots[idx];
+      for (let j = 0; j < indices.length; j++) {
+        const slot = this.slots[indices[j]];
         if (!slot) continue;
-        if (dictionaryId && slot.dictionaryId !== dictionaryId) continue;
+        if (dictFilter && slot.dictionaryId !== dictFilter) continue;
         if (!seen.has(slot.entry.term)) {
           seen.add(slot.entry.term);
           results.push(slot.entry.term);
@@ -519,7 +665,9 @@ export class OfflineDictionaryIndex {
   }
 
   /**
-   * Multi-tier ranked search across the in-memory index.
+   * Multi-tier ranked search returning strictly the top-N matches.
+   * Optimized for 100k+ entries with rarest-trigram-first voting, zero-allocation
+   * Damerau-Levenshtein, and bounded top-N match construction.
    */
   search(
     rawQuery: string,
@@ -539,9 +687,10 @@ export class OfflineDictionaryIndex {
 
     const t0 = performance.now();
     const limit = Math.max(1, Math.min(200, options?.limit ?? 40));
-    const dictFilter = options?.dictionaryId && options.dictionaryId !== "all"
-      ? options.dictionaryId
-      : undefined;
+    const dictFilter =
+      options?.dictionaryId && options.dictionaryId !== "all"
+        ? options.dictionaryId
+        : undefined;
 
     const normalizedQuery = normalizeLookupKey(rawQuery);
     if (!normalizedQuery) {
@@ -553,14 +702,6 @@ export class OfflineDictionaryIndex {
         elapsedMs: 0,
         matches: [],
       };
-    }
-
-    interface ScoredHit {
-      matchType: OfflineMatchType;
-      score: number;
-      matchedLemma?: string;
-      deinflectionChain?: string[];
-      deinflectionLang?: DeinflectionLanguage;
     }
 
     const scored = new Map<number, ScoredHit>();
@@ -594,19 +735,19 @@ export class OfflineDictionaryIndex {
     // Tier 1: O(1) Exact headword match
     const exactHits = this.exactMap.get(normalizedQuery);
     if (exactHits) {
-      for (const idx of exactHits) recordHit(idx, "exact", 1000);
+      for (let i = 0; i < exactHits.length; i++) recordHit(exactHits[i], "exact", 1000);
     }
 
     // Tier 2: O(1) Exact synonym / <opt> variant / reading match
     const synHits = this.synonymMap.get(normalizedQuery);
     if (synHits) {
-      for (const idx of synHits) recordHit(idx, "synonym", 920);
+      for (let i = 0; i < synHits.length; i++) recordHit(synHits[i], "synonym", 920);
     }
 
     // Tier 2b: O(1) Joiner-folded match
     const foldedHits = this.foldedKeyMap.get(foldJoiners(normalizedQuery));
     if (foldedHits) {
-      for (const idx of foldedHits) recordHit(idx, "synonym", 880);
+      for (let i = 0; i < foldedHits.length; i++) recordHit(foldedHits[i], "synonym", 880);
     }
 
     // Tier 2c: O(1) Morphological Deinflection / Lemmatization (JP, KO, PT/ES/FR/IT/EN)
@@ -623,14 +764,14 @@ export class OfflineDictionaryIndex {
         let candHit = false;
         const lemmaExact = this.exactMap.get(cand.normalizedTerm);
         if (lemmaExact) {
-          for (const idx of lemmaExact) {
-            if (recordHit(idx, "lemma", exactScore, lemmaMeta)) candHit = true;
+          for (let i = 0; i < lemmaExact.length; i++) {
+            if (recordHit(lemmaExact[i], "lemma", exactScore, lemmaMeta)) candHit = true;
           }
         }
         const lemmaSyn = this.synonymMap.get(cand.normalizedTerm);
         if (lemmaSyn) {
-          for (const idx of lemmaSyn) {
-            if (recordHit(idx, "lemma", synScore, lemmaMeta)) candHit = true;
+          for (let i = 0; i < lemmaSyn.length; i++) {
+            if (recordHit(lemmaSyn[i], "lemma", synScore, lemmaMeta)) candHit = true;
           }
         }
         if (candHit) {
@@ -641,7 +782,7 @@ export class OfflineDictionaryIndex {
 
     // Tier 3: O(log N) Binary-search prefix match
     const start = lowerBound(this.sortedKeys, normalizedQuery);
-    const maxPrefixScan = 160;
+    const maxPrefixScan = Math.max(160, limit * 3);
     for (let i = start; i < this.sortedKeys.length && i - start < maxPrefixScan; i++) {
       const key = this.sortedKeys[i];
       if (!key.startsWith(normalizedQuery)) break;
@@ -649,25 +790,65 @@ export class OfflineDictionaryIndex {
       const lenDelta = key.length - normalizedQuery.length;
       const score = Math.max(700, 860 - lenDelta * 8);
       const indices = this.exactMap.get(key) ?? [];
-      for (const idx of indices) recordHit(idx, "prefix", score);
+      for (let j = 0; j < indices.length; j++) recordHit(indices[j], "prefix", score);
     }
 
-    // Tier 4: Trigram-accelerated fuzzy & substring term match
+    // Tier 4: Rarest-first trigram-accelerated fuzzy & substring term match
     if ((mode === "smart" || mode === "fulltext") && normalizedQuery.length >= 2) {
       const qGrams = extractTrigrams(normalizedQuery);
+      const postingLists: number[][] = [];
+      for (let g = 0; g < qGrams.length; g++) {
+        const list = this.trigramMap.get(qGrams[g]);
+        if (list && list.length > 0) {
+          postingLists.push(list);
+        }
+      }
+
+      // Process rarest trigram postings first for maximum selectivity on 100k+ indices
+      postingLists.sort((a, b) => a.length - b.length);
+
       const candidateVotes = new Map<number, number>();
-      for (const gram of qGrams) {
-        const list = this.trigramMap.get(gram);
-        if (!list) continue;
-        if (list.length > 2500 && qGrams.length > 3) continue;
-        for (const idx of list) {
+      let usedLists = 0;
+      for (let p = 0; p < postingLists.length; p++) {
+        const list = postingLists[p];
+        if (
+          list.length > MAX_TRIGRAM_POSTINGS_COMMON &&
+          qGrams.length > 3 &&
+          usedLists >= 2
+        ) {
+          continue;
+        }
+        usedLists += 1;
+        for (let i = 0; i < list.length; i++) {
+          const idx = list[i];
           candidateVotes.set(idx, (candidateVotes.get(idx) ?? 0) + 1);
         }
       }
 
-      const maxEdit = normalizedQuery.length >= 7 ? 2 : normalizedQuery.length >= 4 ? 1 : 0;
+      const qLen = normalizedQuery.length;
+      const maxEdit = qLen >= 7 ? 2 : qLen >= 4 ? 1 : 0;
+      const minVotesForFuzzy = Math.max(1, Math.floor(qGrams.length * 0.35));
 
-      for (const [slotIdx, votes] of candidateVotes.entries()) {
+      let fuzzyCandidates: Array<[number, number]>;
+      if (candidateVotes.size > MAX_FUZZY_CANDIDATE_EVALS) {
+        // Keep only highest-overlap candidates before running Damerau-Levenshtein
+        fuzzyCandidates = [];
+        for (const entry of candidateVotes.entries()) {
+          if (entry[1] >= minVotesForFuzzy) {
+            fuzzyCandidates.push(entry);
+          }
+        }
+        if (fuzzyCandidates.length > MAX_FUZZY_CANDIDATE_EVALS) {
+          fuzzyCandidates.sort((a, b) => b[1] - a[1]);
+          fuzzyCandidates.length = MAX_FUZZY_CANDIDATE_EVALS;
+        }
+      } else {
+        fuzzyCandidates = Array.from(candidateVotes.entries());
+      }
+
+      for (let i = 0; i < fuzzyCandidates.length; i++) {
+        const slotIdx = fuzzyCandidates[i][0];
+        const votes = fuzzyCandidates[i][1];
         if (scored.has(slotIdx)) continue;
         const slot = this.slots[slotIdx];
         if (!slot) continue;
@@ -678,7 +859,11 @@ export class OfflineDictionaryIndex {
           continue;
         }
 
-        if (maxEdit > 0 && votes >= Math.max(1, Math.floor(qGrams.length * 0.35))) {
+        if (
+          maxEdit > 0 &&
+          votes >= minVotesForFuzzy &&
+          Math.abs(slot.normTerm.length - qLen) <= maxEdit
+        ) {
           const dist = damerauLevenshteinBounded(normalizedQuery, slot.normTerm, maxEdit);
           if (dist <= maxEdit) {
             recordHit(slotIdx, "fuzzy", 620 - dist * 85 + votes * 4);
@@ -687,10 +872,14 @@ export class OfflineDictionaryIndex {
       }
     }
 
-    // Tier 5: Full-text definition, example, synonym & tag scan
-    if (mode === "fulltext" || (mode === "smart" && scored.size < 12 && normalizedQuery.length >= 2)) {
+    // Tier 5: Full-text definition, example, synonym & tag scan (with bounded match ceiling)
+    if (
+      mode === "fulltext" ||
+      (mode === "smart" && scored.size < 12 && normalizedQuery.length >= 2)
+    ) {
       const tokens = normalizedQuery.split(" ").filter((t) => t.length >= 2);
       if (tokens.length > 0) {
+        const fulltextCap = mode === "smart" ? limit * 3 : Math.max(limit * 8, 500);
         for (let idx = 0; idx < this.slots.length; idx++) {
           if (scored.has(idx)) continue;
           const slot = this.slots[idx];
@@ -698,54 +887,125 @@ export class OfflineDictionaryIndex {
 
           if (slot.normSynonyms.some((s) => s.includes(normalizedQuery))) {
             recordHit(idx, "synonym", 640);
+            if (scored.size >= fulltextCap) break;
             continue;
           }
           if (slot.normReading && slot.normReading.includes(normalizedQuery)) {
             recordHit(idx, "synonym", 630);
+            if (scored.size >= fulltextCap) break;
             continue;
           }
           if (tokens.every((tok) => slot.normDefAndMeta.includes(tok))) {
             const phraseBonus = slot.normDefAndMeta.includes(normalizedQuery) ? 50 : 0;
             recordHit(idx, "definition", 480 + phraseBonus);
-            if (scored.size >= limit * 3 && mode === "smart") break;
+            if (scored.size >= fulltextCap) break;
           }
         }
       }
     }
 
-    const sortedMatches: OfflineDictSearchMatch[] = Array.from(scored.entries())
-      .map(([slotIdx, meta]) => {
-        const slot = this.slots[slotIdx];
-        return {
-          dictionaryId: slot.dictionaryId,
-          dictionaryName: slot.dictionaryName,
-          sourceLang: slot.sourceLang,
-          targetLang: slot.targetLang,
-          sourceFormat: slot.sourceFormat,
-          matchType: meta.matchType,
-          score: meta.score,
-          entry: slot.entry,
-          matchedLemma: meta.matchedLemma,
-          deinflectionChain: meta.deinflectionChain,
-          deinflectionLang: meta.deinflectionLang,
-        };
-      })
-      .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return a.entry.term.localeCompare(b.entry.term);
-      });
-
+    const totalMatches = scored.size;
+    const topMatches = this.selectTopNMatches(scored, limit);
     const elapsedMs = Number((performance.now() - t0).toFixed(3));
 
     return {
       query: rawQuery,
       normalizedQuery,
       mode,
-      totalMatches: sortedMatches.length,
+      totalMatches,
       elapsedMs,
-      matches: sortedMatches.slice(0, limit),
+      matches: topMatches,
       deinflectionCandidates: matchedCandidates.length > 0 ? matchedCandidates : undefined,
     };
+  }
+
+  /**
+   * Selects strictly the top-N matches without constructing full match DTOs
+   * for thousands of low-ranked candidates on 100k+ dictionaries.
+   */
+  private selectTopNMatches(
+    scored: Map<number, ScoredHit>,
+    limit: number
+  ): OfflineDictSearchMatch[] {
+    const comparePairs = (
+      aSlotIdx: number,
+      aScore: number,
+      bSlotIdx: number,
+      bScore: number
+    ): number => {
+      if (aScore !== bScore) return bScore - aScore;
+      return this.slots[aSlotIdx].entry.term.localeCompare(
+        this.slots[bSlotIdx].entry.term
+      );
+    };
+
+    const toMatch = (slotIdx: number, meta: ScoredHit): OfflineDictSearchMatch => {
+      const slot = this.slots[slotIdx];
+      return {
+        dictionaryId: slot.dictionaryId,
+        dictionaryName: slot.dictionaryName,
+        sourceLang: slot.sourceLang,
+        targetLang: slot.targetLang,
+        sourceFormat: slot.sourceFormat,
+        matchType: meta.matchType,
+        score: meta.score,
+        entry: slot.entry,
+        matchedLemma: meta.matchedLemma,
+        deinflectionChain: meta.deinflectionChain,
+        deinflectionLang: meta.deinflectionLang,
+      };
+    };
+
+    if (scored.size <= limit * 2) {
+      const all = Array.from(scored.entries());
+      all.sort((a, b) => comparePairs(a[0], a[1].score, b[0], b[1].score));
+      const count = Math.min(limit, all.length);
+      const out: OfflineDictSearchMatch[] = new Array(count);
+      for (let i = 0; i < count; i++) {
+        out[i] = toMatch(all[i][0], all[i][1]);
+      }
+      return out;
+    }
+
+    // Bounded top-N insertion for large match sets (rejects inferior scores in O(1))
+    const top: Array<[number, ScoredHit]> = [];
+    for (const entry of scored.entries()) {
+      const [slotIdx, meta] = entry;
+      if (top.length === limit) {
+        const worst = top[limit - 1];
+        if (meta.score < worst[1].score) continue;
+        if (
+          meta.score === worst[1].score &&
+          this.slots[slotIdx].entry.term.localeCompare(
+            this.slots[worst[0]].entry.term
+          ) >= 0
+        ) {
+          continue;
+        }
+      }
+
+      // Binary search insertion position in descending-ordered top array
+      let lo = 0;
+      let hi = top.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (comparePairs(slotIdx, meta.score, top[mid][0], top[mid][1].score) < 0) {
+          hi = mid;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      top.splice(lo, 0, entry);
+      if (top.length > limit) {
+        top.pop();
+      }
+    }
+
+    const out: OfflineDictSearchMatch[] = new Array(top.length);
+    for (let i = 0; i < top.length; i++) {
+      out[i] = toMatch(top[i][0], top[i][1]);
+    }
+    return out;
   }
 
   private pushToMap(map: Map<string, number[]>, key: string, value: number): void {

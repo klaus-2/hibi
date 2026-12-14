@@ -21,6 +21,7 @@ import { useHibiStore } from "@/store/useHibiStore";
 import { serializeEntriesToCsv } from "@/lib/offlineDict/csvParser";
 import { serializeEntriesToXdxf } from "@/lib/offlineDict/xdxfParser";
 import { normalizeLookupKey } from "@/lib/offlineDict/offlineDictIndex";
+import { isOfflineDictQueryCancelled } from "@/lib/offlineDict/offlineDictSearchClient";
 import {
   BUILTIN_OFFLINE_CSV_PACKS,
   BUILTIN_OFFLINE_XDXF_PACKS,
@@ -31,6 +32,7 @@ import type {
   OfflineCsvDictionaryRecord,
   OfflineDictEntry,
   OfflineDictSearchMatch,
+  OfflineDictSearchResult,
   OfflineMatchType,
   OfflineSearchMode,
 } from "@/lib/offlineDict/offlineDictTypes";
@@ -94,6 +96,7 @@ export function OfflineDictionaryWorkspace({
   const restoreBuiltInOfflinePack = useHibiStore((s) => s.restoreBuiltInOfflinePack);
   const searchOfflineDictionaries = useHibiStore((s) => s.searchOfflineDictionaries);
   const autocompleteOfflineDictionaries = useHibiStore((s) => s.autocompleteOfflineDictionaries);
+  const getOfflineBrowseEntries = useHibiStore((s) => s.getOfflineBrowseEntries);
   const getOfflineDictionaryEntries = useHibiStore((s) => s.getOfflineDictionaryEntries);
   const sendTextToMainTranslator = useHibiStore((s) => s.sendTextToMainTranslator);
   const openImageSearchWithQuery = useHibiStore((s) => s.openImageSearchWithQuery);
@@ -112,6 +115,19 @@ export function OfflineDictionaryWorkspace({
   const [editingDict, setEditingDict] = useState<OfflineCsvDictionaryRecord | null>(null);
   const [entryModalDict, setEntryModalDict] = useState<OfflineCsvDictionaryRecord | null>(null);
   const [editingEntry, setEditingEntry] = useState<OfflineDictEntry | null>(null);
+
+  const [searchResult, setSearchResult] = useState<OfflineDictSearchResult>(() => ({
+    query: "",
+    normalizedQuery: "",
+    mode: "smart",
+    totalMatches: 0,
+    elapsedMs: 0,
+    matches: [],
+  }));
+  const [autocompleteItems, setAutocompleteItems] = useState<string[]>([]);
+  const [browseEntries, setBrowseEntries] = useState<
+    Array<{ dict: OfflineCsvDictionaryRecord; entry: OfflineDictEntry }>
+  >([]);
 
   useEffect(() => {
     void hydrateOfflineDictionaries();
@@ -137,41 +153,114 @@ export function OfflineDictionaryWorkspace({
 
   const activeDictFilter = selectedDictId === "all" ? undefined : selectedDictId;
 
-  const searchResult = useMemo(() => {
-    void offlineIndexVersion;
-    return searchOfflineDictionaries(query, {
-      mode: searchMode,
-      dictionaryId: activeDictFilter,
-      limit: 60,
-    });
+  // Off-main-thread Worker top-N search with micro-debounce & latest-wins cancellation
+  useEffect(() => {
+    const clean = query.trim();
+    if (!clean) {
+      setSearchResult({
+        query,
+        normalizedQuery: "",
+        mode: searchMode,
+        totalMatches: 0,
+        elapsedMs: 0,
+        matches: [],
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchOfflineDictionaries(query, {
+        mode: searchMode,
+        dictionaryId: activeDictFilter,
+        limit: 60,
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setSearchResult(res);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!isOfflineDictQueryCancelled(err)) {
+            // Keep prior visible result cleanly on transient cancellation/error
+          }
+        });
+    }, 30);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [activeDictFilter, offlineIndexVersion, query, searchMode, searchOfflineDictionaries]);
 
-  const autocompleteItems = useMemo(() => {
-    void offlineIndexVersion;
+  // Off-main-thread Worker prefix autocomplete
+  useEffect(() => {
     const clean = query.trim();
-    if (!clean || clean.length > 60) return [];
+    if (!clean || clean.length > 60) {
+      setAutocompleteItems([]);
+      return;
+    }
+
+    const controller = new AbortController();
     const normalizedQuery = normalizeLookupKey(clean);
-    return autocompleteOfflineDictionaries(clean, 6, activeDictFilter).filter(
-      (item) => normalizeLookupKey(item) !== normalizedQuery
-    );
+    const timer = window.setTimeout(() => {
+      void autocompleteOfflineDictionaries(clean, 6, activeDictFilter, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) {
+            setAutocompleteItems(
+              items.filter((item) => normalizeLookupKey(item) !== normalizedQuery)
+            );
+          }
+        })
+        .catch((err: unknown) => {
+          if (!isOfflineDictQueryCancelled(err)) {
+            setAutocompleteItems([]);
+          }
+        });
+    }, 25);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [activeDictFilter, autocompleteOfflineDictionaries, offlineIndexVersion, query]);
 
-  const browseEntries = useMemo(() => {
-    void offlineIndexVersion;
-    const targets =
-      selectedDictId === "all"
-        ? offlineDictionaries.filter((d) => d.enabled)
-        : offlineDictionaries.filter((d) => d.id === selectedDictId);
-    const items: Array<{ dict: OfflineCsvDictionaryRecord; entry: OfflineDictEntry }> = [];
-    for (const dict of targets) {
-      const entries = getOfflineDictionaryEntries(dict.id);
-      for (const entry of entries) {
-        items.push({ dict, entry });
-        if (items.length >= 24) return items;
-      }
+  // Off-main-thread paginated browse slice (transfers strictly top 24 entries over IPC)
+  useEffect(() => {
+    const controller = new AbortController();
+    const dictById = new Map<string, OfflineCsvDictionaryRecord>();
+    for (const d of offlineDictionaries) {
+      dictById.set(d.id, d);
     }
-    return items;
-  }, [getOfflineDictionaryEntries, offlineDictionaries, offlineIndexVersion, selectedDictId]);
+
+    void getOfflineBrowseEntries({
+      dictionaryId: selectedDictId,
+      offset: 0,
+      limit: 24,
+      signal: controller.signal,
+    })
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        const resolved: Array<{ dict: OfflineCsvDictionaryRecord; entry: OfflineDictEntry }> = [];
+        for (const row of rows) {
+          const dict = dictById.get(row.dictionaryId);
+          if (dict) {
+            resolved.push({ dict, entry: row.entry });
+          }
+        }
+        setBrowseEntries(resolved);
+      })
+      .catch((err: unknown) => {
+        if (!isOfflineDictQueryCancelled(err)) {
+          setBrowseEntries([]);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [getOfflineBrowseEntries, offlineDictionaries, offlineIndexVersion, selectedDictId]);
 
   const missingBuiltInPacks = useMemo(() => {
     const allBuiltIns: Array<{ id: string; name: string }> = [
@@ -183,8 +272,8 @@ export function OfflineDictionaryWorkspace({
     );
   }, [offlineDictionaries]);
 
-  const handleExportDictionary = (dict: OfflineCsvDictionaryRecord) => {
-    const entries = getOfflineDictionaryEntries(dict.id);
+  const handleExportDictionary = async (dict: OfflineCsvDictionaryRecord) => {
+    const entries = await getOfflineDictionaryEntries(dict.id);
     if (
       dict.sourceFormat === "xdxf" ||
       dict.sourceFormat === "yomitan" ||
@@ -406,7 +495,11 @@ export function OfflineDictionaryWorkspace({
   };
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[310px_1fr]">
+    <div
+      data-testid="offline-dict-workspace"
+      data-worker-backed={offlineIndexStats.workerBacked ? "true" : "false"}
+      className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-[310px_1fr]"
+    >
       {/* Left Column: Local CSV Dictionaries Manager */}
       <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--hibi-border)] bg-[var(--hibi-surface)]">
         <div className="flex flex-col gap-2.5 border-b border-[var(--hibi-border)] px-3.5 py-3">

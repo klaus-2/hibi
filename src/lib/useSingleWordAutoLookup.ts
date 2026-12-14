@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { selectOrderedDictionaries, useHibiStore } from "@/store/useHibiStore";
 import { invoke } from "@/lib/tauri";
+import { isOfflineDictQueryCancelled } from "@/lib/offlineDict/offlineDictSearchClient";
 import type { OfflineDictSearchMatch } from "@/lib/offlineDict/offlineDictTypes";
 import type { TranslationOutput } from "@/types/hibi";
 import {
@@ -255,40 +256,57 @@ export function useSingleWordAutoLookup(params: {
   );
 
   const executeLookup = useCallback(
-    (word: string, normalizedWord: string, forceOnline: boolean) => {
+    async (word: string, normalizedWord: string, forceOnline: boolean) => {
       const gen = ++genRef.current;
       const startedAt = performance.now();
 
       if (!forceOnline && config.sourceMode !== "online-only") {
-        // O(1) sub-millisecond single-word fast path across XDXF & CSV dictionaries
-        const exactRes = lookupSingleWordOffline(word, {
-          limit: Math.max(8, config.maxOfflineEntries * 3),
-        });
-        const accurate = filterAccurateOfflineHits(
-          exactRes.matches,
-          config.maxOfflineEntries
-        );
-        if (accurate.length > 0) {
-          setOfflineHits(accurate);
-          setOnlineResult(null);
-          setSource("offline");
-          setErrorMessage(null);
-          setElapsedMs(Math.max(0, Number(exactRes.elapsedMs.toFixed(2))));
-          setStatus("found");
-          return;
-        }
-        if (config.sourceMode === "offline-only") {
-          setOfflineHits([]);
-          setOnlineResult(null);
-          setSource("offline");
-          setErrorMessage(null);
-          setElapsedMs(Math.max(0, Number(exactRes.elapsedMs.toFixed(2))));
-          setStatus("empty");
-          return;
+        // Off-main-thread O(1) Worker fast path across XDXF, Yomitan, StarDict, DSL & CSV dictionaries
+        try {
+          const exactRes = await lookupSingleWordOffline(word, {
+            limit: Math.max(8, config.maxOfflineEntries * 3),
+          });
+          if (gen !== genRef.current) return;
+
+          const accurate = filterAccurateOfflineHits(
+            exactRes.matches,
+            config.maxOfflineEntries
+          );
+          if (accurate.length > 0) {
+            setOfflineHits(accurate);
+            setOnlineResult(null);
+            setSource("offline");
+            setErrorMessage(null);
+            setElapsedMs(Math.max(0, Number(exactRes.elapsedMs.toFixed(2))));
+            setStatus("found");
+            return;
+          }
+          if (config.sourceMode === "offline-only") {
+            setOfflineHits([]);
+            setOnlineResult(null);
+            setSource("offline");
+            setErrorMessage(null);
+            setElapsedMs(Math.max(0, Number(exactRes.elapsedMs.toFixed(2))));
+            setStatus("empty");
+            return;
+          }
+        } catch (err: unknown) {
+          if (isOfflineDictQueryCancelled(err) || gen !== genRef.current) {
+            return;
+          }
+          if (config.sourceMode === "offline-only") {
+            setOfflineHits([]);
+            setOnlineResult(null);
+            setSource("offline");
+            setErrorMessage(null);
+            setStatus("empty");
+            return;
+          }
         }
       }
 
-      void runOnlineLookup(word, normalizedWord, gen, startedAt);
+      if (gen !== genRef.current) return;
+      await runOnlineLookup(word, normalizedWord, gen, startedAt);
     },
     [
       config.maxOfflineEntries,
@@ -351,13 +369,13 @@ export function useSingleWordAutoLookup(params: {
     );
 
     if (shouldRunImmediately) {
-      executeLookup(candidateWord, candidateKey, forceOnline);
+      void executeLookup(candidateWord, candidateKey, forceOnline);
       return;
     }
 
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      executeLookup(candidateWord, candidateKey, false);
+      void executeLookup(candidateWord, candidateKey, false);
     }, config.debounceMs);
 
     return () => {

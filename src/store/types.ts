@@ -377,18 +377,30 @@ export interface OfflineDictSlice {
   restoreBuiltInOfflinePack: (packId: string) => Promise<void>;
   lookupSingleWordOffline: (
     word: string,
-    opts?: { dictionaryId?: string; limit?: number }
-  ) => OfflineDictSearchResult;
+    opts?: { dictionaryId?: string; limit?: number; signal?: AbortSignal }
+  ) => Promise<OfflineDictSearchResult>;
   searchOfflineDictionaries: (
     query: string,
-    opts?: { mode?: OfflineSearchMode; dictionaryId?: string; limit?: number }
-  ) => OfflineDictSearchResult;
+    opts?: {
+      mode?: OfflineSearchMode;
+      dictionaryId?: string;
+      limit?: number;
+      signal?: AbortSignal;
+    }
+  ) => Promise<OfflineDictSearchResult>;
   autocompleteOfflineDictionaries: (
     prefix: string,
     limit?: number,
-    dictionaryId?: string
-  ) => string[];
-  getOfflineDictionaryEntries: (dictId: string) => OfflineDictEntry[];
+    dictionaryId?: string,
+    signal?: AbortSignal
+  ) => Promise<string[]>;
+  getOfflineBrowseEntries: (opts?: {
+    dictionaryId?: string;
+    offset?: number;
+    limit?: number;
+    signal?: AbortSignal;
+  }) => Promise<Array<{ dictionaryId: string; entry: OfflineDictEntry }>>;
+  getOfflineDictionaryEntries: (dictId: string) => Promise<OfflineDictEntry[]>;
 }
 
 export interface I18nSlice {

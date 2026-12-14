@@ -3,10 +3,8 @@ import type { HibiStoreState, OfflineDictSlice } from "@/store/types";
 import { translateNow } from "@/lib/i18n/i18nEngine";
 import { parseOfflineDictEntries, serializeEntriesToCsv } from "@/lib/offlineDict/csvParser";
 import { parseXdxfEntries, serializeEntriesToXdxf } from "@/lib/offlineDict/xdxfParser";
-import {
-  OfflineDictionaryIndex,
-  type OfflineIndexStats,
-} from "@/lib/offlineDict/offlineDictIndex";
+import type { OfflineIndexStats } from "@/lib/offlineDict/offlineDictIndex";
+import { offlineDictSearchClient } from "@/lib/offlineDict/offlineDictSearchClient";
 import {
   BUILTIN_OFFLINE_CSV_PACKS,
   BUILTIN_OFFLINE_XDXF_PACKS,
@@ -25,11 +23,41 @@ import type {
   OfflineSearchMode,
 } from "@/lib/offlineDict/offlineDictTypes";
 
-// Singleton hot in-memory index kept outside React state for zero-copy O(1)/O(log N) lookups
-const hotOfflineIndex = new OfflineDictionaryIndex();
+function summarizeInitialStats(records: OfflineCsvDictionaryRecord[]): OfflineIndexStats {
+  let enabledDictionaryCount = 0;
+  let xdxfDictionaryCount = 0;
+  let csvDictionaryCount = 0;
+  let communityDictionaryCount = 0;
+  let totalEntries = 0;
+
+  for (const dict of records) {
+    const fmt = dict.sourceFormat ?? "csv";
+    if (fmt === "xdxf") xdxfDictionaryCount += 1;
+    else if (fmt === "csv") csvDictionaryCount += 1;
+    else communityDictionaryCount += 1;
+
+    if (dict.enabled) {
+      enabledDictionaryCount += 1;
+      totalEntries += dict.entryCount;
+    }
+  }
+
+  return {
+    dictionaryCount: records.length,
+    enabledDictionaryCount,
+    xdxfDictionaryCount,
+    csvDictionaryCount,
+    communityDictionaryCount,
+    totalEntries,
+    uniqueTerms: totalEntries,
+    trigramKeys: 0,
+    buildMs: 0,
+    workerBacked: offlineDictSearchClient.isWorkerActive(),
+  };
+}
 
 const initialRecords = createDefaultStarterDictionaries();
-const initialStats: OfflineIndexStats = hotOfflineIndex.rebuild(initialRecords);
+const initialStats: OfflineIndexStats = summarizeInitialStats(initialRecords);
 
 export const createOfflineDictSlice: StateCreator<
   HibiStoreState,
@@ -37,13 +65,27 @@ export const createOfflineDictSlice: StateCreator<
   [],
   OfflineDictSlice
 > = (set, get) => {
-  const commitRecords = async (next: OfflineCsvDictionaryRecord[]) => {
-    const stats = hotOfflineIndex.rebuild(next);
+  // Warm the dedicated Web Worker asynchronously with starter packs without blocking startup
+  let syncSeq = 0;
+
+  const syncWorkerAndUpdateStats = async (records: OfflineCsvDictionaryRecord[]) => {
+    const mySeq = ++syncSeq;
+    const stats = await offlineDictSearchClient.syncDictionaries(records);
+    if (mySeq !== syncSeq) return stats;
     set({
-      offlineDictionaries: next,
       offlineIndexStats: stats,
       offlineIndexVersion: get().offlineIndexVersion + 1,
     });
+    return stats;
+  };
+
+  void syncWorkerAndUpdateStats(initialRecords);
+
+  const commitRecords = async (next: OfflineCsvDictionaryRecord[]) => {
+    set({
+      offlineDictionaries: next,
+    });
+    await syncWorkerAndUpdateStats(next);
     await saveAllOfflineDictionariesToStorage(next);
   };
 
@@ -60,13 +102,11 @@ export const createOfflineDictSlice: StateCreator<
       if (get().offlineDictHydrated) return;
       try {
         const stored = await loadOfflineDictionariesFromStorage();
-        const stats = hotOfflineIndex.rebuild(stored);
         set({
           offlineDictionaries: stored,
-          offlineIndexStats: stats,
           offlineDictHydrated: true,
-          offlineIndexVersion: get().offlineIndexVersion + 1,
         });
+        await syncWorkerAndUpdateStats(stored);
       } catch {
         set({ offlineDictHydrated: true });
       }
@@ -310,7 +350,7 @@ export const createOfflineDictSlice: StateCreator<
         target.sourceFormat === "dsl";
       const currentEntries =
         isXdxf || isCommunity
-          ? hotOfflineIndex.getDictionaryEntries(dictId)
+          ? await offlineDictSearchClient.getDictionaryEntries(dictId)
           : parseOfflineDictEntries(target.rawCsv, target.format).entries;
       const list: OfflineDictEntry[] = [...currentEntries];
 
@@ -411,8 +451,8 @@ export const createOfflineDictSlice: StateCreator<
 
       let updated: OfflineCsvDictionaryRecord;
       if (target.sourceFormat === "xdxf") {
-        const list = hotOfflineIndex
-          .getDictionaryEntries(dictId)
+        const existingEntries = await offlineDictSearchClient.getDictionaryEntries(dictId);
+        const list = existingEntries
           .filter((_, i) => i !== rowIndex)
           .map((e, idx) => ({ ...e, rowIndex: idx }));
         const nextXdxf = serializeEntriesToXdxf(list, {
@@ -439,8 +479,8 @@ export const createOfflineDictSlice: StateCreator<
         target.sourceFormat === "stardict" ||
         target.sourceFormat === "dsl"
       ) {
-        const list = hotOfflineIndex
-          .getDictionaryEntries(dictId)
+        const existingEntries = await offlineDictSearchClient.getDictionaryEntries(dictId);
+        const list = existingEntries
           .filter((_, i) => i !== rowIndex)
           .map((e, idx) => ({ ...e, rowIndex: idx }));
         updated = {
@@ -528,21 +568,58 @@ export const createOfflineDictSlice: StateCreator<
 
     lookupSingleWordOffline: (
       word: string,
-      opts?: { dictionaryId?: string; limit?: number }
-    ): OfflineDictSearchResult => hotOfflineIndex.lookupSingleWord(word, opts),
+      opts?: { dictionaryId?: string; limit?: number; signal?: AbortSignal }
+    ): Promise<OfflineDictSearchResult> =>
+      offlineDictSearchClient.lookupSingleWord(word, {
+        dictionaryId: opts?.dictionaryId,
+        limit: opts?.limit,
+        channel: "single-word",
+        signal: opts?.signal,
+      }),
 
     searchOfflineDictionaries: (
       query: string,
-      opts?: { mode?: OfflineSearchMode; dictionaryId?: string; limit?: number }
-    ): OfflineDictSearchResult => hotOfflineIndex.search(query, opts),
+      opts?: {
+        mode?: OfflineSearchMode;
+        dictionaryId?: string;
+        limit?: number;
+        signal?: AbortSignal;
+      }
+    ): Promise<OfflineDictSearchResult> =>
+      offlineDictSearchClient.search(query, {
+        mode: opts?.mode,
+        dictionaryId: opts?.dictionaryId,
+        limit: opts?.limit,
+        channel: "workspace-search",
+        signal: opts?.signal,
+      }),
 
     autocompleteOfflineDictionaries: (
       prefix: string,
       limit = 8,
-      dictionaryId?: string
-    ): string[] => hotOfflineIndex.autocomplete(prefix, limit, dictionaryId),
+      dictionaryId?: string,
+      signal?: AbortSignal
+    ): Promise<string[]> =>
+      offlineDictSearchClient.autocomplete(prefix, limit, dictionaryId, {
+        channel: "workspace-autocomplete",
+        signal,
+      }),
 
-    getOfflineDictionaryEntries: (dictId: string): OfflineDictEntry[] =>
-      hotOfflineIndex.getDictionaryEntries(dictId),
+    getOfflineBrowseEntries: (opts?: {
+      dictionaryId?: string;
+      offset?: number;
+      limit?: number;
+      signal?: AbortSignal;
+    }): Promise<Array<{ dictionaryId: string; entry: OfflineDictEntry }>> =>
+      offlineDictSearchClient.getBrowseEntries({
+        dictionaryId: opts?.dictionaryId,
+        offset: opts?.offset,
+        limit: opts?.limit,
+        channel: "workspace-browse",
+        signal: opts?.signal,
+      }),
+
+    getOfflineDictionaryEntries: (dictId: string): Promise<OfflineDictEntry[]> =>
+      offlineDictSearchClient.getDictionaryEntries(dictId),
   };
 };

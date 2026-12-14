@@ -436,6 +436,7 @@ export interface VirtualScreenCapture {
 export interface WindowInspectInfo {
   executable: string;
   class_name: string;
+  window_title?: string;
   allowed: boolean;
 }
 

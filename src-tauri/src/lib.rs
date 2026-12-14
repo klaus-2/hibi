@@ -84,10 +84,10 @@ use crate::updater::{
 use crate::win32_hooks::{
     bring_window_to_foreground, capture_screen_region_rgba, capture_selected_text,
     capture_virtual_screen_fast, crop_rgba_to_png, encode_rgba_for_extension,
-    encode_rgba_to_fast_png, get_clipboard_text, get_cursor_position, get_monitor_work_area_at,
-    get_virtual_screen_rect, get_window_at_cursor_info, get_work_area_rect,
-    is_foreground_desktop_or_own, open_url_with_browser, replace_selected_text,
-    replace_selected_text_with_options, send_unicode_text,
+    encode_rgba_to_fast_png, get_clipboard_text, get_cursor_position, get_foreground_window_info,
+    get_monitor_work_area_at, get_virtual_screen_rect, get_window_at_cursor_info,
+    get_work_area_rect, is_foreground_desktop_or_own, open_url_with_browser,
+    replace_selected_text, replace_selected_text_with_options, send_unicode_text,
     set_clipboard_image_rgba, set_clipboard_text,
     set_hotkey_recording as set_hook_hotkey_recording, set_window_exclude_from_capture,
     start_global_hooks, update_hook_config,
@@ -239,7 +239,7 @@ pub struct AppState {
     pub app_exiting: Arc<AtomicBool>,
     pub pending_ocr_workspace: Arc<Mutex<Option<OcrWorkspacePayloadDto>>>,
     pub continuous_ocr_region: Arc<Mutex<Option<ContinuousOcrRegionDto>>>,
-    pub continuous_ocr_prev_luma: Arc<Mutex<Option<Vec<u8>>>>,
+    pub continuous_ocr_prev_luma: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     pub updater: Arc<UpdaterRuntime>,
     pub secret_storage: Arc<RwLock<SecretStorageStatus>>,
     pub health: Arc<system_health::SystemHealthManager>,
@@ -335,7 +335,7 @@ impl AppState {
             app_exiting: Arc::new(AtomicBool::new(false)),
             pending_ocr_workspace: Arc::new(Mutex::new(None)),
             continuous_ocr_region: Arc::new(Mutex::new(None)),
-            continuous_ocr_prev_luma: Arc::new(Mutex::new(None)),
+            continuous_ocr_prev_luma: Arc::new(Mutex::new(BTreeMap::new())),
             updater: Arc::new(UpdaterRuntime::new()),
             secret_storage: Arc::new(RwLock::new(secret_storage)),
             health: Arc::new(system_health::SystemHealthManager::new()),
@@ -2351,6 +2351,7 @@ async fn capture_continuous_ocr_frame(
     cell_delta_cutoff: Option<u8>,
     min_changed_cell_ratio: Option<f32>,
     reset_diff: Option<bool>,
+    region_key: Option<String>,
 ) -> Result<ContinuousOcrFrameResultDto, String> {
     if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
         return Err("Invalid continuous OCR capture region dimensions".to_string());
@@ -2364,16 +2365,22 @@ async fn capture_continuous_ocr_frame(
     .map_err(|e| format!("Continuous OCR capture join error: {e}"))??;
 
     let grid = compute_rgba_luma_grid_32x16(&rgba, w_u32 as usize, h_u32 as usize);
+    let slot_key = region_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_string();
     let prev_opt = {
         let mut guard = state
             .continuous_ocr_prev_luma
             .lock()
             .map_err(|e| e.to_string())?;
         if reset_diff.unwrap_or(false) {
-            *guard = None;
+            guard.remove(&slot_key);
         }
-        let prev = guard.clone();
-        *guard = Some(grid.clone());
+        let prev = guard.get(&slot_key).cloned();
+        guard.insert(slot_key, grid.clone());
         prev
     };
 
@@ -2460,7 +2467,7 @@ fn update_continuous_ocr_region(
         });
     }
     if let Ok(mut prev) = state.continuous_ocr_prev_luma.lock() {
-        *prev = None;
+        prev.clear();
     }
     Ok(())
 }
@@ -2498,7 +2505,7 @@ async fn open_continuous_ocr_overlay(
         *g = Some(region.clone());
     }
     if let Ok(mut prev) = state.continuous_ocr_prev_luma.lock() {
-        *prev = None;
+        prev.clear();
     }
 
     let work = get_monitor_work_area_at(x + width / 2, y + height / 2);
@@ -3627,6 +3634,12 @@ fn inspect_window_at_cursor(state: State<'_, AppState>) -> Result<WindowInspectI
     Ok(get_window_at_cursor_info(&g.exceptions))
 }
 
+#[tauri::command]
+fn inspect_foreground_window(state: State<'_, AppState>) -> Result<WindowInspectInfo, String> {
+    let g = state.options.read().map_err(|e| e.to_string())?;
+    Ok(get_foreground_window_info(&g.exceptions))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct WindowOpenArgs {
     pub label: String,
@@ -3678,7 +3691,7 @@ fn hide_pooled_window(app: &AppHandle, label: &str) {
     if label == "continuous-ocr" {
         if let Some(st) = app.try_state::<AppState>() {
             if let Ok(mut prev) = st.continuous_ocr_prev_luma.lock() {
-                *prev = None;
+                prev.clear();
             }
         }
     }
@@ -6231,6 +6244,7 @@ pub fn run() {
             toggle_mouse_mode,
             get_cursor_pos,
             inspect_window_at_cursor,
+            inspect_foreground_window,
             open_dialog_window,
             close_window,
             reveal_window,

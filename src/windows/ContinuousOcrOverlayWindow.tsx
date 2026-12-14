@@ -16,21 +16,30 @@ import {
 import { useHibiStore } from "@/store/useHibiStore";
 import { useI18n } from "@/lib/i18n/useI18n";
 import { invoke, listen, windowControls } from "@/lib/tauri";
-import { CAP_TRANSLATE } from "@/types/hibi";
+import { CAP_TRANSLATE, type WindowInspectInfo } from "@/types/hibi";
 import {
   buildOcrProviderOptions,
   resolveInitialOcrProviderId,
 } from "@/lib/ocrWorkspace";
 import {
   CONTINUOUS_INTERVAL_OPTIONS,
+  CONTINUOUS_OCR_PROFILES_KEY,
   ContinuousTranslationCache,
   appendCaptionEntry,
+  composeMultiRoiCaption,
+  createInitialAppProfileSwitchState,
+  evaluateAppProfileAutoSwitch,
   getSensitivityThresholds,
+  loadContinuousOcrAppProfiles,
   loadContinuousOcrSettings,
+  normalizedToPixelCrop,
   saveContinuousOcrSettings,
   shouldRetranslateOcrText,
+  type AppProfileSwitchState,
   type ContinuousCaptionEntry,
   type ContinuousFontSize,
+  type ContinuousOcrAppProfile,
+  type ContinuousOcrRoi,
   type ContinuousOcrSettings,
   type ContinuousPipelinePhase,
   type DiffSensitivity,
@@ -71,12 +80,37 @@ function formatNowTime(): string {
   });
 }
 
+function resolveNativeRoiBounds(roi: ContinuousOcrRoi): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  if (roi.physicalRegion && roi.physicalRegion.width > 0 && roi.physicalRegion.height > 0) {
+    return roi.physicalRegion;
+  }
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const screenW =
+    typeof window !== "undefined" && window.screen?.width
+      ? Math.round(window.screen.width * dpr)
+      : 1920;
+  const screenH =
+    typeof window !== "undefined" && window.screen?.height
+      ? Math.round(window.screen.height * dpr)
+      : 1080;
+  return normalizedToPixelCrop(roi.region, screenW, screenH);
+}
+
 export function ContinuousOcrOverlayWindow() {
   const { t } = useI18n();
   const boot = useHibiStore((s) => s.boot);
   const options = useHibiStore((s) => s.options);
 
   const [region, setRegion] = useState<NativeContinuousRegion | null>(null);
+  const [profiles, setProfiles] = useState<ContinuousOcrAppProfile[]>(() =>
+    loadContinuousOcrAppProfiles()
+  );
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [settings, setSettings] = useState<ContinuousOcrSettings>(() =>
     loadContinuousOcrSettings()
   );
@@ -102,6 +136,7 @@ export function ContinuousOcrOverlayWindow() {
   const [pipelinePhase, setPipelinePhase] = useState<ContinuousPipelinePhase>("idle");
   const [clickThrough, setClickThrough] = useState(false);
   const [latestEntry, setLatestEntry] = useState<ContinuousCaptionEntry | null>(null);
+  const [latestByRoi, setLatestByRoi] = useState<Record<string, ContinuousCaptionEntry>>({});
   const [history, setHistory] = useState<ContinuousCaptionEntry[]>([]);
   const [lastError, setLastError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -110,7 +145,10 @@ export function ContinuousOcrOverlayWindow() {
 
   const inFlightRef = useRef(false);
   const runEpochRef = useRef(0);
-  const lastRecognizedTextRef = useRef("");
+  const lastRecognizedByKeyRef = useRef<Map<string, string>>(new Map());
+  const switchStateRef = useRef<AppProfileSwitchState>(
+    createInitialAppProfileSwitchState(null)
+  );
   const translationCacheRef = useRef<ContinuousTranslationCache>(
     new ContinuousTranslationCache(140)
   );
@@ -141,12 +179,40 @@ export function ContinuousOcrOverlayWindow() {
     [ocrEntries, ocrLangId]
   );
 
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) ?? null,
+    [activeProfileId, profiles]
+  );
+
+  const activeProfileRois = useMemo(
+    () =>
+      activeProfile
+        ? [...activeProfile.rois]
+            .filter((r) => r.enabled)
+            .sort((a, b) => a.priority - b.priority)
+        : [],
+    [activeProfile]
+  );
+
+  const hasScanTargets = activeProfileRois.length > 0 || region !== null;
+
   const updateSettings = useCallback((patch: Partial<ContinuousOcrSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       saveContinuousOcrSettings(next);
       return next;
     });
+  }, []);
+
+  // Keep saved profiles synced across windows via storage event
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CONTINUOUS_OCR_PROFILES_KEY) {
+        setProfiles(loadContinuousOcrAppProfiles());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   // Load initial region and subscribe to native region updates / hide events
@@ -167,9 +233,11 @@ export function ContinuousOcrOverlayWindow() {
     void listen<NativeContinuousRegion>("hibi://continuous-ocr-updated", (payload) => {
       if (!payload || payload.width <= 0 || payload.height <= 0) return;
       runEpochRef.current += 1;
-      lastRecognizedTextRef.current = "";
+      lastRecognizedByKeyRef.current.clear();
       setLastError(null);
       setRegion(payload);
+      setActiveProfileId(null);
+      setLatestByRoi({});
       if (typeof payload.ocrLangId === "number") {
         setOcrLangId(payload.ocrLangId);
       }
@@ -197,97 +265,216 @@ export function ContinuousOcrOverlayWindow() {
     };
   }, []);
 
+  // Foreground window auto-switch loop reusing blocklistEngine / win32_hooks
+  useEffect(() => {
+    if (!settings.autoSwitchProfiles || profiles.length === 0) return;
+
+    let cancelled = false;
+    const pollForeground = async () => {
+      try {
+        const info = await invoke<WindowInspectInfo>("inspect_foreground_window");
+        if (cancelled || !info) return;
+        const candidate = {
+          executable: info.executable ?? "",
+          className: info.class_name ?? "",
+          windowTitle: info.window_title ?? "",
+        };
+        const decision = evaluateAppProfileAutoSwitch(
+          switchStateRef.current,
+          candidate,
+          profiles,
+          Date.now(),
+          { enabled: settings.autoSwitchProfiles, hysteresisMs: 450 }
+        );
+        switchStateRef.current = decision.nextState;
+        if (decision.switched && decision.matchedProfile) {
+          runEpochRef.current += 1;
+          lastRecognizedByKeyRef.current.clear();
+          setActiveProfileId(decision.matchedProfile.id);
+          setLatestByRoi({});
+          if (typeof decision.matchedProfile.ocrLangId === "number") {
+            setOcrLangId(decision.matchedProfile.ocrLangId);
+          }
+          if (typeof decision.matchedProfile.toLangId === "number") {
+            setToLangId(decision.matchedProfile.toLangId);
+          }
+          setIsRunning(true);
+          setPipelinePhase("watching");
+        }
+      } catch {
+        // Ignore transient hook failures
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void pollForeground();
+    }, 800);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [profiles, settings.autoSwitchProfiles]);
+
   const runNativeCaptureCycle = useCallback(
     async (force = false) => {
-      if (inFlightRef.current || !region) return;
+      if (inFlightRef.current || !hasScanTargets) return;
       inFlightRef.current = true;
       const myEpoch = runEpochRef.current;
-      const startedAt = performance.now();
+
+      const targets: Array<{
+        key: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        roi: ContinuousOcrRoi | null;
+      }> =
+        activeProfileRois.length > 0
+          ? activeProfileRois.map((roi) => {
+              const b = resolveNativeRoiBounds(roi);
+              return {
+                key: roi.id,
+                x: b.x,
+                y: b.y,
+                width: b.width,
+                height: b.height,
+                roi,
+              };
+            })
+          : region
+            ? [
+                {
+                  key: "default",
+                  x: region.x,
+                  y: region.y,
+                  width: region.width,
+                  height: region.height,
+                  roi: null,
+                },
+              ]
+            : [];
+
+      const thresholds = getSensitivityThresholds(settings.sensitivity);
+      const updatedMap: Record<string, ContinuousCaptionEntry> = {};
+      const produced: ContinuousCaptionEntry[] = [];
 
       try {
-        const thresholds = getSensitivityThresholds(settings.sensitivity);
-        const frame = await invoke<NativeFrameCaptureResult>(
-          "capture_continuous_ocr_frame",
-          {
-            x: region.x,
-            y: region.y,
-            width: region.width,
-            height: region.height,
-            meanDiffThreshold: thresholds.meanDiffThreshold * 255,
-            cellDeltaCutoff: thresholds.cellDeltaCutoff,
-            minChangedCellRatio: thresholds.minChangedCellRatio,
-            resetDiff: force,
+        for (const target of targets) {
+          if (runEpochRef.current !== myEpoch) return;
+          const startedAt = performance.now();
+          const frame = await invoke<NativeFrameCaptureResult>(
+            "capture_continuous_ocr_frame",
+            {
+              x: target.x,
+              y: target.y,
+              width: target.width,
+              height: target.height,
+              meanDiffThreshold: thresholds.meanDiffThreshold * 255,
+              cellDeltaCutoff: thresholds.cellDeltaCutoff,
+              minChangedCellRatio: thresholds.minChangedCellRatio,
+              resetDiff: force,
+              regionKey: target.key,
+            }
+          );
+
+          if (runEpochRef.current !== myEpoch) return;
+          if (!frame || !frame.changed || !frame.imageBase64) continue;
+
+          setLastError(null);
+          setPipelinePhase("recognizing");
+          const roiOcrLangId = target.roi?.ocrLangId ?? ocrLangId;
+          const roiOcrLangCode =
+            ocrEntries.find((e) => e.id === roiOcrLangId)?.code || ocrLangCode;
+
+          const imageDataUrl = `data:image/png;base64,${frame.imageBase64}`;
+          const ocrRes = await recognizeContinuousFrame({
+            imageDataUrl,
+            imageWidth: frame.width,
+            imageHeight: frame.height,
+            ocrLangId: roiOcrLangId,
+            ocrLangCode: roiOcrLangCode,
+            providerId,
+            requirePinnedSha256: Boolean(options?.Ocr?.RequirePinnedSha256),
+          });
+
+          if (runEpochRef.current !== myEpoch) return;
+
+          const recognizedText = ocrRes.text;
+          if (!recognizedText) continue;
+
+          const prevRecognized = lastRecognizedByKeyRef.current.get(target.key) ?? "";
+          const shouldTranslate =
+            force || shouldRetranslateOcrText(prevRecognized, recognizedText);
+          if (!shouldTranslate) continue;
+
+          lastRecognizedByKeyRef.current.set(target.key, recognizedText);
+          setPipelinePhase("translating");
+
+          const transRes = await translateContinuousText({
+            sourceText: recognizedText,
+            fromLangId: 1,
+            toLangId,
+            serviceId,
+            cache: translationCacheRef.current,
+          });
+
+          if (runEpochRef.current !== myEpoch) return;
+
+          const translatedText = transRes.translatedText || recognizedText;
+          const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+          const entry: ContinuousCaptionEntry = {
+            id: `${Date.now()}-${target.key}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: formatNowTime(),
+            sourceText: recognizedText,
+            translatedText,
+            diffScore: frame.meanAbsDiff / 255,
+            latencyMs,
+            cached: transRes.cached,
+            providerLabel: ocrRes.providerLabel,
+            roiId: target.roi?.id,
+            roiLabel: target.roi?.label,
+            roiRole: target.roi?.role,
+            roiColorHex: target.roi?.colorHex,
+            profileId: activeProfile?.id,
+            profileName: activeProfile?.name,
+          };
+
+          if (target.roi) {
+            updatedMap[target.roi.id] = entry;
           }
-        );
+          produced.push(entry);
+        }
 
         if (runEpochRef.current !== myEpoch) return;
 
-        if (!frame || !frame.changed || !frame.imageBase64) {
-          setPipelinePhase("watching");
-          return;
+        if (produced.length > 0) {
+          const lastEntry = produced[produced.length - 1];
+          setLatestEntry(lastEntry);
+          if (Object.keys(updatedMap).length > 0) {
+            setLatestByRoi((prev) => ({ ...prev, ...updatedMap }));
+          }
+          setHistory((prev) => {
+            let next = prev;
+            for (const item of produced) {
+              next = appendCaptionEntry(next, item, 60);
+            }
+            return next;
+          });
+
+          if (settings.autoCopy) {
+            const payload =
+              activeProfileRois.length > 1
+                ? composeMultiRoiCaption(activeProfileRois, {
+                    ...latestByRoi,
+                    ...updatedMap,
+                  }).translated || lastEntry.translatedText
+                : lastEntry.translatedText;
+            void invoke("set_clipboard", { text: payload }).catch(() => {});
+          }
         }
 
-        setLastError(null);
-        setPipelinePhase("recognizing");
-        const imageDataUrl = `data:image/png;base64,${frame.imageBase64}`;
-        const ocrRes = await recognizeContinuousFrame({
-          imageDataUrl,
-          imageWidth: frame.width,
-          imageHeight: frame.height,
-          ocrLangId,
-          ocrLangCode,
-          providerId,
-          requirePinnedSha256: Boolean(options?.Ocr?.RequirePinnedSha256),
-        });
-
-        if (runEpochRef.current !== myEpoch) return;
-
-        const recognizedText = ocrRes.text;
-        if (!recognizedText) {
-          setPipelinePhase("watching");
-          return;
-        }
-
-        const shouldTranslate =
-          force || shouldRetranslateOcrText(lastRecognizedTextRef.current, recognizedText);
-        if (!shouldTranslate) {
-          setPipelinePhase("watching");
-          return;
-        }
-
-        lastRecognizedTextRef.current = recognizedText;
-        setPipelinePhase("translating");
-
-        const transRes = await translateContinuousText({
-          sourceText: recognizedText,
-          fromLangId: 1,
-          toLangId,
-          serviceId,
-          cache: translationCacheRef.current,
-        });
-
-        if (runEpochRef.current !== myEpoch) return;
-
-        const translatedText = transRes.translatedText || recognizedText;
-        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-        const entry: ContinuousCaptionEntry = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          timestamp: formatNowTime(),
-          sourceText: recognizedText,
-          translatedText,
-          diffScore: frame.meanAbsDiff / 255,
-          latencyMs,
-          cached: transRes.cached,
-          providerLabel: ocrRes.providerLabel,
-        };
-
-        setLatestEntry(entry);
-        setHistory((prev) => appendCaptionEntry(prev, entry, 50));
         setPipelinePhase("watching");
-
-        if (settings.autoCopy) {
-          void invoke("set_clipboard", { text: translatedText }).catch(() => {});
-        }
       } catch (err: unknown) {
         if (runEpochRef.current !== myEpoch) return;
         setLastError(err instanceof Error ? err.message : String(err));
@@ -297,6 +484,12 @@ export function ContinuousOcrOverlayWindow() {
       }
     },
     [
+      activeProfile?.id,
+      activeProfile?.name,
+      activeProfileRois,
+      hasScanTargets,
+      latestByRoi,
+      ocrEntries,
       ocrLangCode,
       ocrLangId,
       options?.Ocr?.RequirePinnedSha256,
@@ -310,8 +503,8 @@ export function ContinuousOcrOverlayWindow() {
   );
 
   useEffect(() => {
-    if (!region || !isRunning) {
-      if (region && !isRunning) setPipelinePhase("paused");
+    if (!hasScanTargets || !isRunning) {
+      if (hasScanTargets && !isRunning) setPipelinePhase("paused");
       return;
     }
 
@@ -333,7 +526,7 @@ export function ContinuousOcrOverlayWindow() {
       cancelled = true;
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [isRunning, region, runNativeCaptureCycle, settings.intervalMs]);
+  }, [hasScanTargets, isRunning, runNativeCaptureCycle, settings.intervalMs]);
 
   const handleToggleClickThrough = useCallback(async () => {
     const next = !clickThrough;
@@ -387,6 +580,17 @@ export function ContinuousOcrOverlayWindow() {
       pipelinePhase === "recognizing" ||
       pipelinePhase === "translating");
 
+  const copyableText = useMemo(() => {
+    if (activeProfileRois.length > 1) {
+      return (
+        composeMultiRoiCaption(activeProfileRois, latestByRoi).translated ||
+        latestEntry?.translatedText ||
+        ""
+      );
+    }
+    return latestEntry?.translatedText || "";
+  }, [activeProfileRois, latestByRoi, latestEntry]);
+
   return (
     <div
       data-testid="native-continuous-ocr-window"
@@ -417,7 +621,11 @@ export function ContinuousOcrOverlayWindow() {
             <span className="truncate text-[11px] font-medium text-slate-200">
               {statusLabel}
             </span>
-            {region ? (
+            {activeProfile ? (
+              <span className="truncate rounded border border-[var(--hibi-accent-border)] bg-[var(--hibi-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--hibi-accent-text)]">
+                {activeProfile.name}
+              </span>
+            ) : region ? (
               <span className="hidden whitespace-nowrap font-mono text-[10px] text-slate-400 sm:inline">
                 · {region.width}×{region.height}
               </span>
@@ -427,8 +635,12 @@ export function ContinuousOcrOverlayWindow() {
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              title={isRunning ? t("continuous_ocr.pause_btn") : t("continuous_ocr.resume_btn")}
-              aria-label={isRunning ? t("continuous_ocr.pause_btn") : t("continuous_ocr.resume_btn")}
+              title={
+                isRunning ? t("continuous_ocr.pause_btn") : t("continuous_ocr.resume_btn")
+              }
+              aria-label={
+                isRunning ? t("continuous_ocr.pause_btn") : t("continuous_ocr.resume_btn")
+              }
               onClick={() => setIsRunning((v) => !v)}
               className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-slate-300 hover:bg-white/10 hover:text-white"
             >
@@ -466,7 +678,11 @@ export function ContinuousOcrOverlayWindow() {
                   : "text-slate-300 hover:bg-white/10 hover:text-white"
               }`}
             >
-              {clickThrough ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              {clickThrough ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : (
+                <Unlock className="h-3.5 w-3.5" />
+              )}
             </button>
 
             <button
@@ -495,14 +711,14 @@ export function ContinuousOcrOverlayWindow() {
               <History className="h-3.5 w-3.5" />
             </button>
 
-            {latestEntry ? (
+            {copyableText ? (
               <button
                 type="button"
                 title={t("common.copy")}
                 aria-label={t("common.copy")}
                 onClick={() => {
-                  void invoke("set_clipboard", { text: latestEntry.translatedText }).catch(() => {});
-                  void navigator.clipboard?.writeText(latestEntry.translatedText).catch(() => {});
+                  void invoke("set_clipboard", { text: copyableText }).catch(() => {});
+                  void navigator.clipboard?.writeText(copyableText).catch(() => {});
                   setCopied(true);
                   window.setTimeout(() => setCopied(false), 1400);
                 }}
@@ -533,7 +749,9 @@ export function ContinuousOcrOverlayWindow() {
           {settingsOpen ? (
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <label className="flex flex-col gap-1">
-                <span className="text-slate-400">{t("continuous_ocr.ocr_engine_label")}</span>
+                <span className="text-slate-400">
+                  {t("continuous_ocr.ocr_engine_label")}
+                </span>
                 <select
                   value={providerId}
                   onChange={(e) => setProviderId(e.target.value)}
@@ -548,7 +766,9 @@ export function ContinuousOcrOverlayWindow() {
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-slate-400">{t("continuous_ocr.target_lang_label")}</span>
+                <span className="text-slate-400">
+                  {t("continuous_ocr.target_lang_label")}
+                </span>
                 <select
                   value={toLangId}
                   onChange={(e) => setToLangId(Number(e.target.value))}
@@ -563,7 +783,9 @@ export function ContinuousOcrOverlayWindow() {
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-slate-400">{t("continuous_ocr.interval_label")}</span>
+                <span className="text-slate-400">
+                  {t("continuous_ocr.interval_label")}
+                </span>
                 <select
                   value={settings.intervalMs}
                   onChange={(e) => updateSettings({ intervalMs: Number(e.target.value) })}
@@ -578,7 +800,9 @@ export function ContinuousOcrOverlayWindow() {
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-slate-400">{t("continuous_ocr.sensitivity_label")}</span>
+                <span className="text-slate-400">
+                  {t("continuous_ocr.sensitivity_label")}
+                </span>
                 <select
                   value={settings.sensitivity}
                   onChange={(e) =>
@@ -587,9 +811,25 @@ export function ContinuousOcrOverlayWindow() {
                   className="h-7 rounded border border-white/15 bg-black/50 px-1.5 text-white outline-none"
                 >
                   <option value="high">{t("continuous_ocr.sensitivity_high")}</option>
-                  <option value="balanced">{t("continuous_ocr.sensitivity_balanced")}</option>
+                  <option value="balanced">
+                    {t("continuous_ocr.sensitivity_balanced")}
+                  </option>
                   <option value="low">{t("continuous_ocr.sensitivity_low")}</option>
                 </select>
+              </label>
+
+              <label className="col-span-2 flex cursor-pointer items-center justify-between pt-1">
+                <span className="text-slate-200">
+                  {t("continuous_ocr.auto_switch_label")}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.autoSwitchProfiles}
+                  onChange={(e) =>
+                    updateSettings({ autoSwitchProfiles: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-[var(--hibi-accent)]"
+                />
               </label>
             </div>
           ) : historyOpen ? (
@@ -597,20 +837,30 @@ export function ContinuousOcrOverlayWindow() {
               {history.length === 0 ? (
                 <p className="text-slate-400">{t("continuous_ocr.empty_history")}</p>
               ) : (
-                history.slice(0, 10).map((item) => (
+                history.slice(0, 12).map((item) => (
                   <div
                     key={item.id}
                     className="rounded border border-white/10 bg-white/5 px-2.5 py-1.5"
                   >
+                    {item.roiLabel ? (
+                      <span
+                        style={{ color: item.roiColorHex ?? "#34d399" }}
+                        className="mb-0.5 block text-[10px] font-bold uppercase"
+                      >
+                        {item.roiLabel}
+                      </span>
+                    ) : null}
                     <p className="font-medium text-white">{item.translatedText}</p>
                     <p className="text-[11px] text-slate-400">{item.sourceText}</p>
                   </div>
                 ))
               )}
             </div>
-          ) : !region ? (
+          ) : !hasScanTargets ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <p className="text-xs text-slate-300">{t("continuous_ocr.no_region_selected")}</p>
+              <p className="text-xs text-slate-300">
+                {t("continuous_ocr.no_region_selected")}
+              </p>
               <button
                 type="button"
                 onClick={handleReselect}
@@ -622,6 +872,49 @@ export function ContinuousOcrOverlayWindow() {
             </div>
           ) : lastError ? (
             <p className="text-xs text-rose-300">{lastError}</p>
+          ) : activeProfileRois.length > 1 ? (
+            <div className="space-y-2 select-text">
+              {activeProfileRois.map((roi) => {
+                const entry = latestByRoi[roi.id];
+                return (
+                  <div
+                    key={roi.id}
+                    className="border-b border-white/10 pb-1.5 last:border-b-0 last:pb-0"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: roi.colorHex }}
+                      />
+                      <span
+                        style={{ color: roi.colorHex }}
+                        className="text-[10px] font-bold uppercase tracking-wide"
+                      >
+                        {roi.label}
+                      </span>
+                    </div>
+                    {entry ? (
+                      <>
+                        <p
+                          className={`mt-0.5 font-semibold tracking-tight text-white break-words ${getFontSizeClass(settings.fontSize)}`}
+                        >
+                          {entry.translatedText}
+                        </p>
+                        {settings.showSourceText ? (
+                          <p className="mt-0.5 text-[11px] text-slate-300 break-words">
+                            {entry.sourceText}
+                          </p>
+                        ) : null}
+                      </>
+                    ) : (
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {t("continuous_ocr.waiting_for_text")}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : latestEntry ? (
             <div className="select-text">
               <p
@@ -636,7 +929,9 @@ export function ContinuousOcrOverlayWindow() {
               ) : null}
             </div>
           ) : (
-            <p className="text-xs text-slate-300">{t("continuous_ocr.waiting_for_text")}</p>
+            <p className="text-xs text-slate-300">
+              {t("continuous_ocr.waiting_for_text")}
+            </p>
           )}
         </div>
       </div>

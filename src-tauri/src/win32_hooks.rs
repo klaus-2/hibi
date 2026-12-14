@@ -43,13 +43,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetClassNameW,
-    GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId,
-    HHOOK, IsIconic, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PostThreadMessageW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETWORKAREA,
-    SW_RESTORE, SW_SHOW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowsHookExW,
-    ShowWindow, SystemParametersInfoW, TranslateMessage,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WindowFromPoint,
+    GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowTextW,
+    GetWindowThreadProcessId, HHOOK, IsIconic, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    PostThreadMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SPI_GETWORKAREA, SW_RESTORE, SW_SHOW, SetForegroundWindow,
+    SetWindowDisplayAffinity, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WindowFromPoint,
 };
 
 #[cfg(target_os = "windows")]
@@ -252,6 +252,8 @@ pub fn vk_to_name(vk: u8) -> String {
 pub struct WindowInspectInfo {
     pub executable: String,
     pub class_name: String,
+    #[serde(default)]
+    pub window_title: String,
     pub allowed: bool,
 }
 
@@ -366,14 +368,32 @@ fn query_hwnd_exe_and_class(hwnd: HWND) -> (String, String, u32) {
 }
 
 #[cfg(target_os = "windows")]
+fn query_hwnd_title(hwnd: HWND) -> String {
+    if hwnd.is_null() {
+        return String::new();
+    }
+    unsafe {
+        let mut title_buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+        if len > 0 {
+            String::from_utf16_lossy(&title_buf[..len as usize])
+        } else {
+            String::new()
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn get_foreground_window_info(exceptions: &ExceptionsOptions) -> WindowInspectInfo {
     unsafe {
         let hwnd = GetForegroundWindow();
         let (exe, class_name, _) = query_hwnd_exe_and_class(hwnd);
+        let window_title = query_hwnd_title(hwnd);
         let allowed = is_window_allowed_by_exceptions(&exe, &class_name, exceptions);
         WindowInspectInfo {
             executable: exe,
             class_name,
+            window_title,
             allowed,
         }
     }
@@ -395,10 +415,12 @@ pub fn get_window_at_cursor_info(exceptions: &ExceptionsOptions) -> WindowInspec
         } else {
             cls_control
         };
+        let window_title = query_hwnd_title(target);
         let allowed = is_window_allowed_by_exceptions(&final_exe, &final_cls, exceptions);
         WindowInspectInfo {
             executable: final_exe,
             class_name: final_cls,
+            window_title,
             allowed,
         }
     }
@@ -889,6 +911,7 @@ pub fn get_foreground_window_info(_exceptions: &ExceptionsOptions) -> WindowInsp
     WindowInspectInfo {
         executable: String::new(),
         class_name: String::new(),
+        window_title: String::new(),
         allowed: true,
     }
 }
@@ -898,6 +921,7 @@ pub fn get_window_at_cursor_info(_exceptions: &ExceptionsOptions) -> WindowInspe
     WindowInspectInfo {
         executable: String::new(),
         class_name: String::new(),
+        window_title: String::new(),
         allowed: true,
     }
 }

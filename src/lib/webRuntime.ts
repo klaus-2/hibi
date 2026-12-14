@@ -2452,6 +2452,16 @@ export async function invokeWebRuntime<T>(
       } as T;
     }
 
+    case "inspect_foreground_window":
+    case "inspect_window_at_cursor": {
+      return {
+        executable: "",
+        class_name: "",
+        window_title: typeof document !== "undefined" ? document.title : "",
+        allowed: true,
+      } as T;
+    }
+
     case "get_ocr_workspace_payload":
     case "get_captured_screen_meta":
     case "get_captured_screen_bytes": {

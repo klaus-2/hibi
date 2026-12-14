@@ -1,3 +1,9 @@
+import {
+  executableNamesMatch,
+  matchesBlocklistRule,
+  normalizeExecutableName,
+} from "@/lib/popup/blocklistEngine";
+
 export interface NormalizedRegion {
   x: number;
   y: number;
@@ -22,6 +28,7 @@ export type DiffSensitivity = "high" | "balanced" | "low";
 export type ContinuousDisplayMode = "subtitle-bar" | "overlay" | "compact";
 export type ContinuousPreprocessMode = "auto" | "none" | "invert";
 export type ContinuousFontSize = "sm" | "md" | "lg";
+export type OcrRoiRole = "speaker" | "dialogue" | "objective" | "hud" | "custom";
 export type ContinuousPipelinePhase =
   | "idle"
   | "watching"
@@ -30,6 +37,38 @@ export type ContinuousPipelinePhase =
   | "translating"
   | "paused"
   | "error";
+
+export interface ContinuousOcrRoi {
+  id: string;
+  label: string;
+  role: OcrRoiRole;
+  region: NormalizedRegion;
+  physicalRegion?: PhysicalRegion;
+  enabled: boolean;
+  colorHex: string;
+  priority: number;
+  ocrLangId?: number | null;
+  preprocessMode?: ContinuousPreprocessMode | null;
+}
+
+export interface AppWindowTarget {
+  executable: string;
+  className: string;
+  windowTitle?: string;
+}
+
+export interface ContinuousOcrAppProfile {
+  id: string;
+  name: string;
+  executable: string;
+  className: string;
+  windowTitlePattern?: string;
+  autoSwitch: boolean;
+  rois: ContinuousOcrRoi[];
+  ocrLangId?: number | null;
+  toLangId?: number | null;
+  updatedAt: string;
+}
 
 export interface ContinuousCaptionEntry {
   id: string;
@@ -40,6 +79,12 @@ export interface ContinuousCaptionEntry {
   latencyMs: number;
   cached?: boolean;
   providerLabel?: string;
+  roiId?: string;
+  roiLabel?: string;
+  roiRole?: OcrRoiRole;
+  roiColorHex?: string;
+  profileId?: string;
+  profileName?: string;
 }
 
 export interface ContinuousOcrSettings {
@@ -52,9 +97,13 @@ export interface ContinuousOcrSettings {
   showSourceText: boolean;
   autoCopy: boolean;
   stabilityWindowMs: number;
+  autoSwitchProfiles: boolean;
 }
 
 export const CONTINUOUS_OCR_SETTINGS_KEY = "hibi:continuous-ocr:settings:v2";
+export const CONTINUOUS_OCR_PROFILES_KEY = "hibi:continuous-ocr:app-profiles:v1";
+export const MAX_ROIS_PER_PROFILE = 6;
+export const MAX_APP_PROFILES = 48;
 
 export const CONTINUOUS_INTERVAL_OPTIONS = [350, 600, 1000, 1500, 2500] as const;
 
@@ -68,6 +117,7 @@ export const DEFAULT_CONTINUOUS_OCR_SETTINGS: ContinuousOcrSettings = {
   showSourceText: true,
   autoCopy: false,
   stabilityWindowMs: 180,
+  autoSwitchProfiles: true,
 };
 
 export interface SensitivityThresholds {
@@ -533,7 +583,10 @@ export function appendCaptionEntry(
 export function formatCaptionsAsText(history: ReadonlyArray<ContinuousCaptionEntry>): string {
   return [...history]
     .reverse()
-    .map((item) => `[${item.timestamp}] ${item.translatedText}\n  ${item.sourceText}`)
+    .map((item) => {
+      const tag = item.roiLabel ? `[${item.roiLabel}] ` : "";
+      return `[${item.timestamp}] ${tag}${item.translatedText}\n  ${item.sourceText}`;
+    })
     .join("\n\n");
 }
 
@@ -711,6 +764,11 @@ export function loadContinuousOcrSettings(): ContinuousOcrSettings {
         ? Math.round(rec.stabilityWindowMs)
         : DEFAULT_CONTINUOUS_OCR_SETTINGS.stabilityWindowMs;
 
+    const autoSwitchProfiles =
+      typeof rec.autoSwitchProfiles === "boolean"
+        ? rec.autoSwitchProfiles
+        : DEFAULT_CONTINUOUS_OCR_SETTINGS.autoSwitchProfiles;
+
     return {
       intervalMs,
       sensitivity,
@@ -721,6 +779,7 @@ export function loadContinuousOcrSettings(): ContinuousOcrSettings {
       showSourceText,
       autoCopy,
       stabilityWindowMs,
+      autoSwitchProfiles,
     };
   } catch {
     return { ...DEFAULT_CONTINUOUS_OCR_SETTINGS };
@@ -735,3 +794,905 @@ export function saveContinuousOcrSettings(settings: ContinuousOcrSettings): void
     // Ignore storage quota or private-mode restrictions
   }
 }
+
+// ---------------------------------------------------------------------------
+// Multi-ROI & Per-App Profile Engine (reuses blocklistEngine active-window match)
+// ---------------------------------------------------------------------------
+
+export const ROI_ROLE_COLORS: Record<OcrRoiRole, string> = {
+  speaker: "#a78bfa",
+  dialogue: "#34d399",
+  objective: "#fbbf24",
+  hud: "#38bdf8",
+  custom: "#f472b6",
+};
+
+export const ROI_ROLE_DEFAULT_PRIORITY: Record<OcrRoiRole, number> = {
+  speaker: 1,
+  dialogue: 2,
+  objective: 3,
+  hud: 4,
+  custom: 5,
+};
+
+const ROI_COLOR_PALETTE: ReadonlyArray<string> = [
+  "#34d399",
+  "#a78bfa",
+  "#fbbf24",
+  "#38bdf8",
+  "#f472b6",
+  "#fb923c",
+];
+
+const VALID_ROI_ROLES: ReadonlySet<OcrRoiRole> = new Set([
+  "speaker",
+  "dialogue",
+  "objective",
+  "hud",
+  "custom",
+]);
+
+export function getDefaultColorForRoiRole(role: OcrRoiRole, fallbackIndex = 0): string {
+  if (role === "custom") {
+    return ROI_COLOR_PALETTE[Math.abs(fallbackIndex) % ROI_COLOR_PALETTE.length] ?? "#f472b6";
+  }
+  return ROI_ROLE_COLORS[role] ?? "#34d399";
+}
+
+export function createContinuousOcrRoi(input: {
+  id?: string;
+  label: string;
+  role?: OcrRoiRole;
+  region: NormalizedRegion;
+  physicalRegion?: PhysicalRegion;
+  enabled?: boolean;
+  colorHex?: string;
+  priority?: number;
+  ocrLangId?: number | null;
+  preprocessMode?: ContinuousPreprocessMode | null;
+  indexHint?: number;
+}): ContinuousOcrRoi {
+  const role: OcrRoiRole =
+    input.role && VALID_ROI_ROLES.has(input.role) ? input.role : "dialogue";
+  const colorHex =
+    input.colorHex && /^#[0-9a-fA-F]{6}$/.test(input.colorHex)
+      ? input.colorHex
+      : getDefaultColorForRoiRole(role, input.indexHint ?? 0);
+  const label = input.label.trim().slice(0, 48) || "Region";
+  return {
+    id:
+      input.id && input.id.trim().length > 0
+        ? input.id.trim()
+        : `roi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    label,
+    role,
+    region: clampNormalizedRegion(input.region),
+    physicalRegion: input.physicalRegion
+      ? {
+          x: Math.round(input.physicalRegion.x),
+          y: Math.round(input.physicalRegion.y),
+          width: Math.max(8, Math.round(input.physicalRegion.width)),
+          height: Math.max(8, Math.round(input.physicalRegion.height)),
+        }
+      : undefined,
+    enabled: input.enabled !== false,
+    colorHex,
+    priority:
+      typeof input.priority === "number" && Number.isFinite(input.priority)
+        ? Math.max(1, Math.min(20, Math.round(input.priority)))
+        : ROI_ROLE_DEFAULT_PRIORITY[role],
+    ocrLangId:
+      typeof input.ocrLangId === "number" && Number.isFinite(input.ocrLangId)
+        ? input.ocrLangId
+        : null,
+    preprocessMode:
+      input.preprocessMode === "auto" ||
+      input.preprocessMode === "none" ||
+      input.preprocessMode === "invert"
+        ? input.preprocessMode
+        : null,
+  };
+}
+
+export type MultiRoiTemplateId = "rpg-dialogue" | "subtitles-objective" | "single-subtitle";
+
+export interface MultiRoiTemplateLabels {
+  speaker: string;
+  dialogue: string;
+  objective: string;
+  subtitle: string;
+}
+
+export function buildMultiRoiTemplate(
+  templateId: MultiRoiTemplateId,
+  labels: MultiRoiTemplateLabels
+): ContinuousOcrRoi[] {
+  switch (templateId) {
+    case "rpg-dialogue":
+      return [
+        createContinuousOcrRoi({
+          id: "roi-speaker",
+          label: labels.speaker,
+          role: "speaker",
+          region: { x: 0.14, y: 0.61, width: 0.25, height: 0.068 },
+          priority: 1,
+        }),
+        createContinuousOcrRoi({
+          id: "roi-dialogue",
+          label: labels.dialogue,
+          role: "dialogue",
+          region: { x: 0.14, y: 0.72, width: 0.72, height: 0.195 },
+          priority: 2,
+        }),
+        createContinuousOcrRoi({
+          id: "roi-objective",
+          label: labels.objective,
+          role: "objective",
+          region: { x: 0.68, y: 0.08, width: 0.28, height: 0.14 },
+          priority: 3,
+        }),
+      ];
+    case "subtitles-objective":
+      return [
+        createContinuousOcrRoi({
+          id: "roi-subtitle",
+          label: labels.subtitle,
+          role: "dialogue",
+          region: { x: 0.14, y: 0.77, width: 0.72, height: 0.16 },
+          priority: 1,
+        }),
+        createContinuousOcrRoi({
+          id: "roi-objective",
+          label: labels.objective,
+          role: "objective",
+          region: { x: 0.24, y: 0.05, width: 0.52, height: 0.11 },
+          priority: 2,
+        }),
+      ];
+    case "single-subtitle":
+    default:
+      return [
+        createContinuousOcrRoi({
+          id: "roi-subtitle",
+          label: labels.subtitle,
+          role: "dialogue",
+          region: { x: 0.14, y: 0.75, width: 0.72, height: 0.18 },
+          priority: 1,
+        }),
+      ];
+  }
+}
+
+export function computeCompositeNormalizedBounds(
+  rois: ReadonlyArray<ContinuousOcrRoi>
+): NormalizedRegion | null {
+  const active = rois.filter((r) => r.enabled);
+  const source = active.length > 0 ? active : rois;
+  if (source.length === 0) return null;
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (const item of source) {
+    const c = clampNormalizedRegion(item.region);
+    if (c.x < minX) minX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.x + c.width > maxX) maxX = c.x + c.width;
+    if (c.y + c.height > maxY) maxY = c.y + c.height;
+  }
+  return clampNormalizedRegion({
+    x: minX,
+    y: minY,
+    width: Math.max(MIN_REGION_W, maxX - minX),
+    height: Math.max(MIN_REGION_H, maxY - minY),
+  });
+}
+
+const HIBI_SELF_EXECUTABLES: ReadonlyArray<string> = ["hibi.exe", "hibi"];
+
+export function isSelfHibiWindow(candidate: AppWindowTarget): boolean {
+  const exe = normalizeExecutableName(candidate.executable);
+  if (!exe) return false;
+  return HIBI_SELF_EXECUTABLES.some((selfExe) => executableNamesMatch(selfExe, exe));
+}
+
+export interface AppProfileMatchResult {
+  profile: ContinuousOcrAppProfile;
+  score: number;
+  matchedBy: {
+    executable: boolean;
+    className: boolean;
+    windowTitle: boolean;
+  };
+}
+
+/**
+ * Matches the active foreground window against saved Multi-ROI App Profiles using
+ * the exact same executable & window-class matching engine from `blocklistEngine.ts`,
+ * enhanced with optional window-title substring matching and deterministic specificity scoring.
+ */
+export function matchAppProfileForWindow(
+  candidate: AppWindowTarget,
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>,
+  opts?: { includeDisabledAutoSwitch?: boolean }
+): AppProfileMatchResult | null {
+  if (isSelfHibiWindow(candidate)) return null;
+
+  const candExe = normalizeExecutableName(candidate.executable);
+  const candCls = candidate.className.trim();
+  const candTitle = (candidate.windowTitle ?? "").trim().toLowerCase();
+
+  if (!candExe && !candCls && !candTitle) return null;
+
+  let best: AppProfileMatchResult | null = null;
+
+  for (const profile of profiles) {
+    if (!opts?.includeDisabledAutoSwitch && !profile.autoSwitch) continue;
+    if (profile.rois.length === 0) continue;
+
+    const profExe = normalizeExecutableName(profile.executable);
+    const profCls = profile.className.trim();
+    const profTitle = (profile.windowTitlePattern ?? "").trim().toLowerCase();
+
+    // A profile must declare at least one matcher criterion to auto-match a window.
+    if (!profExe && !profCls && !profTitle) continue;
+
+    const hasExeOrCls = Boolean(profExe || profCls);
+    if (hasExeOrCls) {
+      const ruleOk = matchesBlocklistRule(candExe, candCls, [profExe, profCls]);
+      if (!ruleOk) continue;
+    }
+
+    if (profTitle) {
+      if (!candTitle || !candTitle.includes(profTitle)) continue;
+    }
+
+    let score = 0;
+    if (profExe) score += 100;
+    if (profCls) score += 60;
+    if (profTitle) score += 40 + Math.min(20, profTitle.length);
+
+    if (
+      !best ||
+      score > best.score ||
+      (score === best.score && profile.updatedAt.localeCompare(best.profile.updatedAt) > 0)
+    ) {
+      best = {
+        profile,
+        score,
+        matchedBy: {
+          executable: Boolean(profExe),
+          className: Boolean(profCls),
+          windowTitle: Boolean(profTitle),
+        },
+      };
+    }
+  }
+
+  return best;
+}
+
+export interface AppProfileSwitchState {
+  activeProfileId: string | null;
+  manualOverrideProfileId: string | null;
+  manualOverrideWindowKey: string | null;
+  pendingProfileId: string | null;
+  pendingSinceMs: number | null;
+  lastObservedWindowKey: string;
+}
+
+export interface AppProfileSwitchDecision {
+  switched: boolean;
+  nextProfileId: string | null;
+  matchedProfile: ContinuousOcrAppProfile | null;
+  reason:
+    | "disabled"
+    | "self-window-ignored"
+    | "manual-override-held"
+    | "unchanged"
+    | "hysteresis-pending"
+    | "switched"
+    | "no-match";
+  nextState: AppProfileSwitchState;
+}
+
+export function buildWindowIdentityKey(target: AppWindowTarget): string {
+  const exe = normalizeExecutableName(target.executable).toLowerCase();
+  const cls = target.className.trim().toLowerCase();
+  const title = (target.windowTitle ?? "").trim().toLowerCase().slice(0, 80);
+  return `${exe}|${cls}|${title}`;
+}
+
+export function createInitialAppProfileSwitchState(
+  initialProfileId: string | null = null
+): AppProfileSwitchState {
+  return {
+    activeProfileId: initialProfileId,
+    manualOverrideProfileId: null,
+    manualOverrideWindowKey: null,
+    pendingProfileId: null,
+    pendingSinceMs: null,
+    lastObservedWindowKey: "",
+  };
+}
+
+export function applyManualProfileSelection(
+  state: AppProfileSwitchState,
+  profileId: string | null,
+  currentWindow: AppWindowTarget | null
+): AppProfileSwitchState {
+  const winKey = currentWindow ? buildWindowIdentityKey(currentWindow) : state.lastObservedWindowKey;
+  return {
+    ...state,
+    activeProfileId: profileId,
+    manualOverrideProfileId: profileId,
+    manualOverrideWindowKey: winKey || null,
+    pendingProfileId: null,
+    pendingSinceMs: null,
+  };
+}
+
+/**
+ * Hysteresis-protected automatic profile switcher:
+ * - Ignores Hibi's own windows so interacting with the HUD never drops the game profile.
+ * - Respects a user's manual profile override while the same foreground app remains focused,
+ *   then automatically releases the lock once the user switches to a different app.
+ * - Debounces transient focus flickers (Alt-Tab / OS notifications) via `hysteresisMs`.
+ */
+export function evaluateAppProfileAutoSwitch(
+  state: AppProfileSwitchState,
+  candidate: AppWindowTarget,
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>,
+  nowMs: number,
+  opts?: {
+    enabled?: boolean;
+    hysteresisMs?: number;
+  }
+): AppProfileSwitchDecision {
+  if (opts?.enabled === false) {
+    return {
+      switched: false,
+      nextProfileId: state.activeProfileId,
+      matchedProfile: null,
+      reason: "disabled",
+      nextState: state,
+    };
+  }
+
+  if (isSelfHibiWindow(candidate)) {
+    return {
+      switched: false,
+      nextProfileId: state.activeProfileId,
+      matchedProfile: null,
+      reason: "self-window-ignored",
+      nextState: state,
+    };
+  }
+
+  const winKey = buildWindowIdentityKey(candidate);
+  const hysteresisMs = Math.max(0, opts?.hysteresisMs ?? 450);
+
+  // If the user manually picked a profile while on this exact window, keep honoring it
+  if (
+    state.manualOverrideProfileId !== null &&
+    state.manualOverrideWindowKey !== null &&
+    winKey === state.manualOverrideWindowKey
+  ) {
+    return {
+      switched: false,
+      nextProfileId: state.activeProfileId,
+      matchedProfile: null,
+      reason: "manual-override-held",
+      nextState: {
+        ...state,
+        lastObservedWindowKey: winKey,
+      },
+    };
+  }
+
+  // Foreground app changed -> release any prior manual override
+  const baseState: AppProfileSwitchState =
+    state.manualOverrideWindowKey !== null && winKey !== state.manualOverrideWindowKey
+      ? {
+          ...state,
+          manualOverrideProfileId: null,
+          manualOverrideWindowKey: null,
+          lastObservedWindowKey: winKey,
+        }
+      : {
+          ...state,
+          lastObservedWindowKey: winKey,
+        };
+
+  const match = matchAppProfileForWindow(candidate, profiles);
+  if (!match) {
+    return {
+      switched: false,
+      nextProfileId: baseState.activeProfileId,
+      matchedProfile: null,
+      reason: "no-match",
+      nextState: {
+        ...baseState,
+        pendingProfileId: null,
+        pendingSinceMs: null,
+      },
+    };
+  }
+
+  const targetId = match.profile.id;
+  if (baseState.activeProfileId === targetId) {
+    return {
+      switched: false,
+      nextProfileId: targetId,
+      matchedProfile: match.profile,
+      reason: "unchanged",
+      nextState: {
+        ...baseState,
+        pendingProfileId: null,
+        pendingSinceMs: null,
+      },
+    };
+  }
+
+  if (hysteresisMs === 0) {
+    return {
+      switched: true,
+      nextProfileId: targetId,
+      matchedProfile: match.profile,
+      reason: "switched",
+      nextState: {
+        ...baseState,
+        activeProfileId: targetId,
+        pendingProfileId: null,
+        pendingSinceMs: null,
+      },
+    };
+  }
+
+  if (baseState.pendingProfileId !== targetId) {
+    return {
+      switched: false,
+      nextProfileId: baseState.activeProfileId,
+      matchedProfile: match.profile,
+      reason: "hysteresis-pending",
+      nextState: {
+        ...baseState,
+        pendingProfileId: targetId,
+        pendingSinceMs: nowMs,
+      },
+    };
+  }
+
+  const elapsed = nowMs - (baseState.pendingSinceMs ?? nowMs);
+  if (elapsed >= hysteresisMs) {
+    return {
+      switched: true,
+      nextProfileId: targetId,
+      matchedProfile: match.profile,
+      reason: "switched",
+      nextState: {
+        ...baseState,
+        activeProfileId: targetId,
+        pendingProfileId: null,
+        pendingSinceMs: null,
+      },
+    };
+  }
+
+  return {
+    switched: false,
+    nextProfileId: baseState.activeProfileId,
+    matchedProfile: match.profile,
+    reason: "hysteresis-pending",
+    nextState: baseState,
+  };
+}
+
+/**
+ * Extracts a clean AppWindowTarget from browser `getDisplayMedia` MediaStreamTrack labels
+ * (e.g. "window:1234:0" or "Genshin Impact" or "Persona 5 Royal - Steam") so Web mode
+ * also supports automatic profile matching without native OS hooks.
+ */
+export function parseWindowTargetFromTrackLabel(trackLabel: string): AppWindowTarget {
+  const clean = trackLabel.trim();
+  if (!clean) {
+    return { executable: "", className: "", windowTitle: "" };
+  }
+  const exeMatch = clean.match(/\b([a-zA-Z0-9._-]+\.exe)\b/i);
+  return {
+    executable: exeMatch ? normalizeExecutableName(exeMatch[1]) : "",
+    className: "",
+    windowTitle: clean,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Multi-ROI Per-Region Luma / Stability Tracker & Fair Priority Scheduler
+// ---------------------------------------------------------------------------
+
+export interface RoiRuntimeSlot {
+  roiId: string;
+  committedLuma: Uint8Array | null;
+  prevSampleLuma: Uint8Array | null;
+  stability: FrameStabilityState;
+  lastRecognizedText: string;
+  lastOcrAtMs: number;
+}
+
+export interface RoiSampleEvaluation {
+  roi: ContinuousOcrRoi;
+  shouldRunOcr: boolean;
+  phase: "idle" | "settling" | "trigger";
+  diffScore: number;
+  nextGrid: Uint8Array;
+}
+
+export class MultiRoiTracker {
+  private readonly slots = new Map<string, RoiRuntimeSlot>();
+
+  private getOrCreate(roiId: string): RoiRuntimeSlot {
+    let slot = this.slots.get(roiId);
+    if (!slot) {
+      slot = {
+        roiId,
+        committedLuma: null,
+        prevSampleLuma: null,
+        stability: createInitialStabilityState(),
+        lastRecognizedText: "",
+        lastOcrAtMs: 0,
+      };
+      this.slots.set(roiId, slot);
+    }
+    return slot;
+  }
+
+  evaluateSample(
+    roi: ContinuousOcrRoi,
+    nextGrid: Uint8Array,
+    nowMs: number,
+    opts: {
+      sensitivity: DiffSensitivity;
+      stabilityWindowMs: number;
+      maxWaitMs: number;
+      force?: boolean;
+    }
+  ): RoiSampleEvaluation {
+    const slot = this.getOrCreate(roi.id);
+    const thresholds = getSensitivityThresholds(opts.sensitivity);
+    const diffFromCommitted = computeLumaDiffScore(slot.committedLuma, nextGrid, thresholds);
+    const diffFromPrev = computeLumaDiffScore(slot.prevSampleLuma, nextGrid, thresholds);
+    slot.prevSampleLuma = nextGrid;
+
+    if (opts.force) {
+      slot.stability = {
+        pendingSinceMs: null,
+        lastMotionAtMs: null,
+        hasCommittedFirstFrame: true,
+      };
+      return {
+        roi,
+        shouldRunOcr: true,
+        phase: "trigger",
+        diffScore: diffFromCommitted.meanAbsDiff,
+        nextGrid,
+      };
+    }
+
+    const decision = evaluateFrameStability(
+      slot.stability,
+      diffFromCommitted.changed,
+      diffFromPrev.changed,
+      nowMs,
+      {
+        stabilityWindowMs: opts.stabilityWindowMs,
+        maxWaitMs: opts.maxWaitMs,
+      }
+    );
+    slot.stability = decision.nextState;
+
+    return {
+      roi,
+      shouldRunOcr: decision.shouldRunOcr,
+      phase: decision.phase,
+      diffScore: diffFromCommitted.meanAbsDiff,
+      nextGrid,
+    };
+  }
+
+  commitOcrStart(roiId: string, grid: Uint8Array, nowMs: number): void {
+    const slot = this.getOrCreate(roiId);
+    slot.committedLuma = grid;
+    slot.lastOcrAtMs = nowMs;
+  }
+
+  getLastRecognizedText(roiId: string): string {
+    return this.slots.get(roiId)?.lastRecognizedText ?? "";
+  }
+
+  setLastRecognizedText(roiId: string, text: string): void {
+    const slot = this.getOrCreate(roiId);
+    slot.lastRecognizedText = text;
+  }
+
+  getLastOcrAtMs(roiId: string): number {
+    return this.slots.get(roiId)?.lastOcrAtMs ?? 0;
+  }
+
+  resetRoi(roiId: string): void {
+    this.slots.delete(roiId);
+  }
+
+  pruneToIds(activeIds: ReadonlySet<string>): void {
+    for (const key of Array.from(this.slots.keys())) {
+      if (!activeIds.has(key)) {
+        this.slots.delete(key);
+      }
+    }
+  }
+
+  resetAll(): void {
+    this.slots.clear();
+  }
+}
+
+/**
+ * Selects up to `maxOcrPerTick` due ROIs using priority + anti-starvation fairness
+ * (ties broken by oldest `lastOcrAtMs` so a constantly animated HUD can never starve
+ * speaker/dialogue boxes).
+ */
+export function selectRoisDueForOcr(
+  evaluations: ReadonlyArray<RoiSampleEvaluation>,
+  tracker: MultiRoiTracker,
+  maxOcrPerTick = 3
+): RoiSampleEvaluation[] {
+  const due = evaluations.filter((ev) => ev.shouldRunOcr && ev.roi.enabled);
+  if (due.length <= 1) return due;
+
+  const sorted = [...due].sort((a, b) => {
+    if (a.roi.priority !== b.roi.priority) {
+      return a.roi.priority - b.roi.priority;
+    }
+    return tracker.getLastOcrAtMs(a.roi.id) - tracker.getLastOcrAtMs(b.roi.id);
+  });
+
+  const cap = Math.max(1, Math.min(MAX_ROIS_PER_PROFILE, Math.round(maxOcrPerTick)));
+  return sorted.slice(0, cap);
+}
+
+/**
+ * Formats multi-ROI latest caption slots into a clean combined string for
+ * clipboard auto-copy or Document Picture-in-Picture display.
+ */
+export function composeMultiRoiCaption(
+  rois: ReadonlyArray<ContinuousOcrRoi>,
+  entriesByRoiId: Readonly<Record<string, ContinuousCaptionEntry>>
+): { translated: string; source: string } {
+  const ordered = [...rois]
+    .filter((r) => r.enabled)
+    .sort((a, b) => a.priority - b.priority);
+
+  const transParts: string[] = [];
+  const srcParts: string[] = [];
+
+  for (const roi of ordered) {
+    const entry = entriesByRoiId[roi.id];
+    if (!entry) continue;
+    const prefix = ordered.length > 1 ? `[${roi.label}] ` : "";
+    if (entry.translatedText.trim()) {
+      transParts.push(`${prefix}${entry.translatedText.trim()}`);
+    }
+    if (entry.sourceText.trim()) {
+      srcParts.push(`${prefix}${entry.sourceText.trim()}`);
+    }
+  }
+
+  return {
+    translated: transParts.join("\n"),
+    source: srcParts.join(" · "),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Validated App Profile Persistence & CRUD
+// ---------------------------------------------------------------------------
+
+function sanitizePhysicalRegion(raw: unknown): PhysicalRegion | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.x !== "number" ||
+    typeof r.y !== "number" ||
+    typeof r.width !== "number" ||
+    typeof r.height !== "number"
+  ) {
+    return undefined;
+  }
+  if (!Number.isFinite(r.x) || !Number.isFinite(r.y) || r.width <= 0 || r.height <= 0) {
+    return undefined;
+  }
+  return {
+    x: Math.round(r.x),
+    y: Math.round(r.y),
+    width: Math.max(8, Math.round(r.width)),
+    height: Math.max(8, Math.round(r.height)),
+  };
+}
+
+function sanitizeRoi(raw: unknown, idx: number): ContinuousOcrRoi | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const regRaw = rec.region;
+  if (!regRaw || typeof regRaw !== "object") return null;
+  const reg = regRaw as Record<string, unknown>;
+  if (
+    typeof reg.x !== "number" ||
+    typeof reg.y !== "number" ||
+    typeof reg.width !== "number" ||
+    typeof reg.height !== "number"
+  ) {
+    return null;
+  }
+
+  const role: OcrRoiRole =
+    typeof rec.role === "string" && VALID_ROI_ROLES.has(rec.role as OcrRoiRole)
+      ? (rec.role as OcrRoiRole)
+      : "custom";
+
+  return createContinuousOcrRoi({
+    id: typeof rec.id === "string" ? rec.id : undefined,
+    label: typeof rec.label === "string" ? rec.label : `Region ${idx + 1}`,
+    role,
+    region: { x: reg.x, y: reg.y, width: reg.width, height: reg.height },
+    physicalRegion: sanitizePhysicalRegion(rec.physicalRegion),
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : true,
+    colorHex: typeof rec.colorHex === "string" ? rec.colorHex : undefined,
+    priority: typeof rec.priority === "number" ? rec.priority : idx + 1,
+    ocrLangId: typeof rec.ocrLangId === "number" ? rec.ocrLangId : null,
+    preprocessMode:
+      rec.preprocessMode === "auto" ||
+      rec.preprocessMode === "none" ||
+      rec.preprocessMode === "invert"
+        ? rec.preprocessMode
+        : null,
+    indexHint: idx,
+  });
+}
+
+export function sanitizeAppProfile(raw: unknown): ContinuousOcrAppProfile | null {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const name = typeof rec.name === "string" ? rec.name.trim().slice(0, 64) : "";
+  const executable = typeof rec.executable === "string" ? normalizeExecutableName(rec.executable) : "";
+  const className = typeof rec.className === "string" ? rec.className.trim().slice(0, 128) : "";
+  const windowTitlePattern =
+    typeof rec.windowTitlePattern === "string"
+      ? rec.windowTitlePattern.trim().slice(0, 128)
+      : "";
+
+  if (!name && !executable && !className && !windowTitlePattern) return null;
+
+  const rawRois = Array.isArray(rec.rois) ? rec.rois : [];
+  const rois: ContinuousOcrRoi[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < rawRois.length && rois.length < MAX_ROIS_PER_PROFILE; i += 1) {
+    const clean = sanitizeRoi(rawRois[i], i);
+    if (!clean) continue;
+    if (seenIds.has(clean.id)) {
+      clean.id = `${clean.id}-${i}`;
+    }
+    seenIds.add(clean.id);
+    rois.push(clean);
+  }
+  if (rois.length === 0) return null;
+
+  return {
+    id:
+      typeof rec.id === "string" && rec.id.trim().length > 0
+        ? rec.id.trim()
+        : `prof-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: name || executable || className || windowTitlePattern,
+    executable,
+    className,
+    windowTitlePattern: windowTitlePattern || undefined,
+    autoSwitch: typeof rec.autoSwitch === "boolean" ? rec.autoSwitch : true,
+    rois,
+    ocrLangId: typeof rec.ocrLangId === "number" ? rec.ocrLangId : null,
+    toLangId: typeof rec.toLangId === "number" ? rec.toLangId : null,
+    updatedAt:
+      typeof rec.updatedAt === "string" && rec.updatedAt.trim().length > 0
+        ? rec.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+export function loadContinuousOcrAppProfiles(): ContinuousOcrAppProfile[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CONTINUOUS_OCR_PROFILES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: ContinuousOcrAppProfile[] = [];
+    for (const item of parsed) {
+      if (out.length >= MAX_APP_PROFILES) break;
+      const clean = sanitizeAppProfile(item);
+      if (clean) out.push(clean);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveContinuousOcrAppProfiles(
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const bounded = profiles.slice(0, MAX_APP_PROFILES);
+    window.localStorage.setItem(CONTINUOUS_OCR_PROFILES_KEY, JSON.stringify(bounded));
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
+export function upsertAppProfile(
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>,
+  profile: ContinuousOcrAppProfile
+): ContinuousOcrAppProfile[] {
+  const clean = sanitizeAppProfile({
+    ...profile,
+    updatedAt: new Date().toISOString(),
+  });
+  if (!clean) return [...profiles];
+  const idx = profiles.findIndex((p) => p.id === clean.id);
+  if (idx >= 0) {
+    const copy = [...profiles];
+    copy[idx] = clean;
+    return copy;
+  }
+  return [clean, ...profiles].slice(0, MAX_APP_PROFILES);
+}
+
+export function deleteAppProfile(
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>,
+  profileId: string
+): ContinuousOcrAppProfile[] {
+  return profiles.filter((p) => p.id !== profileId);
+}
+
+export function exportAppProfilesJson(
+  profiles: ReadonlyArray<ContinuousOcrAppProfile>
+): string {
+  return JSON.stringify(
+    {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      profiles,
+    },
+    null,
+    2
+  );
+}
+
+export function parseAppProfilesImportJson(rawJson: string): ContinuousOcrAppProfile[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { profiles?: unknown }).profiles)
+      ? (parsed as { profiles: unknown[] }).profiles
+      : [];
+  const out: ContinuousOcrAppProfile[] = [];
+  for (const item of list) {
+    if (out.length >= MAX_APP_PROFILES) break;
+    const clean = sanitizeAppProfile(item);
+    if (clean) out.push(clean);
+  }
+  return out;
+}
+

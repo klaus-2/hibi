@@ -6016,7 +6016,7 @@ async fn discover_local_ai_runtimes(
         .count();
 
     Ok(serde_json::json!({
-        "checkedAt": chrono::Utc::now().to_rfc3339(),
+        "checkedAt": crate::system_health::iso_now_utc(),
         "runtimes": runtimes,
         "totalModels": total_models,
         "reachableCount": reachable_count,
@@ -6056,7 +6056,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(single_instance_rt)
         .setup(move |app| {
-            let paths = AppPaths::resolve()
+            let resource_dir = app.path().resource_dir().ok();
+            let paths = AppPaths::resolve_with_resource_dir(resource_dir.as_deref())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let app_state = AppState::initialize(paths)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;

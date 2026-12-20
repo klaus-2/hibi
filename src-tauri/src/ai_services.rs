@@ -1532,10 +1532,7 @@ where
     if !stream.is_success() {
         let status = stream.status;
         let err_body = stream.response.text().await.unwrap_or_default();
-        return Err(AiServiceError::Api {
-            status,
-            message: extract_api_error_message(&err_body),
-        });
+        return Err(format_api_error(status, &err_body));
     }
 
     let content_type = stream

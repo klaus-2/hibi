@@ -813,7 +813,20 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn resolve() -> Result<Self, ConfigError> {
-        let assets_dir = resolve_assets_dir();
+        Self::resolve_with_resource_dir(None)
+    }
+
+    pub fn resolve_with_resource_dir(resource_dir: Option<&Path>) -> Result<Self, ConfigError> {
+        let assets_dir = resolve_assets_dir_near(resource_dir);
+        if !is_assets_dir(&assets_dir) {
+            return Err(ConfigError::Io {
+                path: assets_dir,
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Hibi assets directory was not found",
+                ),
+            });
+        }
         let data_dir = resolve_data_dir(&assets_dir)?;
         Ok(Self {
             data_dir,
@@ -1071,25 +1084,198 @@ fn candidate_roots() -> Vec<PathBuf> {
     roots
 }
 
-pub fn resolve_assets_dir() -> PathBuf {
-    if let Ok(env_dir) = std::env::var("HIBI_ASSETS_DIR") {
-        let p = PathBuf::from(env_dir.trim());
-        if p.exists() {
-            return p;
+fn is_assets_dir(dir: &Path) -> bool {
+    dir.join("Services").is_dir() && dir.join("Themes").is_dir()
+}
+
+fn push_unique_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    if !paths.iter().any(|existing| existing == &path) {
+        paths.push(path);
+    }
+}
+
+/// Packaged layouts that `candidate_roots()` misses.
+/// macOS apps keep the binary in `Contents/MacOS` and the bundled files in
+/// `Contents/Resources/assets`, so joining `assets` to the executable directory
+/// never finds them.
+fn packaged_asset_candidates(exe: &Path) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    let Some(exe_dir) = exe.parent() else {
+        return candidates;
+    };
+
+    push_unique_path(&mut candidates, exe_dir.join("assets"));
+
+    if exe_dir.file_name().and_then(|name| name.to_str()) == Some("MacOS") {
+        if let Some(contents_dir) = exe_dir.parent() {
+            push_unique_path(
+                &mut candidates,
+                contents_dir.join("Resources").join("assets"),
+            );
         }
     }
-    for base in candidate_roots() {
+
+    if let Some(parent) = exe_dir.parent() {
+        push_unique_path(&mut candidates, parent.join("Resources").join("assets"));
+    }
+
+    candidates
+}
+
+fn resolve_assets_dir_from(
+    env_override: Option<&Path>,
+    resource_dir: Option<&Path>,
+    cwd: Option<&Path>,
+    exe: Option<&Path>,
+    manifest_dir: Option<&Path>,
+) -> PathBuf {
+    if let Some(env_dir) = env_override {
+        if env_dir.exists() {
+            return env_dir.to_path_buf();
+        }
+    }
+
+    if let Some(resource_dir) = resource_dir {
+        let bundled = resource_dir.join("assets");
+        if is_assets_dir(&bundled) {
+            return bundled;
+        }
+        if is_assets_dir(resource_dir) {
+            return resource_dir.to_path_buf();
+        }
+    }
+
+    let mut roots = Vec::new();
+    if let Some(cwd) = cwd {
+        let mut cur = Some(cwd);
+        while let Some(path) = cur {
+            push_unique_path(&mut roots, path.to_path_buf());
+            cur = path.parent();
+        }
+    }
+    for base in &roots {
         let assets = base.join("assets");
-        if assets.join("Services").exists() && assets.join("Themes").exists() {
+        if is_assets_dir(&assets) {
             return assets;
         }
     }
+
+    if let Some(exe) = exe {
+        for candidate in packaged_asset_candidates(exe) {
+            if is_assets_dir(&candidate) {
+                return candidate;
+            }
+        }
+        let mut cur = exe.parent();
+        while let Some(path) = cur {
+            push_unique_path(&mut roots, path.to_path_buf());
+            cur = path.parent();
+        }
+    }
+    if let Some(manifest_dir) = manifest_dir {
+        push_unique_path(&mut roots, manifest_dir.to_path_buf());
+        if let Some(parent) = manifest_dir.parent() {
+            push_unique_path(&mut roots, parent.to_path_buf());
+        }
+    }
+
+    for base in roots {
+        let assets = base.join("assets");
+        if is_assets_dir(&assets) {
+            return assets;
+        }
+    }
+
     PathBuf::from("assets")
+}
+
+pub fn resolve_assets_dir() -> PathBuf {
+    resolve_assets_dir_near(None)
+}
+
+pub fn resolve_assets_dir_near(resource_dir: Option<&Path>) -> PathBuf {
+    let env_override = std::env::var("HIBI_ASSETS_DIR")
+        .ok()
+        .map(|value| PathBuf::from(value.trim()))
+        .filter(|path| !path.as_os_str().is_empty());
+    let cwd = std::env::current_dir().ok();
+    let exe = std::env::current_exe().ok();
+    let manifest_dir = option_env!("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    resolve_assets_dir_from(
+        env_override.as_deref(),
+        resource_dir,
+        cwd.as_deref(),
+        exe.as_deref(),
+        manifest_dir.as_deref(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_marker_assets(dir: &Path) {
+        std::fs::create_dir_all(dir.join("Services")).expect("create Services");
+        std::fs::create_dir_all(dir.join("Themes")).expect("create Themes");
+    }
+
+    #[test]
+    fn resolves_macos_bundle_resources_when_cwd_has_no_assets() {
+        let root = std::env::temp_dir().join(format!(
+            "hibi-macos-assets-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let exe = root
+            .join("Hibi.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("hibi");
+        let bundled = root
+            .join("Hibi.app")
+            .join("Contents")
+            .join("Resources")
+            .join("assets");
+        std::fs::create_dir_all(exe.parent().unwrap()).expect("create MacOS dir");
+        std::fs::write(&exe, b"").expect("create fake executable");
+        write_marker_assets(&bundled);
+
+        let resolved = resolve_assets_dir_from(None, None, Some(Path::new("/")), Some(&exe), None);
+        assert_eq!(resolved, bundled);
+
+        let from_resource_dir = resolve_assets_dir_from(
+            None,
+            bundled.parent(),
+            Some(Path::new("/")),
+            Some(&exe),
+            None,
+        );
+        assert_eq!(from_resource_dir, bundled);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_assets_beside_the_executable() {
+        let root = std::env::temp_dir().join(format!(
+            "hibi-exe-assets-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let exe_dir = root.join("Hibi");
+        let exe = exe_dir.join("hibi");
+        let assets = exe_dir.join("assets");
+        std::fs::create_dir_all(&exe_dir).expect("create exe dir");
+        std::fs::write(&exe, b"").expect("create fake executable");
+        write_marker_assets(&assets);
+
+        let resolved = resolve_assets_dir_from(None, None, Some(Path::new("/")), Some(&exe), None);
+        assert_eq!(resolved, assets);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn parses_sandbox_options_and_history() {

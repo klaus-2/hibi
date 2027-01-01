@@ -335,7 +335,7 @@ jobs:
         run: node scripts/validate-plugin-registry.mjs --require-signatures --check-key-sync
 
       - name: Download all platform installers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: installers-*
           path: all-installers

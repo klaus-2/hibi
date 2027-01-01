@@ -50,7 +50,7 @@ jobs:
       !contains(github.event.head_commit.message, '[skip-registry-sign]')
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.target_ref || github.ref }}
           fetch-depth: 0

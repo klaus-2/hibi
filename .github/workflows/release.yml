@@ -107,7 +107,7 @@ jobs:
           }
 
       - name: Upload Windows installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installers-windows
           path: release-artifacts/*
@@ -198,7 +198,7 @@ jobs:
           fi
 
       - name: Upload macOS installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installers-macos
           path: release-artifacts/*
@@ -304,7 +304,7 @@ jobs:
           fi
 
       - name: Upload Linux installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installers-linux
           path: release-artifacts/*
